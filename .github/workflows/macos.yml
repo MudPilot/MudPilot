@@ -106,6 +106,9 @@ jobs:
         run: |
           # the top MudPilot starter -> launcher -> MudPilot window, as a double-click does; still running 45 s later
           cd t
+          # (0.8.227.16) a fresh install asks where to keep characters first; answer 'next to MudPilot' so the window
+          # opens and the data folder lands in MudPilot/data, where the checks below look
+          export MUDPILOT_DATA_ROOT="$PWD/MudPilot"
           ./MudPilot/MudPilot > launch.log 2>&1 &
           sleep 45
           ps -axo pid,command | grep '[M]udPilot.bin' || true
