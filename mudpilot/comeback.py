@@ -18,6 +18,8 @@ DISC_RE = re.compile(r"^([A-Z][a-z]+) just (?:disconnected!*|left the Realm\.?)\
 BACK_RE = re.compile(r"^([A-Z][a-z]+) just entered the Realm\.?\s*$")
 NOT_HERE_RE = re.compile(r"^You don't see (\w+) here\.?\s*$", re.I)
 UNFOLLOW_RE = re.compile(r"^([A-Z][a-z]+) is no longer following you\.?\s*$")
+REMOVED_RE = re.compile(r"^([A-Z][a-z]+) has been removed from your followers\.?\s*$")   # you typed 'uninvite X'
+JOINED_RE = re.compile(r"^([A-Z][a-z]+) (?:started to follow|is now following) you\b")
 LEFT_LEADER_RE = re.compile(r"^(?:You are no longer following ([A-Z][a-z]+)|Your party has been disbanded)\.?", re.I)
 ARRIVE_RE = re.compile(r"^([A-Z][a-z]+) (?:walks|strides|moves|runs|sneaks|steps|wanders|limps) into the room\b")
 WHERE_RE = re.compile(r"map\s+(\d{1,3})\s+room\s+(\d{1,5})|(?<![\d/])(\d{1,3})\s*/\s*(\d{1,5})(?![\d/])", re.I)
@@ -31,10 +33,55 @@ class Comeback:
         self._self_left = 0.0
         self.away: dict = {}        # name -> when they @stop'd us (a restart): they come back here, don't go looking
         self.rego_when_back = None  # (who, when): an @rego held until everyone away for a restart is back
+        self.dismissed: dict = {}   # name (lower) -> when you uninvited them: not waited for, fetched or brought through
 
     AWAY_SECS = 15 * 60
     SCATTER_HOLD_SECS = 30      # a scattered member's @where answer: the walk waits this long at most (0.8.222)
     STILL_HERE_SECS = 120       # @stop'd but still in the party and following after this: they never left (0.8.222)
+
+    DISMISS_SECS = 6 * 3600
+
+    def is_dismissed(self, name) -> bool:
+        """0.8.227.12 (Dan: "i just kicked phrixas and deacon from the party and sent them back looping. Mudpilot was
+        trying to wait for deacon to come back"): you uninvited them — on purpose. Until they follow you again (or
+        you invite them), nothing waits for them, fetches them or answers their @comeback."""
+        t = self.dismissed.get((name or "").lower())
+        return bool(t) and time.time() - t < self.DISMISS_SECS
+
+    def dismiss(self, name):
+        key = (name or "").lower()
+        if not key:
+            return
+        self.dismissed[key] = time.time()
+        for d in (self.missing,):
+            for n in [n for n in d if n.lower() == key]:
+                d.pop(n, None)
+        q = getattr(self, "queued", None)
+        if q:
+            self.queued = [n for n in q if n.lower() != key]
+        b = self.s.bot
+        bb = getattr(b, "_bring", None)
+        if bb:
+            bb["names"] = [n for n in bb.get("names", []) if n.lower() != key]
+            if not bb["names"]:
+                b._bring = None
+        f = self.fetch
+        if f and (f.get("name") or "").lower() == key:
+            if b.walking and b.path and b.path.title.startswith("Go to "):
+                b.stop(f"Not fetching {name} — you uninvited them")
+            self._finish()
+        self.s.log(f"Comeback: you uninvited {name} — not waiting for them or going to get them")
+
+    def undismiss(self, name):
+        self.dismissed.pop((name or "").lower(), None)
+
+    def note_typed(self, cmd):
+        """You typed 'invite X': they're wanted again (whoever 'X' turns out to be — a prefix, as the game takes)."""
+        m = re.match(r"^\s*invite\s+(\w+)", cmd or "", re.I)
+        if m:
+            frag = m.group(1).lower()
+            for n in [n for n in self.dismissed if n.startswith(frag)]:
+                self.dismissed.pop(n, None)
 
     def stepped_away(self, name) -> bool:
         t = self.away.get((name or "").lower())
@@ -87,6 +134,13 @@ class Comeback:
 
     def feed_line(self, text: str):
         t = text.strip()
+        mr = REMOVED_RE.match(t)
+        if mr:
+            self.dismiss(mr.group(1))
+            return
+        mj_ = JOINED_RE.match(t)
+        if mj_:
+            self.undismiss(mj_.group(1))              # following again: back to normal
         mj = re.match(r"^(\w+) (?:started to follow|is now following) you\b", t)
         if mj:
             # (ahead of the party_comeback check — 0.8.221, bug hunt: c_rego holds an @rego here whatever that switch
@@ -131,6 +185,8 @@ class Comeback:
             self._ask_where(m.group(1))
             return
         m = UNFOLLOW_RE.match(t)
+        if m and self.is_dismissed(m.group(1)):
+            return                                   # you uninvited them
         if m and self.s.bot.portal_cmd_just_sent():
             return                                   # through a portal: the bot is getting them through (@do)
         if m and self._training(m.group(1)):
@@ -171,7 +227,7 @@ class Comeback:
             # a portal): find whoever isn't here, and hold the walk till they're back
             me = (self.cfg.my_name or "").lower()
             for name in [n for n in (self._last_members or []) if n.lower() != me]:
-                if name in self.missing or self.stepped_away(name):
+                if name in self.missing or self.stepped_away(name) or self.is_dismissed(name):
                     continue
                 self.missing[name] = {"t": time.time(), "why": "left behind"}
                 self.s.log(f"Comeback: the party broke — {name} isn't with us; holding the walk and finding them")

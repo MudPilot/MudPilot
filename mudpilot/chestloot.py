@@ -68,6 +68,7 @@ class ChestLoot:
         self.ledger: dict = {}               # item (lower) -> how many the chests gave that are worth selling
         self._open = None                    # {"before": counts, "t", "seq", "chest", "asked"}
         self._quest = None
+        self.force = False                   # opening the dug-up chests (Bot._dig_finish): drop cheap even if it's off
 
     # ------------------------------------------------------------ values
     def _item(self, name):
@@ -144,7 +145,7 @@ class ChestLoot:
 
     def cheap(self, name) -> bool:
         """Drop-cheap is on and `name` is worth less than the line (known value, nothing protecting it)."""
-        if not self.s.settings.loot_drop_cheap:
+        if not (self.s.settings.loot_drop_cheap or self.force):
             return False
         v = self.value(name)
         if v is None or v >= self.threshold():
@@ -166,6 +167,11 @@ class ChestLoot:
             out[k] = out.get(k, 0) + q
         return out
 
+    def chests(self) -> dict:
+        """{chest: how many} — the chests in your pack (MME containers named '… chest'; bags and pouches left alone)."""
+        c = self._counts()
+        return {k: c[k] for k in self._containers() if "chest" in k}
+
     def _containers(self) -> list:
         w = self.s.world
         out = []
@@ -178,7 +184,7 @@ class ChestLoot:
 
     def note_send(self, cmd):
         """Every command going out: 'open <a chest you carry>' starts a before/after read."""
-        if not self.s.settings.loot_drop_cheap:
+        if not (self.s.settings.loot_drop_cheap or self.force):
             return
         m = OPEN_RE.match(cmd or "")
         if not m or not (self.s.state.carrying or "").strip():

@@ -30,7 +30,7 @@ CATEGORIES = {
     "location": "Location (@where @path @who)",
     "inventory": "Inventory (@inventory @what @wealth @enc @have @deposit-all)",
     "invite": "Party invite / join",
-    "move": "Move me (@goto @loop @stop @rego @summon)",
+    "move": "Move me (@goto @loop @reloop @stop @rego @summon)",
     "execute": "Run commands (@do)",
     "settings": "Change settings (@auto-*, @reset, @bless)",
     "hangup": "Hang up / relog",
@@ -47,7 +47,7 @@ COMMANDS = {
     "@what": "inventory", "@wealth": "inventory", "@deposit-all": "inventory", "@enc": "inventory", "@have": "inventory",
     "@invite": "invite", "@join": "invite", "@disband": "invite",
     "@do": "execute",
-    "@goto": "move", "@loop": "move", "@stop": "move", "@rego": "move", "@summon": "move", "@hunt": "move",
+    "@goto": "move", "@loop": "move", "@reloop": "move", "@stop": "move", "@rego": "move", "@summon": "move", "@hunt": "move",
     "@camp": "move",                 # 0.8.201 Camp lairs (lair_camp.py)
     "@auto-all": "settings", "@auto-combat": "settings", "@auto-nuke": "settings", "@auto-cast": "settings", "@auto-heal": "settings",
     "@auto-rest": "settings", "@auto-bless": "settings", "@auto-light": "settings", "@auto-cash": "settings",
@@ -116,6 +116,8 @@ HELP = [
     ("move", "@loop", "Starts a loop by name ('last' = the last one)", "/Miserable @loop rotting glade"),
     ("move", "@loop peruse books ★", "Golden Spire Secret Library: peruse the blue book, then the red one until "
      "it takes, then says 'Books have been properly perused!' in the room", "/Buddy @loop peruse books"),
+    ("move", "@reloop ★", "Back to the last loop it ran (a Go to its start first when it's off it) — leaves the "
+     "party first if it's following someone", "/Phrixas @reloop"),
     ("move", "@stop", "Stops walking", "/Miserable @stop"),
     ("move", "@rego", "Carries on with what it was doing", "/Miserable @rego"),
     ("move", "@hunt ★", "Goes for a boss now — every lair it can be in, nearest next — then back to what it was "
@@ -1267,7 +1269,17 @@ class RemoteControl:
             return None                              # joined them just now (their invite, then their @join)
         last[s.lower()] = time.time()
         self._joined = last
-        self.s.send(f"join {s}", from_bot=True)
+        # 0.8.227.10 (Dan: Revolution PVE "requires hands on just to get him to follow every time we go a portal or
+        # vortex"): Evolution's deliberate disband paused regrouping, and that pause refused Miserable's invites and
+        # @joins for 5 minutes — only '@do join miser' got through. That pause (a leader's 'disband' in party sync)
+        # holds back regrouping with that leader only: anyone else's invite / @join goes straight through. A pause
+        # from our own disband still holds every @join (0.8.224, Dan)
+        held = (getattr(self.s, "_party_hold_who", None) or "").lower()
+        self._asked_invite = bool(held) and held != s.lower()
+        try:
+            self.s.send(f"join {s}", from_bot=True)
+        finally:
+            self._asked_invite = False
         self.s.send("par", from_bot=True)            # see who's in it (no telepath back: nothing to say yet)
         return None
 
@@ -1346,6 +1358,10 @@ class RemoteControl:
         return None
 
     def c_comeback(self, s, a):
+        if self.s.comeback.is_dismissed(s):
+            if self.s.bot.ready(f"cb_dismissed_{s.lower()}", 60):
+                self.s.log(f"{s} sent @comeback — you uninvited them, so not going to get them")
+            return None
         if self.s.comeback.moving_together():
             self.s.log(f"{s} sent @comeback while the party goes through together — ignored")
             return None
@@ -1788,6 +1804,28 @@ class RemoteControl:
             nxt = (f" - {hint}" if hint else (" - done" if isinstance(v, int) else ""))
             out.append((txt + nxt)[:115])               # one telepath line (the tail went out alone as '{= 11}')
         return out
+
+    def c_reloop(self, s, a):
+        """0.8.227.12 (Dan: "lets add a @reloop also, should send the player looping whatever the last loop he was
+        running") — after you uninvite someone and send them off on their own. Whatever it's doing (a Go to, a
+        follow), it drops that and goes back to its last loop."""
+        b = self.s.bot
+        mp = b.last_loop_mp()
+        if mp is None:
+            return "no loop to go back to" + (f" ('{self.cfg.last_loop}' isn't in my Paths)" if self.cfg.last_loop
+                                              else "")
+        if b.walking and b.loop and b.path is mp:
+            return f"already looping '{mp.title}'"
+        leader = getattr(b.x, "_following", None)
+        if leader:
+            self.s.send("leave", from_bot=True)       # asked to loop on our own: out of their party first
+            b.x._following = None
+            self.s.log(f"{s} sent @reloop — leaving {leader}'s party to loop '{mp.title}'")
+        if b.walking:
+            b.stop(f"{s}'s @reloop")
+        b.resume = None
+        self.s.log(f"{s} sent @reloop — back to '{mp.title}'")
+        return self._loop_from_here(mp)
 
     def c_rego(self, s, a):
         b = self.s.bot

@@ -126,6 +126,7 @@ mobs = [("blood skeleton", rec)] * 3
 reset(b, g); sent.clear()
 b.fight(mobs)
 check(f"#5 swarm useless on blood skeletons: not cast ({sent})", not any(x.startswith("swar") for x in sent))
+b._area_armed = 0       # (0.8.227.16: the room got the next area spell he knows instead — that one just went out)
 st.multi_spell = "xyzq"
 reset(b, g); sent.clear()
 for _ in range(3):
@@ -133,7 +134,7 @@ for _ in range(3):
 check(f"#5 unknown multi spell never sent ({sent})", not any("xyzq" in x for x in sent))
 s.spellbook.no_effect.clear()
 st.multi_spell = "swar"
-reset(b, g); sent.clear()
+reset(b, g); sent.clear(); b._area_armed = 0
 calls = []
 real = s.spellbook.note_cast
 s.spellbook.note_cast = lambda m, p: calls.append(p.get("Short")) or real(m, p)

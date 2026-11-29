@@ -29,5 +29,23 @@ check(f"…placed on the landing room ({g.room})", g.room == (14, 702) and "Land
 b._boat = {"land": (14, 702), "until": now + 590, "secs": 500}
 g.candidates = [(14, 759)]                       # still at the far dock (boarding): not landed
 check("somewhere else: still at sea", b._at_sea(now) and b._boat)
+# 0.8.227.16 (Dan, 11-28): he used a token of Silvermere out of the voyage; it sat on the Silvermere pier 'At sea —
+# about 22 s to go' and wouldn't walk his new Go to. A known room off the ship (not the boarding room) ends it.
+ship = b._ship_rooms((14, 715, 723))
+check(f"the Swiftwind's rooms ({len(ship)}) are the ship's only", len(ship) > 20 and all(
+    w.room(r).name.startswith("Aboard the Swiftwind") for r in ship))
+def board():
+    b._boat = {"land": (14, 1812), "until": time.time() + 590, "secs": 500, "from": (14, 759), "ship": ship}
+board(); g.candidates = [(14, 759)]
+check("still on the wharf (boarding): at sea", b._at_sea(time.time()) and b._boat)
+board(); g.candidates = [(14, 717)]
+check("in the crew quarters: at sea", b._at_sea(time.time()) and b._boat)
+board(); g.candidates = [(14, 715), (14, 716)]
+check("crew quarters look-alikes: at sea", b._at_sea(time.time()) and b._boat)
+board(); g.candidates = [(1, 1813)]; logs.clear()
+check(f"tokened to the Silvermere pier: off the boat ({logs})", not b._at_sea(time.time()) and not b._boat
+      and any("Off the boat" in m for m in logs))
+b._boat = {"land": (14, 702), "until": time.time() + 590, "secs": 500}; g.candidates = [(1, 1813)]
+check("an old-style voyage with no ship rooms: waits as before", b._at_sea(time.time()) and b._boat)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

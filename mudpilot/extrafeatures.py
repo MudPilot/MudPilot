@@ -386,6 +386,8 @@ class Quests:
         if c in QUEST_CMDS:
             self._finish()
             self._cur, self._buf = c, []
+        elif c and self._cur:
+            self._finish()          # anything else typed ends the page (an 'abil' or 'par' got kept as part of it)
 
     def feed_line(self, text):
         if not self._cur:
@@ -394,6 +396,12 @@ class Quests:
         if t.strip().startswith("[HP="):
             if self._buf:
                 self._finish()
+            return
+        if self.END_RE.match(t):
+            # the page is over and the room's showing (a move or a look): drop the room's lines too
+            while self._buf and self._buf[-1].strip():
+                self._buf.pop()
+            self._finish()
             return
         self._buf.append(t)
         self._line_at = time.time()
@@ -407,8 +415,10 @@ class Quests:
             self.s.log(f"Quests: read {self._cur} ({len(self._buf)} lines)")
         self._cur, self._buf = None, []
 
+    END_RE = re.compile(r"^\s*(?:Obvious exits:|The following people are in your travel party)", re.I)
+
     def fetch_all(self):
-        self._queue = list(QUEST_CMDS)
+        self._queue = list(QUEST_CMDS) + ["abil"]     # your flags last, not in the middle of a page
 
     def tick(self):
         if self._cur and self._buf and time.time() - getattr(self, "_line_at", 0) > 1.5:
@@ -417,6 +427,60 @@ class Quests:
         if not q or self._cur or not self.s.telnet.connected:
             return
         self.s.send(q.pop(0), from_bot=True)
+
+    FLAG_RE = re.compile(r"^\s*(\d{1,4})\((\d+)\s*[):]")
+    HEAD_SKIP_RE = re.compile(r"^\s*(?:level\b|rewards?\b|reward includes|notes?:|item \d|start\b|empty\b|see )",
+                              re.I)
+
+    def my_flag(self, n: int):
+        """Your value of quest flag n from the last 'abil' (0 = not started), or None if 'abil' was never read."""
+        st, cfg = self.s.state, self.s.settings
+        cur = st.abil_rows.get(("granted", n)) or st.abil_rows.get(("total", n))
+        if cur:
+            return int(cur[0])
+        known = cfg.known_abils or {}
+        if str(n) in known:
+            try:
+                return int(known[str(n)])
+            except (TypeError, ValueError):
+                return None
+        return 0 if known or any(k[0] == "granted" for k in st.abil_rows) else None
+
+    def flag_lines(self):
+        """[(page, line index, flag, value, heading)] for every 'N(v) ...' line of the questflags pages."""
+        out = []
+        for cmd, pg in self.pages.items():
+            if "questflags" not in cmd:
+                continue
+            head, prev_blank = "", True
+            for i, line in enumerate(pg.get("lines") or []):
+                t = line.strip()
+                m = self.FLAG_RE.match(line)
+                if m:
+                    out.append((cmd, i, int(m.group(1)), int(m.group(2)), head))
+                elif t and prev_blank and len(t) <= 48 and not self.HEAD_SKIP_RE.match(t) and not t.startswith("?") \
+                        and not re.search(r"\d\(\d", t):
+                    head = t.rstrip(".")
+                prev_blank = not t
+        return out
+
+    def progress(self) -> dict:
+        """flag -> {have, at, head, text, top}: where you are in each quest. The board's 'N(v) ...' line is what to do
+        when your flag is v (128(14) 'Ask Enigma Lord balthazar' at EvilQuest 14), so the line at your value (or the
+        last one under it, where the list skips numbers) is your next step."""
+        out = {}
+        rows = self.flag_lines()
+        for n in sorted({r[2] for r in rows}):
+            have = self.my_flag(n)
+            if have is None:
+                continue
+            mine = [r for r in rows if r[2] == n]
+            at = max((r[3] for r in mine if r[3] <= have), default=None)
+            here = [r for r in mine if r[3] == at] if at is not None else []
+            text = "  /  ".join(self.pages[r[0]]["lines"][r[1]].strip() for r in here)
+            out[n] = {"have": have, "at": at, "head": here[-1][4] if here else "", "text": text,
+                      "top": max(r[3] for r in mine)}
+        return out
 
     def for_me(self, line: str) -> bool:
         """Picked out: mentions your class, or a level band you're in."""

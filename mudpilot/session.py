@@ -482,6 +482,7 @@ class Session:
             # quick as fuck and sometimes try it 2 times")
             self._party_hold_until = time.time() + PARTY_HOLD_SECS
             self._party_hold_from = time.time()
+            self._party_hold_who = None                # our own disband: every automatic join is held
             self.log(f"Disbanded — no automatic invites or joins for {PARTY_HOLD_SECS // 60} minutes, so nobody "
                      "regroups straight away (type invite / join yourself to)")
             try:
@@ -517,6 +518,10 @@ class Session:
             self.remote.release_all("you sent @ok")
         if not from_bot:
             self._own_auto(cmd)
+            try:
+                self.bot.note_typed_gear(cmd)
+            except Exception:
+                pass
         mj = re.match(r"^\s*join\s+(\w+)", cmd or "", re.I)
         if mj:
             self._join_sent = (mj.group(1), time.time())
@@ -612,8 +617,10 @@ class Session:
             # 'touch statue' / 'touch hammer' calls a monster up and it attacks: look now, don't stand there while it
             # works Buddy over (Dan, 2026-10-28 — it sent i, abil and par first and waited for Enter)
             self.send("", from_bot=True)
-            self.quests.note_sent(cmd)
-            self.bot.note_quest_cmd(cmd)
+        self.quests.note_sent(cmd)
+        self.bot.note_quest_cmd(cmd)
+        if not from_bot and hasattr(self, "comeback"):
+            self.comeback.note_typed(cmd)            # you invited someone you'd uninvited: wanted again
         if hasattr(self, "timeline"):
             self.timeline.note_sent(cmd)
         if getattr(self, "_await_reply_since", None) is None:
@@ -634,11 +641,16 @@ class Session:
 
     OWN_AUTO_RE = re.compile(r"^\s*\.?@(auto-[a-z]+|attack-last)\s+(on|off)\s*$", re.I)
 
+    # 0.8.227.10 (Dan: "when I say @friend flaming zombie does it make it friend for me too? if not I think it
+    # should"): the monster attitudes said to the room count for you as well. A telepath ('/Revolution @friend …')
+    # is meant for that one character and is left alone
+    OWN_ATT_RE = re.compile(r"^\s*\.?@(enemy|neutral|friend)\s+(\S.*?)\s*$", re.I)
+
     def _own_auto(self, cmd):
         """'.@auto-combat off' / '@auto-combat on' typed yourself: still said to the party, and now switches
         your own character too (Dan, 2026-11-20: it only reached the others - what you say comes back as
-        'You say', never as a remote command)."""
-        m = self.OWN_AUTO_RE.match(cmd or "")
+        'You say', never as a remote command). '@friend flaming zombie' and the other attitudes the same."""
+        m = self.OWN_AUTO_RE.match(cmd or "") or self.OWN_ATT_RE.match(cmd or "")
         if not m:
             return
         name, val = m.group(1).lower(), m.group(2).lower()

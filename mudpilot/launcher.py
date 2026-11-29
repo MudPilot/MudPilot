@@ -34,7 +34,19 @@ if FROZEN:
     ROOT = os.path.dirname(os.path.dirname(ROOT))
 APPS = os.path.join(ROOT, "app")
 VER_RE = re.compile(r"^\d+(?:\.\d+)+$")
-DATA = os.path.join(ROOT, "data")
+# (0.8.227.16) the folder holding data\ and data-*\: the install itself for every install that has them there,
+# else the one chosen at first run (Documents\MudPilot by default) — datahome.py
+from mudpilot import datahome  # noqa: E402
+DATA_ROOT = datahome.data_root(ROOT)
+if os.path.normcase(os.path.abspath(DATA_ROOT)) == os.path.normcase(os.path.abspath(ROOT)):
+    DATA_ROOT = None                                  # (data beside the install: follows ROOT, as before)
+
+
+def data_root() -> str:
+    return DATA_ROOT or ROOT
+
+
+DATA = os.path.join(data_root(), "data")
 CONTROL = os.path.join(DATA, "control")
 PREV = os.path.join(ROOT, ".mp-prev")
 RESTART_EXIT = 3
@@ -59,9 +71,16 @@ def use_data(name):
     """--data PVE: this launcher, and the MudPilot it opens, use data-PVE\\ instead of data\\."""
     global DATA, CONTROL, DATA_NAME
     DATA_NAME = "".join(c for c in (name or "") if c.isalnum())[:20]
-    DATA = os.path.join(ROOT, f"data-{DATA_NAME}" if DATA_NAME else "data")
+    DATA = os.path.join(data_root(), f"data-{DATA_NAME}" if DATA_NAME else "data")
     CONTROL = os.path.join(DATA, "control")
     return DATA_NAME
+
+
+def set_data_root(root):
+    """The first-run choice: data\\ (and new characters) go in this folder from now on."""
+    global DATA_ROOT
+    DATA_ROOT = None if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(ROOT)) else root
+    use_data(DATA_NAME)
 
 
 # ------------------------------------------------------------ one MudPilot per data folder
@@ -130,7 +149,7 @@ def unmark_in_use():
 def character_folders(root=None) -> list:
     """[(name for --data, folder, character in it)] — data\\ is name ''."""
     import json
-    root = root or ROOT
+    root = root or data_root()
     out = []
     for d in sorted(os.listdir(root)):
         full = os.path.join(root, d)
@@ -149,7 +168,7 @@ def new_character_folder(name, root=None, copy_from=None) -> str:
     """data-<Name>\\ for a new character: its own settings, logs and control folder, the board data copied in
     (MME map, paths, lairs) so it walks like the others from the start."""
     import json
-    root = root or ROOT
+    root = root or data_root()
     safe = "".join(c for c in (name or "") if c.isalnum())[:20]
     if not safe:
         raise ValueError("a name with letters or numbers")
@@ -185,7 +204,7 @@ def pick_folder(root=None):
     already running.) Open ones are shown but can't be picked. A free one, or a new one; None = don't open."""
     import tkinter as tk
     from tkinter import ttk, simpledialog, messagebox
-    root = root or ROOT
+    root = root or data_root()
     win = tk.Tk()
     win.title("MudPilot — which character?")
     win.resizable(False, False)
@@ -520,6 +539,8 @@ def run_mudpilot() -> int:
     env = {**os.environ, "MUDPILOT_LAUNCHER": "1"}
     if DATA_NAME:
         env["MUDPILOT_DATA_DIR"] = DATA
+    if DATA_ROOT:
+        env["MUDPILOT_DATA_ROOT"] = DATA_ROOT        # (the same folder MudPilot would work out; this makes sure)
     return subprocess.call([EXE, "-m", "mudpilot"], cwd=ROOT, env=env)
 
 
@@ -540,6 +561,12 @@ def main(argv=()):
     if "--data" in argv:
         use_data((argv[argv.index("--data") + 1:] or [""])[0])
     opened_by_hand = "--relaunched" not in argv
+    if opened_by_hand and datahome.needs_choice(ROOT):
+        # a fresh install, nothing chosen yet: where to keep the characters (installs with data\ never see this)
+        chosen = datahome.ask_folder(ROOT)
+        if chosen is None:
+            return
+        set_data_root(chosen)
     if opened_by_hand and "--data" not in argv and len(character_folders()) > 1:
         # more than one character on this PC: ask which, every time you open it (one character: straight in)
         name = pick_folder()

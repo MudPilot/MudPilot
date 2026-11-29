@@ -192,7 +192,7 @@ PARTY_HEAD_RE = re.compile(r"following people are in your travel party", re.I)
 PARTY_ROW_RE = re.compile(r"^\s{1,4}(\w+)(?:\s+\w+)?\s+\((\w[\w ]*)\)\s+(?:\[M:\s*(-?\d+)%\]\s*|\[K:\s*-?\d+%\]\s*)?"
                           r"(?:\[H:\s*(-?\d+)%\]|\[(Invited)\])(?:\s*([A-Za-z]*)\s*-\s*(\w+))?")
 PARTY_NONE_RE = re.compile(r"not in a (?:travel )?party|You are no longer in a party|has (?:been )?disbanded", re.I)
-PARTY_LEFT_RE = re.compile(r"^(\w+) is no longer following you\.?\s*$")
+PARTY_LEFT_RE = re.compile(r"^(\w+) (?:is no longer following you|has been removed from your followers)\.?\s*$")
 COINS = ["copper farthing", "silver noble", "gold crown", "platinum piece", "runic coin"]
 COIN_VALUE = {"copper farthing": 1, "silver noble": 10, "gold crown": 100,
               "platinum piece": 10000, "runic coin": 1000000}
@@ -1112,6 +1112,21 @@ class GameState:
             if rec and rec["name"].lower() in w.dup_names:
                 rec = w.identify_monster(who, room=room, map_=mp) or rec
             out.append((who, rec))
+        r = w.rooms.get(room) if room else None
+        try:
+            npc = int(r.npc or 0) if r else 0
+        except (TypeError, ValueError):
+            npc = 0
+        idx = [i for i, (_who, rec) in enumerate(out) if npc and rec and rec.get("num") == npc]
+        if len(idx) > 1:
+            # 0.8.227.10 (Dan, the Wooden Hut's two Enigma Lords): a room has one placed NPC — the others sharing its
+            # name are its twin (#921, summoned when the 3-HP friendly #755 is hit), not more of the NPC. The last
+            # one listed stays the NPC (the game lists the newcomer first)
+            alts = [a for a in w.dup_names.get((out[idx[0]][1].get("name") or "").lower(), []) if a.get("num") != npc]
+            if alts:
+                other = max(alts, key=lambda a: (a.get("in_game") or 0, a.get("exp") or 0))
+                for i in idx[:-1]:
+                    out[i] = (out[i][0], other)
         view.monsters = out
 
     def _predict(self, cands, move):

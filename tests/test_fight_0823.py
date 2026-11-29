@@ -136,7 +136,7 @@ check(f"L10: the jail key isn't planned off Sheriff Lionheart ({src_ and src_.ge
 g.level = 60; st.char_level = 60; g.max_hp = g.hp = 10 ** 7
 b.errands.too_strong = {}
 src_ = b.errands.source_for(jail)
-check(f"…a character who'd win: planned as before ({src_ and src_.get('what')})", src_ and src_["kind"] == "monster")
+check(f"…a character who'd win: planned as before ({src_ and src_.get('what')})", src_ and src_["kind"] in ("monster", "farm"))
 g.max_hp = g.hp = 900
 
 # ---------------------------------------------------------------- 7a. Stop, then a walk: rests work again

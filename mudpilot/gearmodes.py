@@ -17,6 +17,8 @@ MODES = ("base", "combat", "rest", "meditate", "pvp")
 LABEL = {"base": "Base (walking)", "combat": "Combat", "rest": "Rest", "meditate": "Meditate", "pvp": "PvP"}
 SLOTS = {"finger": 2, "wrist": 2, "worn": 2}    # slots that hold two items
 SETTLE = 1.5          # a mode has to hold this long before swapping (no flapping)
+GIVE_UP_TRIES = 2     # sent this many times and still not on: the game won't take it —
+GIVE_UP_SECS = 1800   # leave it alone this long (and say so once)
 
 
 class GearModes:
@@ -28,6 +30,10 @@ class GearModes:
         self._applied = None
         self._missing_said: set = set()
         self._sent_at = 0.0
+        # 0.8.227.14 (Revolution's trace: 'wield runed petrified staff' + 'i' 209 times in 20 min, every one answered
+        # "Your command had no effect." — the game won't let him wield it): item → [times sent, last sent]; cleared
+        # when it's seen on, skipped for GIVE_UP_SECS after GIVE_UP_TRIES that didn't stick
+        self._tried: dict = {}
 
     # ------------------------------------------------------------ which mode
     def mode_now(self) -> str:
@@ -85,9 +91,21 @@ class GearModes:
             return []
         cmds = []
         carried = (self.s.state.carrying or "").lower()
+        now = time.time()
+        for _slot, _have in worn.items():
+            for h in _have:
+                self._tried.pop(h.lower(), None)         # it's on: it can be worn after all
+        # 0.8.227.10 (Dan: Combat gear swapped the phoenix feather off for the rainbow stone in the Temple of Fire): a
+        # slot holding what stops this room's spell is left alone
+        try:
+            keep = self.s.bot.kept_worn()            # (and what you put on yourself, 10 min)
+        except Exception:
+            keep = set()
         for slot, items in want.items():
             items = _items(items)
             have = list(worn.get(slot, []))
+            if keep and any(h.lower() in keep for h in have):
+                continue
             low = [h.lower() for h in have]
             need = []
             for item in items:
@@ -99,6 +117,15 @@ class GearModes:
                         self._missing_said.add(item)
                         self.s.log(f"Gear modes: {item} isn't in your inventory — skipped")
                     continue
+                tr = self._tried.get(item.lower())
+                if tr and tr[0] >= GIVE_UP_TRIES:
+                    if now - tr[1] < GIVE_UP_SECS:
+                        if len(tr) < 3:
+                            tr.append(True)
+                            self.s.log(f"Gear modes: {item} didn't go on after {tr[0]} tries (the game won't take "
+                                       f"it?) — leaving it for {GIVE_UP_SECS // 60} min")
+                        continue
+                    self._tried.pop(item.lower(), None)  # time's up: try again
                 need.append(item)
             if not need:
                 continue
@@ -140,6 +167,11 @@ class GearModes:
         s.log(f"Gear modes: {LABEL.get(mode, mode)} gear — " + "; ".join(cmds))
         for c in cmds:
             s.send(c, from_bot=True)
+            verb, _, item = c.partition(" ")
+            if verb in ("wear", "wield") and item:
+                tr = self._tried.setdefault(item.lower(), [0, 0.0])
+                tr[0] += 1
+                tr[1] = now
         s.send("i", from_bot=True)                 # see what's really on now
         self._sent_at = now
 

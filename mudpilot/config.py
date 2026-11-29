@@ -43,7 +43,11 @@ def open_path(path) -> bool:
     except (AttributeError, OSError):
         return False
 # one install, a data folder per character set: the launcher's --data PVE runs MudPilot on data-PVE\
-DATA_DIR = os.environ.get("MUDPILOT_DATA_DIR") or os.path.join(APP_DIR, "data")
+# (0.8.227.16) data\ lives in the data root: the install folder for every install that already has data\ there,
+# else the folder chosen at first run (Documents\MudPilot by default) — see datahome.py
+from . import datahome as _datahome  # noqa: E402
+DATA_DIR = os.environ.get("MUDPILOT_DATA_DIR") or os.path.join(_datahome.data_root(APP_DIR), "data")
+DATA_ROOT = os.path.dirname(os.path.abspath(DATA_DIR))   # (holds data\ and data-*\)
 BOARDS_DIR = os.path.join(DATA_DIR, "boards")
 DEFAULT_BOARD = os.environ.get("MUDPILOT_DEFAULT_BOARD", "Paradigm")   # Paradigm ships with MudPilot
 LEGACY_BOARD = "Main"                     # where v0.2-0.7 single-board data was migrated to
@@ -262,6 +266,10 @@ class Settings:
     # drop it when a chest hands it over; the valuable chest loot goes on the sell trip (chestloot.py). Off by default
     loot_drop_cheap: bool = False
     loot_drop_below_gold: int = 100
+    # 0.8.227.11 (Dan): treasure digging, out of spades → open the chests you dug up (what they give that a shop pays
+    # under loot_drop_below_gold for is dropped, the rest kept), then loop dig_then_loop ('' = just stop there)
+    dig_open_chests: bool = False
+    dig_then_loop: str = ""
     # 0.8.201 (Dan): count the uses of charged items (wands die after N, per-day items refill at cleanup) and stop
     # using one that's out until cleanup (itemcharges.py). Blank cleanup time = refill 24 h after it ran out
     item_charges_on: bool = True
@@ -413,6 +421,7 @@ class Settings:
     eco_hp_pct: int = 60                 # …and fight back whatever's on you below this HP %
     start_maximized: bool = True
     last_room: str = ""                  # where you were last (a hint for placing you after a restart)
+    last_loop: str = ""                  # the last loop you ran (its file name) — '@reloop' goes back to it
     known_abils: dict = field(default_factory=dict)   # your quest flags / abilities from the last full 'abil'
     backstab_weapon: str = ""            # wield this for a backstab…
     main_weapon: str = ""                # …and this again after (blank = what you had)         # open the main window maximised, after the loading screen

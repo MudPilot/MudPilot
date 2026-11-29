@@ -58,6 +58,29 @@ def _door_actions(world):
         for a in e.actions:
             a.update({"cmds": list(cmds), "item": item, "room_cmd": True, "tries": tries})
 
+# quest NPCs left alone in their own room: room → (room name has, the NPC's monster number).
+# Dan, 2026-11-27: the Wooden Hut's friendly Enigma Lord (#755: 3 HP, 0 exp) dies to one hit and summons the hostile
+# one (#921, same name, 2M exp, 3,800 HP). The hostile one is fought; the friendly one is never attacked or caught in
+# an area spell — even after its twin hit us under the same name — so you can talk to him yourself (Dan: "I'd rather
+# just ask him what I need to ask him manually"). Checked against the room's name and NPC, so another board's map
+# isn't touched.
+QUEST_NPCS = {(17, 2586): ("wooden hut", 755)}
+
+
+def quest_npc(world, room):
+    """(room name has, NPC number) for a protected quest NPC's room on this map, else None."""
+    t = QUEST_NPCS.get(tuple(room)) if room else None
+    r = world.rooms.get(tuple(room)) if t else None
+    if not r or t[0] not in (r.name or "").lower():
+        return None
+    try:
+        if int(r.npc or 0) != t[1]:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return t
+
+
 # items a party never routes on: Dan, 2026-10-28 — the amber talisman way into Dark-Elf City has you jumping
 # roofs, likely to fall and break up the party; the Fungus Tunnel way needs no talisman
 PARTY_SPLIT_ITEMS = ("amber talisman",)

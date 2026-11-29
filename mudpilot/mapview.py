@@ -239,9 +239,18 @@ class MapView(tk.Canvas):
             self.create_text(W - 10, 10, anchor="ne", fill="#ff4d4d", font=("Segoe UI", 10, "bold"), text=rr.label())
         r = w.room(center)
         tag = "  ·  PATH BUILDER" if ov else ("  ·  looking around (⌖ Me to come back)" if not self.follow else
-                                                "  ·  scouting (moves back when you do)") if self.scout else ""
+                                                "  ·  scouting (back when you move or ⌖ Current room)") if self.scout else ""
         if self.highlight is not None:
             tag = "  ·  editing the loop"
+        if self.scout and not ov:                       # a button back to your own room (bottom right)
+            t = self.create_text(W - 12, H - 8, anchor="se", text="⌖ Current room", fill="#11151c",
+                                 font=("Segoe UI", 9, "bold"), tags=("mebtn",))
+            x1, y1, x2, y2 = self.bbox(t)
+            bg = self.create_rectangle(x1 - 6, y1 - 3, x2 + 6, y2 + 3, fill="#ffd23f", outline="", tags=("mebtn",))
+            self.tag_lower(bg, t)
+            self.tag_bind("mebtn", "<ButtonRelease-1>", self.back_to_me)
+            self.tag_bind("mebtn", "<Enter>", lambda e: self.config(cursor="hand2"))
+            self.tag_bind("mebtn", "<Leave>", lambda e: self.config(cursor=""))
         self.create_text(10, 10, anchor="nw", fill="#ffd23f" if (ov or self.scout) else "#e0e6ef",
                          font=("Segoe UI", 10, "bold"), text=f"Map {center[0]}  Room {center[1]}  —  {r.name}{tag}")
         x0 = 10
@@ -325,14 +334,27 @@ class MapView(tk.Canvas):
 
     def _scout(self, e):
         """Right-click a room: centre the map there to look ahead; it snaps back when you move."""
+        if self._on_me_button():
+            return
         room = self._room_at(e.x, e.y)
+        if room is None:
+            return          # (Dan: a missed square while right-clicking across the map threw him back to his own
+                            #  room — empty space now does nothing; ⌖ Current room / your own room / moving brings it back)
         st = self.s.state
         me = st.room or (st.candidates[0] if st.candidates else None)
-        if room and room != me:
+        if room != me:
             self.scout = (room, me)
         else:
             self.scout = None
         self.redraw()
+
+    def back_to_me(self, e=None):
+        self.scout = None
+        self.redraw()
+        return "break"
+
+    def _on_me_button(self):
+        return "mebtn" in self.gettags("current")
 
     def _pan_key(self, e):
         """Number pad (8 n, 3 se, 0 d, . u …) or arrow keys: look one room that way on this map."""
@@ -365,7 +387,7 @@ class MapView(tk.Canvas):
         return "break"
 
     def _click(self, e):
-        if not self.on_click:
+        if not self.on_click or self._on_me_button():
             return
         room = self._room_at(e.x, e.y)
         if room:
@@ -374,6 +396,8 @@ class MapView(tk.Canvas):
             self.redraw()
 
     def _dbl(self, e):
+        if self._on_me_button():
+            return
         room = self._room_at(e.x, e.y)
         if room and self.on_goto:
             self.on_goto(room)

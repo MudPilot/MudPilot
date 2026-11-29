@@ -257,6 +257,7 @@ class App:
         fm.add_separator()
         fm.add_command(label="Start practice server (local)", command=self.start_practice)
         fm.add_command(label="Open data folder", command=lambda: self._open(config.DATA_DIR))
+        fm.add_command(label="Data location…", command=self.data_location)
         fm.add_separator()
         fm.add_command(label="Exit", command=self.quit)
         m.add_cascade(label="File", menu=fm)
@@ -1130,7 +1131,7 @@ class App:
         self._row(f, r, "Cast late in the round", "late_round_spells", kind="entry", width=12,
                   hint="partial-round spells (e.g. slep): held for the last 2 s of the round so they last"); r += 1
         self._row(f, r, "Dangerous fight: curse first", "danger_opener_spell", kind="entry", width=12,
-                  hint="e.g. mist — only when the fight looks dangerous (blank = off)"); r += 1
+                  hint="e.g. mist, stnk — one a round, in order; again if the boss resists (blank = off)"); r += 1
         dg = ttk.Frame(f)
         dg.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         ttk.Label(dg, text="   Dangerous = expected damage ≥").pack(side="left")
@@ -2256,6 +2257,13 @@ class App:
             side="left", padx=4)
         ttk.Label(t2b, text="gold for; what's worth more from chests goes on the sell trip", style="Muted.TLabel").pack(
             side="left")
+        t2d = ttk.Frame(tp)                     # (0.8.227.11, Dan: treasure digging → Tidepool once the spades are gone)
+        t2d.pack(fill="x", pady=(4, 0))
+        self._check(t2d, "dig_open_chests", "Out of spades (treasure digging): open the chests, drop what's under "
+                                            "that gold line, then loop").pack(side="left")
+        loops = [""] + sorted({p.title for p in self.s.paths if p.is_loop}, key=str.lower)
+        ttk.Combobox(t2d, textvariable=self._var("dig_then_loop"), values=loops, width=26).pack(side="left", padx=4)
+        ttk.Label(t2d, text="(blank = stop there)", style="Muted.TLabel").pack(side="left")
         t3 = ttk.Frame(tp)
         t3.pack(fill="x", pady=(4, 0))
         self._check(t3, "auto_buy_on", "Restock:").pack(side="left")
@@ -6773,6 +6781,16 @@ class App:
     def _open(self, path):
         os.makedirs(path, exist_ok=True)
         config.open_path(path)
+
+    def data_location(self):
+        """(0.8.227.16) File → Data location…: keep the characters in another folder from the next start. Nothing is
+        moved; 'Copy my characters there' copies them and leaves the old folder as it is."""
+        from . import datahome
+        p = datahome.ask_folder(config.APP_DIR, current=config.DATA_ROOT, parent=self.root, first_run=False,
+                                copy_from=config.DATA_ROOT)
+        if p and os.path.normcase(p) != os.path.normcase(config.DATA_ROOT):
+            messagebox.showinfo("MudPilot", f"MudPilot will use {p} from the next time it starts.\n"
+                                            f"{config.DATA_ROOT} stays as it is.", parent=self.root)
 
     def quit(self):
         self._quitting = True

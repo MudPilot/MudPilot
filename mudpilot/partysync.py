@@ -277,6 +277,7 @@ class PartySync:
             s, now = self.s, time.time()
             s._party_hold_until = now + PARTY_HOLD_SECS
             s._party_hold_from = now
+            s._party_hold_who = sender                 # (only regrouping with them is held: 0.8.227.10)
             try:
                 s.comeback._self_left = max(s.comeback._self_left, s._party_hold_until - 10)
             except Exception:

@@ -72,13 +72,24 @@ class Errands:
                     # (0.8.223, m149 N1: an L10 sent to kill Sheriff Lionheart for the jail key — not a fight to plan)
                     self.__dict__.setdefault("too_strong", {})[num] = (mon.get("name") or f"monster #{n}", est)
                     continue
-                for rm in mon.get("spawn_rooms") or []:
+                spawns = [tuple(rm) for rm in mon.get("spawn_rooms") or []]
+                if spawns and not mon.get("boss"):
+                    # 0.8.227.10 (Dan: "the loop… long enough to never wait on regen should be across the board for
+                    # anything it needs to farm — black serpent key, black star key etc."): its lairs count too, so
+                    # the farm loop is long enough that it never stands waiting for one room to refill
+                    ref = tuple(near or here or (0, 0))
+                    extra_ = [tuple(k) for k in w.lair_rooms(n) if tuple(k) not in spawns]
+                    spawns = sorted(spawns + extra_, key=lambda k: (k[0] != ref[0], abs(k[1] - ref[1])))[:12]
+                for rm in spawns:
                     cands.append(("monster", tuple(rm), what, {}))
                 if not mon.get("spawn_rooms") and not (getattr(w, "summons", {}) or {}).get(n):
                     # no spawn room in MME, but lairs that spawn it (dark cultists: the regen rooms round the
                     # Black House door) — the nearest few; else hunt it where we need its drop
                     ref = tuple(near or here or (0, 0))
-                    lairs = sorted(w.lair_rooms(n), key=lambda k: (k[0] != ref[0], abs(k[1] - ref[1])))[:6]
+                    # (0.8.227.10, Dan: "build itself a path with regen rooms where it's never waiting for mobs to
+                    #  regen… if 3 rooms is enough great, if it's 10 then loop 10": up to 12, nearest first — the
+                    #  farm tour keeps the ones close together)
+                    lairs = sorted(w.lair_rooms(n), key=lambda k: (k[0] != ref[0], abs(k[1] - ref[1])))[:12]
                     for rm in lairs:
                         cands.append(("monster", tuple(rm), what + " (its lair)", {}))
                     if not lairs and near:
@@ -114,6 +125,26 @@ class Errands:
             #  rock key's lair is behind its own key door — m1617 #3)
         if not best:
             return None
+        if best[1] == "monster" and not best[4].get("summon") and not best[4].get("roam") and not (w.monster_names.get(re.sub(r"^drop:\s*|\s+[\d.]+%|\s*\(its lair\)$", "", best[3]).strip().lower())
+                     or {}).get("boss"):
+            # (any monster with more than one room to find it in — its spawn rooms and lairs — not just lair-only ones)
+            # 0.8.227.10 (Dan: "why is miserable pvp stopped walking… it just needs to hunt for a key"): the black
+            # serpent key's dark monks have no spawn room in MME, only lairs — it walked to one, killed the one monk
+            # there and stood waiting up to 20 min for that lair to fill, Idle. Go round all of them instead
+            lairs = [r for k_, r, wh_, _x in cands if k_ == "monster" and wh_ == best[3]]
+            if len(lairs) > 1:
+                tour, left = [best[2]], [r for r in lairs if r != best[2]]
+                while left:
+                    d_ = w.dist_map(tour[-1]) if hasattr(w, "dist_map") else {}
+                    nxt = min(left, key=lambda k: (d_ or {}).get(k, 10 ** 6))
+                    if (d_ or {}).get(nxt, 10 ** 6) > self.LAIR_HOP:
+                        break                        # (the rest are far off: not part of this round)
+                    tour.append(nxt)
+                    left.remove(nxt)
+                mon = w.monster_names.get(re.sub(r"^drop:\s*|\s+[\d.]+%|\s*\(its lair\)$", "", best[3]).strip().lower())
+                return {"num": num, "kind": "farm", "key": None, "room": tour[0], "rooms": tour, "dist": best[0][1],
+                        "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round {len(tour)} of its rooms for the "
+                                f"{w.item_name(num)}", "mon": mon}
         return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[0][1], **best[4]}
 
     def _rank(self, cands, here, toward, num, lvl, avoid, have):
@@ -642,6 +673,7 @@ class Errands:
         return False
 
     FARM_MINS = 45
+    LAIR_HOP = 25            # a lair farther than this from the last one isn't part of the round
 
     def _farm(self, cur, now) -> bool:
         """Loop the droppers' rooms, fighting whatever's there and picking up the parts (wanted() has them all),
@@ -655,6 +687,8 @@ class Errands:
         if not cfg.auto_combat:
             cfg.auto_combat = True
             self.s.on_settings_changed()
+        if cur.get("mon") and not bot.hunt_target:
+            bot.hunt_target = a["hunt"] = cur["mon"]   # the dropper is fought even where Eco would walk past it
         if st.in_combat or (st.view and st.view.monsters) or bot.walking:
             return False                              # fight it / loot it / let the walk go on
         if bot.ready("errand_inv", 20):
@@ -663,6 +697,8 @@ class Errands:
         if not bot.ready("farm_step", 3):
             return True
         i = cur.get("i", -1)
+        if i < 0 and st.room in rooms:
+            i = rooms.index(st.room)                 # (standing in one: on to the next, not this one again)
         nxt = rooms[(i + 1) % len(rooms)] if st.room in rooms or i >= 0 else \
             min(rooms, key=lambda k: (k[0] != (st.room or k)[0], abs(k[1] - (st.room or k)[1])))
         cur["i"] = rooms.index(nxt)

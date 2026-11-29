@@ -442,6 +442,7 @@ class StatsPane(ttk.Frame):
         ttk.Button(b, text="Reset session stats", command=self.reset).pack(side="left")
         ttk.Button(b, text="Exp chart…", command=app.open_exp_chart).pack(side="left", padx=6)
         ttk.Button(b, text="Rest log…", command=self.rest_log).pack(side="left")
+        ttk.Button(b, text="Players seen…", command=self.players_seen).pack(side="left", padx=6)
         top = ttk.Frame(self)
         top.pack(fill="x")
         left = ttk.Frame(top)
@@ -506,6 +507,90 @@ class StatsPane(ttk.Frame):
             t.insert("", "end", text=time.strftime("%H:%M:%S", time.localtime(r["t"])),
                      values=(r["secs"], r["kind"], r["why"], gain,
                              r["ended"] + (f" (interrupted {r['breaks']}×)" if r["breaks"] else "")))
+
+    @staticmethod
+    def _seen_rows(players, since=0.0):
+        """[(last seen, name, relationship, where, map/room, other places)] — newest first. 0.8.227.10 (Dan:
+        "recently seen (players) would be handy… a button to view a list to see who you saw and where")."""
+        rows = []
+        for p in (players or {}).values():
+            t = float(p.get("last_seen") or 0)
+            if not t or t < since:
+                continue
+            places = [x for x in (p.get("places") or []) if x]
+            where, room = (places[0][0], places[0][3] if len(places[0]) > 3 else "") if places else ("", "")
+            others = ", ".join(f"{x[0]} ×{x[1]}" for x in places[1:5])
+            rows.append((t, p.get("name") or "?", p.get("relationship") or "Unknown", where, room, others))
+        rows.sort(key=lambda r: -r[0])
+        return rows
+
+    def players_seen(self):
+        """Who you've seen in the game, newest first, and where (the last 10 places for each, from Players)."""
+        s = self.app.s
+        top = tk.Toplevel(self)
+        top.title("MudPilot — Players seen")
+        top.configure(background=PANEL)
+        top.geometry("900x440")
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=8, pady=(8, 0))
+        span = tk.StringVar(value="Last 24 hours")
+        ttk.Combobox(bar, textvariable=span, values=("This session", "Last hour", "Last 24 hours", "Last 7 days", "All"),
+                     width=14, state="readonly").pack(side="left")
+        cols = ("rel", "where", "room", "others")
+        t = ttk.Treeview(top, columns=cols, show="tree headings")
+        t.heading("#0", text="Seen")
+        t.column("#0", width=110)
+        for c, h, wd in (("rel", "", 70), ("where", "Where", 230), ("room", "Map/Room", 80),
+                         ("others", "Also seen at", 300)):
+            t.heading(c, text=h)
+            t.column(c, width=wd, anchor="w")
+        t.heading("rel", text="Relationship")
+        t.tag_configure("Friend", foreground="#5cff7a")
+        t.tag_configure("Enemy", foreground="#ff6b6b")
+        sb = ttk.Scrollbar(top, orient="vertical", command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(fill="both", expand=True, padx=8, pady=8)
+        note = ttk.Label(top, text="", style="Muted.TLabel")
+        note.pack(anchor="w", padx=8, pady=(0, 8))
+
+        def ago(x):
+            d = time.time() - x
+            if d < 90:
+                return "just now"
+            if d < 3600:
+                return f"{int(d // 60)} min ago"
+            if d < 86400:
+                return time.strftime("%H:%M", time.localtime(x)) + f" ({d / 3600:.1f} h)"
+            return time.strftime("%d %b %H:%M", time.localtime(x))
+
+        def fill(*_a):
+            now = time.time()
+            since = {"This session": now - s.stats.elapsed(), "Last hour": now - 3600, "Last 24 hours": now - 86400,
+                     "Last 7 days": now - 7 * 86400}.get(span.get(), 0.0)
+            t.delete(*t.get_children())
+            rows = self._seen_rows(getattr(s.players, "data", {}), since)
+            mates = {n.lower() for n in (getattr(getattr(s, "state", None), "party", None) or {})}
+            rows = [r for r in rows if r[1].lower() not in mates]          # (your own party isn't news)
+            for tm, name, rel, where, room, others in rows:
+                t.insert("", "end", text=f"{ago(tm)}", values=(rel, where, room, others), tags=(rel,),
+                         iid=name.lower())
+                t.item(name.lower(), text=f"{name} — {ago(tm)}")
+            note.configure(text=f"{len(rows)} players. Double-click one to go to where they were last seen.")
+        t.heading("#0", text="Player — seen")
+        t.column("#0", width=210)
+
+        def go(_e=None):
+            sel = t.selection()
+            room = t.set(sel[0], "room") if sel else ""
+            if room and "/" in room:
+                try:
+                    self.app.goto_room(tuple(int(x) for x in room.split("/")))
+                except Exception:
+                    pass
+        t.bind("<Double-1>", go)
+        span.trace_add("write", fill)
+        fill()
 
     def refresh(self):
         s = self.app.s
@@ -1652,14 +1737,22 @@ class QuestsPane(ttk.Frame):
         e = ttk.Entry(top, textvariable=self.q, width=28)
         e.pack(side="left")
         self.q.trace_add("write", lambda *a: self.fill())
+        self.started_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Only quests I've started", variable=self.started_only,
+                        command=self.fill).pack(side="left", padx=(12, 0))
+        ttk.Button(top, text="Quest guide (MME)", command=self._guide).pack(side="right")
         self.txt = tk.Text(self, background="#0f1318", foreground="#e0e6ef", borderwidth=0, wrap="word",
                            font=("Consolas", 10))
         self.txt.tag_configure("head", foreground="#ffd166")
         self.txt.tag_configure("me", foreground="#5cff7a")
         self.txt.tag_configure("hit", background="#5a4a00")
+        self.txt.tag_configure("done", foreground="#6f8a74")
+        self.txt.tag_configure("now", foreground="#ffd166", background="#3a3100")
+        self.txt.tag_configure("muted", foreground="#8a94a6")
         self.txt.pack(fill="both", expand=True, pady=6)
-        ttk.Label(self, text="Sends ? questlist (1–3) and ? questflags (1–3) and keeps what the board says. Green = "
-                             "mentions your class.", style="Muted.TLabel").pack(anchor="w")
+        ttk.Label(self, text="Sends ? questlist (1–3), ? questflags (1–3) and abil, and keeps what the board says. "
+                             "In the flag lists: ✓ done, ► where you are (your flag from the last abil). Green = "
+                             "mentions your class.", style="Muted.TLabel", wraplength=780).pack(anchor="w")
         self.fill()
 
     def fetch(self):
@@ -1689,19 +1782,62 @@ class QuestsPane(ttk.Frame):
             self.txt.insert("end", line + "\n", ("me",) if have and have >= top else ())
         self.txt.insert("end", "\n")
 
+    def _guide(self):
+        from .panes2 import QuestGuidePane
+        popout(self.app, "Quest guide", lambda w: QuestGuidePane(w, self.app), "1000x640")
+
+    def _summary(self, prog, q):
+        """Your quests at the top: the flag, your value, and the step you're on (0.8.227.12, Dan: "this dont show
+        quest progress very well")."""
+        names = getattr(self.s.state, "abil_names", {}) or {}
+        started = {n: p for n, p in prog.items() if p["have"] > 0}
+        self.txt.insert("end", "Where you are\n", ("head",))
+        if not prog:
+            self.txt.insert("end", "  Your flags aren't known yet — press 'Read them from the game' (it sends abil "
+                                   "too).\n\n", ("muted",))
+            return
+        if not started:
+            self.txt.insert("end", "  No quest flags yet.\n\n", ("muted",))
+            return
+        for n, p in sorted(started.items()):
+            nm = names.get(n) or f"flag {n}"
+            done = (p["have"] >= p["top"] and bool(re.search(r"complete", p["text"], re.I))) or \
+                "enhancement" in p["head"].lower()          # a bonus you have, not a quest under way
+            line = f" {nm} ({n}) = {p['have']}" + (f" — {p['head']}" if p["head"] else "") + \
+                   (f": {p['text']}" if p["text"] else "")
+            if q and q not in line.lower():
+                continue
+            self.txt.insert("end", ("✓" if done else "►") + line + "\n", ("done",) if done else ("now",))
+        self.txt.insert("end", "\n")
+
     def fill(self):
         self.txt.delete("1.0", "end")
         q = self.q.get().strip().lower()
-        self._mme_quests(q)
-        pages = self.s.quests.pages
+        Q = self.s.quests
+        pages = Q.pages
         if not pages:
             self.txt.insert("end", "Nothing read yet — press 'Read them from the game' while you're in the realm.")
             return
+        prog = Q.progress()
+        self._summary(prog, q)
+        only = self.started_only.get()
         for cmd, pg in pages.items():
             self.txt.insert("end", f"{cmd}\n", ("head",))
             for line in pg.get("lines") or []:
+                m = Q.FLAG_RE.match(line)
+                p = prog.get(int(m.group(1))) if m else None
+                if only and m and (not p or p["have"] <= 0):
+                    continue
                 if q and q not in line.lower():
                     continue
-                tags = ("me",) if self.s.quests.for_me(line) else ()
-                self.txt.insert("end", line + "\n", tags)
+                if p and p["at"] is not None:
+                    v = int(m.group(2))
+                    if v < p["at"]:
+                        self.txt.insert("end", "✓ " + line + "\n", ("done",))
+                        continue
+                    if v == p["at"]:
+                        self.txt.insert("end", "► " + line + "\n", ("now",))
+                        continue
+                tags = ("me",) if Q.for_me(line) else ()
+                self.txt.insert("end", ("  " if m else "") + line + "\n", tags)
             self.txt.insert("end", "\n")

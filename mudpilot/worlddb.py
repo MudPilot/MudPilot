@@ -1045,6 +1045,43 @@ class WorldDB:
 
     FAILSPELL_RE = re.compile(r"\bfailspell\s+(\d+)", re.I)
 
+    def statue_spawns(self) -> dict:
+        """room → (item number, monster number): a room spell that calls a monster up only while an item lies in the
+        room — Blackwood Forest's graveyard ('roomitem 1684:clearitem 1684:summon 809', 1% a cast: the weeping statue
+        turns into a Death Shrieker). Only rooms MME places that item in. 0.8.227.11 (Dan: "6 weeping statue
+        locations that you need to stand there until they spawn")."""
+        if "_statues" in self.__dict__:
+            return self._statues
+        out = {}
+        tbs = getattr(self, "textblocks", None) or {}
+
+        def scan(tb, depth=0, seen=None):
+            seen = set() if seen is None else seen
+            if tb in seen or depth > 6 or tb not in tbs:
+                return
+            seen.add(tb)
+            for ln in str(tbs[tb][0] or "").splitlines():
+                m = re.search(r"\broomitem (\d+)\b.*?\bsummon (\d+)", ln)
+                if m:
+                    yield int(m.group(1)), int(m.group(2))
+                for sub_ in re.findall(r"\b(?:random|text) (\d+)", ln):
+                    yield from scan(int(sub_), depth + 1, seen)
+
+        for room, spn in (getattr(self, "room_spells", None) or {}).items():
+            sp = self.spells.get(int(spn)) or {}
+            ab = {int(p[0]): p[1] for p in (sp.get("abils") or []) if len(p) >= 2 and p[0] is not None}
+            if 148 not in ab:
+                continue
+            tb = int(ab[148] or 0) or int(sp.get("MinBase") or 0)     # (148 with 0: the textblock is MinBase)
+            r = self.rooms.get(room)
+            placed = {int(x) for x in re.findall(r"\d+", str(getattr(r, "placed", "") or ""))} if r else set()
+            for item, mon in scan(tb):
+                if item in placed and mon in self.monsters:
+                    out[room] = (item, mon)
+                    break
+        self._statues = out
+        return out
+
     def spell_drinks(self, sp) -> frozenset:
         """Items you use to be under the spell a room spell skips ('failspell 711': the waterskin casts 711 when
         you drink from it)."""
