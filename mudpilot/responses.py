@@ -61,6 +61,7 @@ class Responses:
         self._tracked_at: dict = {}     # name -> time we last alerted
         self._pending: dict = {}        # name -> [directions] waiting to be announced
         self._pending_at = 0.0
+        self._track_sent_at = 0.0       # when our own track / trac went out (Session.send)
 
     @property
     def cfg(self):
@@ -93,13 +94,16 @@ class Responses:
         t = text.strip()
         if not t or not self.cfg.responses_on:
             return
-        self._track(t)
         msg, channel, sender = t, "game", None
         for ch, rx in CHAT_PATTERNS:
             m = rx.match(t)
             if m:
                 channel, sender, msg = ch, m.group(1), m.group(2).strip()
                 break
+        # tracks only from the game, and the loose patterns only just after our own track: a stranger's gossip
+        # "Smith came by here" broadcast our room to the realm (bug hunt 2026-11-29, new player)
+        if channel == "game" and (TRACK_WENT_RE.match(t) or time.time() - self._track_sent_at < 10):
+            self._track(t)
         if sender and self.cfg.my_name and sender.lower() == self.cfg.my_name.lower():
             return
         if HARD_BLOCK.search(msg):

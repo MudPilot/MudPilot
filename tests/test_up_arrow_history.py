@@ -30,6 +30,13 @@ a.entry.bind("<Down>", lambda e: a.hist(1))
 root.lift(); root.attributes("-topmost", True); root.update()
 a.entry.focus_force(); root.update()
 u = ctypes.windll.user32
+# (2026-11-30, suite run: real keypresses go to the foreground window — when another program has it (a test run
+#  in the background while you use the PC) Windows won't hand it over, and every press went elsewhere)
+_hw = int(root.wm_frame(), 16)
+u.SetForegroundWindow(_hw); root.update()
+if u.GetForegroundWindow() != _hw:
+    root.destroy()
+    print("SKIPPED (another window has the keyboard — run it with the desktop free)"); sys.exit(0)
 
 
 def press(vk, ext):

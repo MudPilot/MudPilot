@@ -43,6 +43,7 @@ heard('Broadcast from Miserable "hold"')
 check("hold stops and holds for Miserable", not s.bot.walking and "Miserable" in s.remote.holds)
 # track alert
 st.track_alert = True; st.track_alert_channel = "broadcast"
+s.send("trac")                     # (2026-11-29) loose track lines count only just after our own track
 out = heard("You notice the tracks of Lexxy heading north.")
 check(f"track alert broadcast ({out})", any(c.startswith("br Tracks: Lexxy") for c in out))
 check("no repeat within a minute", not any(c.startswith("br ") for c in heard("You notice the tracks of Lexxy heading north.")))

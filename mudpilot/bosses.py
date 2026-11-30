@@ -51,7 +51,7 @@ class BossTracker:
     def __init__(self, session):
         self.s = session
         self.data: dict = {}          # monster num (str) -> record
-        self._pending: dict = {}      # num -> (time we gained exp with it present)
+        self._pending: dict = {}      # num -> (time we gained exp with it present, the room we were in)
         self.on_change = lambda: None
         self.load()
 
@@ -219,8 +219,13 @@ class BossTracker:
             r.pop("dead_since", None)
             changed = True
         # a boss we were fighting is gone after the exp came in -> killed
-        for num, t in list(self._pending.items()):
+        for num, (t, proom) in list(self._pending.items()):
             if now - t > 90:
+                del self._pending[num]
+                continue
+            if proom and tuple(state.room or ()) != tuple(proom):
+                # we left the room (died, fled, teleported) — gone from view isn't a kill (bug hunt 11-29, deaths 3:
+                # PVE 11-27 died to the hydra after its heads' exp; 'Boss killed: hydra' kept routes off it for 4 h)
                 del self._pending[num]
                 continue
             if num not in present and not state.in_combat:
@@ -239,12 +244,12 @@ class BossTracker:
         now = time.time()
         for mon in self.bosses_in_view():
             if self.killable(mon):
-                self._pending[mon["num"]] = now
+                self._pending[mon["num"]] = (now, self.s.state.room)
         # its death line ("The crimson mist suddenly solidifies and vanishes in a shower of blood!") already took it
         # off the room list before this exp line: count the one the exp was credited to
         b = self._tracked(getattr(self.s.state, "last_kill_rec", None))
         if b and self.killable(b):
-            self._pending[b["num"]] = now
+            self._pending[b["num"]] = (now, self.s.state.room)
 
     def _tracked(self, rec):
         """Its boss-list record: a boss, or one you've added by hand (the same test as bosses_in_view)."""

@@ -95,6 +95,14 @@ def plan(session, fn, done=None, ask=None, after=None, ask_in_thread=False):
             drain()
             if q.empty():
                 break
+        if out.get("err") is not None and not done:
+            try:                            # (Bot.replan / goto_bg with no done(): don't drop a failed plan silently)
+                import traceback
+                from .report import remember
+                e = out["err"]
+                remember("".join(traceback.format_exception(type(e), e, e.__traceback__)))
+            except Exception:
+                pass
         if done:
             done(out.get("res"), out.get("err"))
     after(40, poll)

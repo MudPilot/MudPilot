@@ -101,6 +101,7 @@ class GearModes:
             keep = self.s.bot.kept_worn()            # (and what you put on yourself, 10 min)
         except Exception:
             keep = set()
+        planned: set = set()
         for slot, items in want.items():
             items = _items(items)
             have = list(worn.get(slot, []))
@@ -108,10 +109,16 @@ class GearModes:
                 continue
             low = [h.lower() for h in have]
             need = []
+            # (2026-11-29, Revolution: his Meditate set had the faded shawl under Worn, Base under Back — 'wear faded
+            #  shawl' ~640 times a day, the give-up never came as it's always on. An item has one slot in the game:
+            #  on in another slot = on)
+            elsewhere = {h.lower() for s_, hs in worn.items() if s_.lower() != slot.lower() for h in hs}
             for item in items:
                 if item.lower() in low:
                     low.remove(item.lower())
                     continue
+                if item.lower() in elsewhere or item.lower() in planned:
+                    continue                             # (or already going on for another slot)
                 if item.lower() not in carried:
                     if item not in self._missing_said:
                         self._missing_said.add(item)
@@ -127,6 +134,7 @@ class GearModes:
                         continue
                     self._tried.pop(item.lower(), None)  # time's up: try again
                 need.append(item)
+            planned.update(i.lower() for i in need)
             if not need:
                 continue
             mine = {i.lower() for i in items}
@@ -174,6 +182,15 @@ class GearModes:
                 tr[1] = now
         s.send("i", from_bot=True)                 # see what's really on now
         self._sent_at = now
+        if mode in ("combat", "pvp") and s.state.in_combat:
+            # 2026-11-29 spam hunt (PVE): the swap goes on just after *Combat Engaged* and any eq/wear/remove stops the
+            # attack (*Combat Off*) — nothing swung for ~3 s. Put the attack straight back, as a bless does
+            bot = s.bot
+            bot._cool["cast"] = 0
+            ac = getattr(bot, "_attack_cmd", None)
+            if ac and now - ac[1] < 60 and bot._bot_attack_ok():
+                bot.send(ac[0])
+                bot._cast_sent_at = now
 
 
 def _items(v) -> list:

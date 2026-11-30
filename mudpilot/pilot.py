@@ -60,6 +60,7 @@ class Pilot:
         self._noask_seq = None     # 'pro' didn't answer for this room display: don't ask again for it
         self._arrive_asked = False # asked the board once before calling a dark look-alike target 'arrived' (dark3 D3)
         self._fallback_at = 0.0
+        self._guess = None         # look-alikes we can't tell apart: the one we went on from (_likeliest)
 
     # ------------------------------------------------------------ helpers
     @property
@@ -100,6 +101,7 @@ class Pilot:
     def _can_ask(self) -> bool:
         a, st = self.a, self.st
         return bool((a.cfg.locate_cmd or "").strip()) and not a.locate_off() and not st.in_combat \
+            and not a.x.stunned() \
             and not (a.in_deadly() and st.room)      # no stopping to ask where you drown — unless truly lost
 
     def _check_before_text(self, step, here, now) -> bool:
@@ -448,6 +450,48 @@ class Pilot:
                 return None
         return min(tuple(c) for c in cands)
 
+    def _likeliest(self, cands):
+        """Bug hunt 2026-11-29 (Dan: stuck out in the middle of nowhere): look-alikes the tracker can't tell apart and
+        no 'pro' to ask (a stock board, or it didn't answer) stood the Go to still pressing Enter until "couldn't tell
+        where we are for 60s". Plan on from the likeliest one instead — nearest the last room we were sure of, then
+        one on the plan — without dropping the others: the next room we walk into tells them apart (the tracker
+        follows the move from every one of them). Never the target itself (that would be 'Arrived' on a guess); a
+        move that fails from the guess rules it out. None = no good guess (too many, or nothing left)."""
+        if not 2 <= len(cands) <= 12:
+            return None
+        cands = [tuple(c) for c in cands]
+        g = getattr(self, "_guess", None)
+        if not g or g["cands"] != frozenset(cands):
+            g = self._guess = {"cands": frozenset(cands), "room": None, "fails": self.st.move_failed, "out": set()}
+        elif g["room"] and self.st.move_failed > g["fails"]:
+            g["out"].add(g["room"])                  # the step from it didn't go: not that one
+            g["fails"] = self.st.move_failed
+        left = [c for c in cands if c not in g["out"] and c != tuple(self.target or ())]
+        if not left:
+            return None
+        ref = self.trusted or (self.st.history[-1] if self.st.history else None)
+        dist = {}
+        if ref:
+            seen, frontier = {tuple(ref)}, [tuple(ref)]
+            for n in range(1, 7):
+                nxt = []
+                for k in frontier:
+                    r = self.w.room(k)
+                    for ex in (r.exits.values() if r else []):
+                        to = tuple(ex.to) if ex.to else None
+                        if to and to not in seen:
+                            seen.add(to)
+                            nxt.append(to)
+                            dist.setdefault(to, n)
+                frontier = nxt
+        on_plan = {tuple(s.room) for s in (self.mp.steps if self.mp else []) if s.room}
+        best = min(left, key=lambda c: (dist.get(c, 99), c not in on_plan, c))
+        if best != g["room"]:
+            g["room"] = best
+            self.a.log(f"Go to: can't tell which of {len(cands)} look-alike rooms this is — going on from the most "
+                       f"likely, {best[0]}/{best[1]}; the next room will show which")
+        return best
+
     def _where(self, now):
         """The room we're in for sure, or None (asked the board / lost — this tick is taken)."""
         a, st, w = self.a, self.st, self.w
@@ -466,7 +510,8 @@ class Pilot:
             else:
                 self.asked = None
                 self._noask_seq = st.view_seq
-                a._locate_failed += 1
+                if now - getattr(a, "_stun_seen", 0) > 15:
+                    a._locate_failed += 1                # (a 'You are stunned!' answer doesn't count — as maybe_locate)
                 a.log(f"'{a.cfg.locate_cmd.strip()}' didn't give a room number — going by the room tracker")
         ask_ok = self._can_ask() and self._noask_seq != st.view_seq
         last = self.last
@@ -491,6 +536,9 @@ class Pilot:
                 a.log(f"Placed by the path at {exp[0]}/{exp[1]} (the tracker had {len(cands)} look-alikes)")
                 self.trusted = exp
                 return exp
+            best = self._likeliest(cands)
+            if best:
+                return best
             if a.ready("lost", 3):
                 a.status = "Lost — looking around"
                 a.send("")
@@ -610,6 +658,19 @@ class Pilot:
                         a.stop(f"Stopped: the step into {self.target[0]}/{self.target[1]} took you to {here[0]}/{here[1]}"
                                " instead — tried twice, not looping round again")
                     return True
+            ls_ = self.last.get("step") if self.last else None
+            frm_ = self.last.get("frm") if self.last else None
+            r_ = self.w.room(frm_) if (ls_ is not None and frm_ and exp and not ls_.dir) else None
+            mv_ = str(getattr(ls_, "move", "") or "").lower()
+            if r_ is not None and mv_ and any(tuple(e.to) == tuple(here) and e.accepts(mv_) for e in r_.exits.values()):
+                # (2026-11-30 sim walk: a farm hop through Rhudaur — 'go alley' at 2/2519 is one command two exits
+                #  share, the game took the other one, and every re-plan sent it again till the drift guard stopped
+                #  it. Not only on the step into the target: plan round the exit the command doesn't reach)
+                ex_ = next((e for e in r_.exits.values() if tuple(e.to) == tuple(exp) and e.accepts(mv_)), None)
+                if ex_ is not None:
+                    self.w.fail_edge(tuple(frm_), ex_.dir)
+                    a.log(f"Go to: '{mv_}' from {frm_[0]}/{frm_[1]} goes to {here[0]}/{here[1]}, not "
+                          f"{exp[0]}/{exp[1]} — planning round it")
             if a._drifted("detour"):
                 self.need_plan = True
                 return True

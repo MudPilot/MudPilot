@@ -83,6 +83,7 @@ class SpotFinder:
         """(actual / estimated exp/hr over your real loops, how many loops that's based on)."""
         s = self.s
         ratios = []
+        now = s.loopbuilder.party_size()
         for key, sm in s.loopstats.all_summaries():
             if sm["laps"] < 3 or sm["exp_hr"] <= 0:
                 continue
@@ -94,7 +95,8 @@ class SpotFinder:
             except Exception:
                 continue
             if est > 0:
-                ratios.append(sm["exp_hr"] / est)
+                # laps run in a different-sized party paid a different share (the estimate is for the party now)
+                ratios.append(sm["exp_hr"] * (sm.get("party") or now) / now / est)
         if not ratios:
             return 1.0, 0
         return max(0.3, min(3.0, statistics.median(ratios))), len(ratios)

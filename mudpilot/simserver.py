@@ -428,8 +428,8 @@ class Gates:
                     prog.append(n)
                 else:
                     prog[:] = [n] if want and want[0] == n else []
-            elif n not in prog:
-                prog.append(n)
+            elif (n, tuple(a.get("at") or rk)) not in prog:
+                prog.append((n, tuple(a.get("at") or rk)))   # (each button once: 12/2169 N's two are both #1, in two rooms)
             if len(prog) >= need:
                 prog.clear()
                 self.open_exit(rk, dd, cmd)

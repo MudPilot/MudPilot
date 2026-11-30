@@ -17,7 +17,12 @@ from .telnet import TelnetClient
 from .worlddb import WorldDB
 
 
-RESOLVER_VERSION = 2       # bump when path matching changes (2: bridges moves MME doesn't have)
+# Exits older versions learned from a MegaMUD path standing on a same-named twin (the step's hash didn't match the room).
+# Each one failed live ("Map: forgot …") or is the same mistake still on the maps (2026-11-29 bug hunt, pathfiles)
+BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
+                    ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
+                    ((9, 1293), "SE"), ((16, 278), "SW")}
+RESOLVER_VERSION = 3       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -216,6 +221,7 @@ class Session:
         # UI hooks
         self.on_line = lambda segs: None
         self.on_partial = lambda text: None
+        self.user_typing = lambda: False     # the window: something half-typed on the command line
         self.on_log = lambda msg: None
         self.on_status = lambda: None
         self.on_clear = lambda: None
@@ -323,6 +329,10 @@ class Session:
         self._want_connected = True
         self._await_reply_since = None
         self._down_shown = False
+        if str(getattr(self.bot, "status", "")).startswith("Disconnected"):
+            # (2026-11-30, a public player's screenshot: the status bar said 'Disconnected' over a live board — the
+            #  last Disconnect's stop reason, kept till something else set the status)
+            self.bot.status = "Idle"
         self.log(f"Connected to {host}:{port}")
         self.on_banner(f"*** Connected to {host}:{port} at {time.strftime('%I:%M:%S %p').lstrip('0')} ***", "up")
 
@@ -440,6 +450,26 @@ class Session:
         self._party_sent = sent
         return False
 
+    USED_INVITE_RE = re.compile(r"^(\w+) (?:started to follow you|is no longer following you)", re.I)
+
+    def _party_sent_used(self, text):
+        """An invite that was taken (or a party that broke since) is used up: inviting again isn't a repeat. Bug hunt
+        11-29: the dig loop's 'climb out' broke the party 0.5 s after Revolution took the comeback's invite, and the
+        'came through — inviting back' invite 2.5 s later was dropped as a repeat (+15 s on 16 of 27 laps)."""
+        sent = getattr(self, "_party_sent", None)
+        if not sent:
+            return
+        t = (text or "").strip()
+        m = self.USED_INVITE_RE.match(t)
+        if m:
+            n = m.group(1).lower()
+            drop = (f"invite {n}", f"/{n} @join")
+        elif re.match(r"^your party has been disbanded", t, re.I):
+            drop = tuple(k for k in sent if k.startswith("invite ") or k.endswith(" @join"))
+        else:
+            return
+        self._party_sent = {k: v for k, v in sent.items() if k not in drop}
+
     LEADER_MEMORY = 1800
 
     def my_leader(self) -> str:
@@ -514,6 +544,9 @@ class Session:
             if lead and mi.group(1).lower() == lead and not asked:
                 self.log(f"Not inviting {mi.group(1)} — they lead; I join them")
                 return
+        w0 = (cmd or "").strip().split(" ", 1)[0].lower()
+        if w0 and w0 in {"track", "trac", (self.settings.track_cmd or "trac").lower()}:
+            self.responses._track_sent_at = time.time()   # only now do loose track lines count (2026-11-29)
         if not from_bot and re.search(r"(?<![a-z0-9])@ok\b", cmd or "", re.I):
             self.remote.release_all("you sent @ok")
         if not from_bot:
@@ -767,6 +800,8 @@ class Session:
                 if self.ansi.screen.active and part.lstrip().startswith("[HP="):
                     self.ansi.screen.active = False
                 self.state.feed_partial(part)
+                if part != getattr(self, "_idle_part", ("",))[0]:
+                    self._idle_part = (part, time.time(), False)     # (_idle_partial_tick: a line left hanging)
                 self._triggers(part, partial=True)
                 self.on_partial(self.ansi.cur)
             elif kind == "closed":
@@ -774,6 +809,7 @@ class Session:
         self._reconnect_tick()
         self._dead_line_tick()
         self._quiet_line_tick()
+        self._idle_partial_tick(now)
         self.safety.tick()
         self.hangup_items.tick()             # (every poll: it also notices a new connection before its first 'i')
         try:
@@ -794,6 +830,10 @@ class Session:
                 self.end_form_hold("back in the realm")   # (your own train stats; auto-train ends its own)
             self._left_at = 0.0
             self._entered = True             # first HP prompt = we're in the game
+            # (0.8.227.18, security hunt: a login prompt never matched — the board's own wording — left the password
+            #  trigger armed, and 'Bob gossips: Enter your password' sent the password as a game line) — in the
+            #  realm once, the login lines are done till the next connect
+            self._fired_once.update(("login-user", "login-pass", "_was_in"))
             self._entered_at = time.time()
             # every time into the realm: read the quest flags again, in the first quiet moment (Dan, 2026-11-09)
             self.bot._abil_read = None
@@ -951,6 +991,11 @@ class Session:
             self.hangup_items.note_drop()            # HP / fight as the line went (before in_combat is cleared)
         self.state.in_combat = False
         bot = self.bot
+        # who we were following: a follower's own dropped line never asked its leader back (bug hunt 11-29, deaths 1:
+        # Buddy 11-19 sat alone in an ogre-skeleton lair and died; Revolution 11-28 left Miserable solo for 36 min)
+        fl = getattr(bot.x, "_following", None) if self._want_connected else None
+        if fl or not self._want_connected:
+            self._drop_follow = (fl, time.time()) if fl else None
         self.remember_party()
         if self._want_connected and bot.walking and bot.path:
             self._drop_resume = {"path": bot.path, "loop": bot.loop, "after": bot.after_goto,
@@ -1015,6 +1060,55 @@ class Session:
         self._reconnecting = False
         self._closed_at = time.time()
         self.log(f"Reconnect failed: {e} — next try in {self._retry_delay()} s")
+
+    # screen pauses other boards print and wait at, with no newline (2026-11-30, a public player on the Linux build:
+    # "Is there a trick to having it deal with screen pauses?") — (N)onstop where it's offered, else Enter
+    PAGER_NONSTOP_RE = re.compile(r"\(N\)on-?stop\b.*\?\s*$", re.I)
+    PAGER_ENTER_RE = re.compile(
+        r"(?:-+\s*more\s*(?:\(\d+%\)\s*)?-+|\[\s*more\s*\]|<\s*more\s*>|\(\s*more\s*\)|^\s*more\s*\?|"
+        r"\[\s*(?:hit|press)\s+(?:return|enter|any key)\s*\]|"
+        r"(?:hit|press|strike)\s+(?:<?(?:return|enter)>?|\[(?:return|enter)\]|a key|any key)(?:\s+to\s+continue)?|"
+        r"(?:return|enter)\s+to\s+continue)\W*$", re.I)
+
+    def _idle_partial_tick(self, now):
+        """A line left hanging without its newline for half a second — a pager, a 'Press Enter' — goes to your
+        triggers / logon steps / text events like a finished line (they only ever saw finished lines, or the first
+        moment of a prompt), and a screen pause nothing else answered gets Enter or N by itself (BBS tab box)."""
+        ip = getattr(self, "_idle_part", None)
+        if not ip or ip[2] or now - ip[1] < 0.5:
+            return
+        self._idle_part = (ip[0], ip[1], True)
+        text = ip[0].strip()
+        if not text or not self.telnet.connected or self.form_held():
+            return
+        from .gamestate import leading_prompts
+        if leading_prompts(text):
+            return                          # the game's own [HP=..]: prompt — nothing to answer
+        self.events.feed_line(text)
+        self._triggers(ip[0])
+        st = self.settings
+        if not getattr(st, "answer_pagers", True) or getattr(st, "hands_off", False):
+            return
+        if max(getattr(self, "_trig_fired_at", 0), getattr(self, "_user_sent_at", 0)) >= ip[1] or self.user_typing():
+            return                          # a trigger or you answered it already / you're typing
+        tail = text[-80:]
+        if self.PAGER_NONSTOP_RE.search(tail):
+            ans = "N"
+        elif self.PAGER_ENTER_RE.search(tail):
+            ans = ""
+        else:
+            return
+        hist = [t for t in getattr(self, "_pager_answers", []) if now - t < 60] + [now]
+        self._pager_answers = hist
+        if len(hist) > 30:
+            if len(hist) == 31:
+                self.log("Screen pauses: 30 answered in a minute — not answering more for now")
+            return
+        self.telnet.send_line(ans)
+        self.recorder.tx(ans or "(Enter)", True)
+        self.on_sent(ans, True)
+        self.log(f"Screen pause '{tail[-40:]}' — answered {'N (nonstop)' if ans else 'Enter'} "
+                 "(Settings → BBS to switch this off)")
 
     def _quiet_line_tick(self):
         """pMUD's lesson: a line can die while nothing is being sent (idle at a rest spot), and a
@@ -1090,6 +1184,16 @@ class Session:
             self._resume_at = time.time() + 4        # let the room and stats show first
         else:
             self._drop_resume = None
+        df, self._drop_follow = getattr(self, "_drop_follow", None), None
+        if df and not getattr(self, "_rejoin", None) and not getattr(self.bot, "dead_hold", 0) \
+                and time.time() - df[1] < 30 * 60:
+            # back in after our own dropped line: ask the leader we were following to have us back (the same as
+            # when the leader comes back — extras LEADER_BACK_RE). A leader fetching us gets ~30 s to come here
+            # first ('went'), so the two of us don't cross on the way; they carry on themselves (no @rego)
+            now = time.time()
+            self._rejoin = {"leader": df[0], "t": now, "asked": now - 15, "tries": 0, "joined": False,
+                            "ask_first": True, "no_rego": True, "went": now - 150}
+            self.log(f"Back in after a dropped line — asking {df[0]} to have me back in the party")
 
     def route_char(self):
         """Tell the map who's walking: class / race / alignment / abilities / cash (exit gates and tolls),
@@ -1372,6 +1476,7 @@ class Session:
             self.combatlog.feed_line(text)
         except Exception as ex:
             self.log(f"Combat summary: {ex}")
+        self._party_sent_used(text)
         self.comeback.feed_line(text)
         self.hangup_items.note_line(text)
         self._disband_then_join(text)
@@ -1436,8 +1541,13 @@ class Session:
         self.responses.feed_line(text)
         self.chat.feed(text)
         self.remote.feed_line(text)
-        self.events.feed_line(text)
-        self._triggers(plain(segs))
+        ip = getattr(self, "_idle_part", None)
+        from .gamestate import leading_prompts
+        idle = bool(ip and ip[2] and ip[0].strip() and not leading_prompts(ip[0].strip())
+                    and plain(segs).strip().startswith(ip[0].strip()))   # (an [HP=..]: prompt that sat 0.5 s isn't a pager)
+        if not (idle and plain(segs).strip() == ip[0].strip()):
+            self.events.feed_line(text)
+        self._triggers(plain(segs), partial=idle)    # (repeating triggers already had it while it hung there)
         if MPSYNC_SCREEN_RE.match(text.strip()):
             return      # MudPilots talking to each other: read above, kept in Conversations, not on the screen (Dan)
         masked = self._mask_secret(segs)
@@ -1495,7 +1605,7 @@ class Session:
         p = (self.settings.enter_realm_prompt or "").strip()
         if p and p.lower() in text.lower():
             self._menu_seen = True
-        if not self._entered and not getattr(self, "_login_failed", False) and \
+        if not self._entered and not getattr(self, "_login_failed", False) and "_was_in" not in self._fired_once and \
                 re.search(r"invalid (?:username|user ?id|login|password)|incorrect password|login incorrect|"
                           r"bad password", text, re.I):
             self._login_failed = True
@@ -1548,6 +1658,7 @@ class Session:
                 self._every_at[i] = time.time()
             else:
                 self._fired_once.add(i)
+            self._trig_fired_at = time.time()
             # Enter is added automatically; a MegaMUD-style ^M inside splits it into several lines
             parts = send.replace("^m", "^M").split("^M")
             if len(parts) > 1 and parts[-1] == "":
@@ -1612,9 +1723,26 @@ class Session:
         r = self.world.room(stp.room)
         if not r or not stp.dest:
             return
-        if any(ex.to == stp.dest for ex in r.exits.values()):
+        if any(ex.to == stp.dest and self.world.LEARNED_TAG not in (ex.etype or "") for ex in r.exits.values()):
+            return
+        # (2026-11-29 bug hunt: the same filters as resolve_path — never another map or a room's own action
+        #  (3/817 'raise idol' → 13/3812), and only from the step's own room by its whole hash, not a twin)
+        from .megamud_files import _room_action, ANY_ROOM
+        if stp.room[0] != stp.dest[0] or _room_action(self.world, stp.room, stp.move):
+            return
+        if (stp.hash or "").upper() != ANY_ROOM and r.mega_hash != stp.hash:
+            self._unlearn_guess(stp.room, stp.move, stp.dest)
             return
         self.world.add_learned(stp.room, stp.move, stp.dest)
+
+    def _unlearn_guess(self, src, move, dst):
+        """A path bridge from a look-alike twin that an older MudPilot learned as a real exit: take it off the map."""
+        from .worlddb import clean_move
+        mv = clean_move(move).lower()
+        if any(tuple(x[0]) == tuple(src) and clean_move(x[1]).lower() == mv and tuple(x[2]) == tuple(dst)
+               for x in getattr(self.world, "learned", [])):
+            if self.world.remove_learned(src, move, dst):
+                self._learned_saved = -1
 
     def _remember_match(self, mp):
         rooms = [[s.room[0], s.room[1], s.dest[0], s.dest[1]] for s in mp.steps] \
@@ -1637,6 +1765,11 @@ class Session:
             self.paths.append(mp)
             if self.world.loaded and not self._apply_cached(mp):
                 todo.append(mp)
+        if getattr(self, "_learned_saved", 0) == -1:    # a twin's guess was dropped (_unlearn_guess)
+            try:
+                self.save_learned()
+            except OSError:
+                pass
         if todo:
             self._match_in_background(todo, "Matching paths to MME rooms")
 
@@ -1658,6 +1791,8 @@ class Session:
     def _matched(self, mps, then=None):
         for mp in mps:
             self._remember_match(mp)
+            for src, move, dst in getattr(mp, "guessed_bridges", []):
+                self._unlearn_guess(src, move, dst)
         self._save_cache()
         self.save_learned()
         self.paths_busy = None
@@ -2148,13 +2283,22 @@ class Session:
         return is_attack_spell(sp) and spell_kind(sp) is not None
 
     def known_spell_dicts(self):
+        # (perf, 2026-11-29: called ~40 times a second by blesses/find — the same answer until the spell list,
+        #  the spell book or its world changes; those lists are only ever replaced, never edited in place)
+        st, sb = self.settings, self.spellbook
+        objs = (st.known_spell_rows, st.known_spells, sb, sb.world.spells)
+        lens = (len(st.known_spell_rows or ()), len(st.known_spells or ()))
+        c = getattr(self, "_ksd_cache", None)
+        if c is not None and c[1] == lens and all(a is b for a, b in zip(c[0], objs)):
+            return list(c[2])
         out = []
-        rows = self.settings.known_spell_rows or [[s, "", -1, -1] for s in self.settings.known_spells or []]
+        rows = st.known_spell_rows or [[s, "", -1, -1] for s in st.known_spells or []]
         for short, name, lvl, mana in rows:
-            sp = self.spellbook.resolve(short, name, lvl, mana)
+            sp = sb.resolve(short, name, lvl, mana)
             if sp:
                 out.append(sp)
-        return out
+        self._ksd_cache = (objs, lens, out)
+        return list(out)
 
     def unknown_spells(self):
         """Spells in the game's list that this board's MME data doesn't have."""
@@ -2272,7 +2416,8 @@ class Session:
                 rows = json.load(f)
         except (OSError, ValueError):
             rows = []
-        from .worlddb import clean_move
+        from .worlddb import clean_move, norm_dir
+        from .megamud_files import _room_action
         good = []
         for r in rows:
             try:
@@ -2284,6 +2429,10 @@ class Session:
                 mv2 = ""                         # learned between two look-alike rooms: a guess, not a fact
             if mv2 and self.world.limited_use_item(mv2):
                 mv2 = ""                         # 'use silverm': spends a limited-use item — never a way to walk
+            if mv2 and (tuple(src), norm_dir(mv2)) in BAD_PATH_BRIDGES:
+                mv2 = ""                         # learned from a path on a look-alike twin (2026-11-29 bug hunt)
+            if mv2 and _room_action(self.world, tuple(src), mv2):
+                mv2 = ""                         # opens one of the room's own exits, never a teleport ('raise idol')
             if mv2:                              # '@party go vortex' → 'go vortex'; other @ / chat lines dropped
                 good.append([list(src), mv2, list(dst)])
         n = sum(1 for src, mv, dst in good if self.world.add_learned(tuple(src), mv, tuple(dst)))

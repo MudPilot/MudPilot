@@ -51,7 +51,7 @@ text = " | ".join(logs)
 check(f"asked about the door ({len(asks)})", any("door" in str(a) for a in asks))
 check("no 'too strong' Giovanni refusal", "Giovanni" not in (b.no_route_msg or "") and "Giovanni" not in text)
 check(f"fetches a crowbar from a shop ({(b.no_route_msg or text)[-160:]!r})",
-      "crowbar (sold:" in text and "Detouring to" in text)
+      "crowbar" in text and ("Detouring to" in text or "Bank" in text))   # (0.8.227.18: short of cash → bank first)
 
 asks = at((8, 838), False)
 check(f"said no: the door is named, not Giovanni ({(b.no_route_msg or '')[:90]!r})",

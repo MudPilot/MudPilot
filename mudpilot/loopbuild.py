@@ -61,7 +61,9 @@ class LoopBuilder:
         """(seconds per step, seconds per kill) from this session, with sane defaults."""
         ss, st = self.s.stats, self.s.state
         walk = ss.time_in.get("walking", 0)
-        fight = ss.time_in.get("fighting", 0)
+        # resting counts against the kills (2026-11-29 bestspots: rests are a third of a lap's time — Tidepool (Full)
+        # PVE laps take 423 s, fights + steps alone said ~225 s, so loops with lots of kills looked too good)
+        fight = ss.time_in.get("fighting", 0) + ss.time_in.get("resting", 0)
         sps = walk / st.steps_walked if st.steps_walked >= 30 else 1.6
         spk = fight / st.kills if st.kills >= 10 else 9.0
         return max(0.5, min(sps, 6.0)), max(3.0, min(spk, 60.0))
@@ -211,21 +213,28 @@ class LoopBuilder:
         d = int(getattr(r, "delay", 0) or 0) if r else 0
         return max(30.0, d * 60 - 30.0) if d else DEFAULT_REFILL
 
+    def party_size(self) -> int:
+        """You and everyone in your party: a kill's exp is shared between you (2026-11-29: Miserable's Tidepool
+        (Full) kills pay 5.2k each with Revolution, 10.3k each solo on PVE — the same monsters)."""
+        me = (self.s.settings.my_name or "").lower()
+        names = {str(n).split()[0].lower() for n in (self.s.state.party or {}) if str(n).strip()}
+        return max(1, len(names | ({me} if me else set())))
+
     def estimate(self, steps, lair_rooms):
         """(exp per lap, seconds per lap, exp/hr) — rough, from MME values and your pace this session.
-        Each lair assumed full when it's refilled in time (learned refill times, else 90 s)."""
-        w = self.s.world
-        exp_lap = self.lap_exp(lair_rooms)
-        kills_lap = sum(lair_spawn(w, r)[0] for r in lair_rooms)
+        Each lair assumed full when it's refilled in time (learned refill times, else 90 s); your share of the
+        exp when you're in a party."""
+        exp_lap = self.lap_exp(lair_rooms) * 0.75
+        kills_lap = sum(sum(self.lair_counts(r)[0].values()) for r in lair_rooms) * 0.75   # (what lap_exp counts)
         sps, spk = self._pace()
-        lap = steps * sps + kills_lap * spk * 0.7
+        walk, fight = steps * sps, kills_lap * spk
         refills = [self.s.lairclock.estimate(r) or self.mme_refill(r) for r in lair_rooms]
         refill = sorted(refills)[len(refills) // 2] if refills else DEFAULT_REFILL
-        fill = min(1.0, lap / refill) if refill else 1.0          # lapping faster than they refill = some empty
-        exp_lap_eff = exp_lap * 0.75 * fill
-        lap_eff = steps * sps + kills_lap * fill * spk * 0.75
+        fill = min(1.0, (walk + fight) / refill) if refill else 1.0   # lapping faster than they refill = some empty
+        exp_lap_eff = exp_lap * fill / self.party_size()
+        lap_eff = walk + fight * fill
         bonus, _who = self.boss_hr(lair_rooms)
-        return exp_lap_eff, lap_eff, exp_lap_eff / max(lap_eff, 1) * 3600 + bonus * 0.5
+        return exp_lap_eff, lap_eff, exp_lap_eff / max(lap_eff, 1) * 3600 + bonus * 0.5 / self.party_size()
 
     def _assemble(self, tour, level, have, avoid, avoid_deadly=False):
         w = self.s.world

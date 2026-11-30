@@ -142,6 +142,7 @@ class RoomPanel(ttk.Frame):
         bf.pack(fill="x", pady=(6, 0))
         ttk.Button(bf, text="Go to", command=self._go).pack(side="left")
         ttk.Button(bf, text="Centre map", command=self._centre).pack(side="left", padx=6)
+        ttk.Button(bf, text="Simulate…", command=self._simulate).pack(side="left")
         self._tick()
 
     def show(self, room):
@@ -215,6 +216,12 @@ class RoomPanel(ttk.Frame):
     def _go(self):
         if self.room:
             self.app.goto_room(self.room)
+
+    def _simulate(self):
+        """You vs this room's spawns (simulate.py) — planned after 0.8.108 (Dan)."""
+        if self.room:
+            from .simulate import open_window
+            open_window(self.app, self.room)
 
     def _centre(self):
         if self.room:
@@ -359,7 +366,7 @@ class RecordBar:
         if rr.mode == "loop" and not rr.back_at_start():
             k = rr.start
             go_on = messagebox.askyesno(title, f"Not back at start ({k[0]}/{k[1]} "
-                                               f"{self.s.world.room(k).name}).\n\nKeep recording and walk back to it?\n"
+                                               f"{getattr(self.s.world.room(k), 'name', '')}).\n\nKeep recording and walk back to it?\n"
                                                "(No throws the recording away.)", parent=top)
             if not go_on:
                 if messagebox.askyesno(title, "Throw the recording away?", parent=top):

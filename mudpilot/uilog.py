@@ -70,7 +70,14 @@ def _clicked(ev):
         except tk.TclError:
             return
     if cls in ("Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"):
-        return                                   # the setting it changes is logged (with old → new) instead
+        try:
+            tab = cls == "Radiobutton" and not int(w.cget("indicatoron"))
+        except (tk.TclError, ValueError):
+            tab = False
+        if not tab:
+            return                               # the setting it changes is logged (with old → new) instead
+        # a button-look radio (Paths tab: Go to room / Loops / Paths / Camp lairs) isn't a setting: log the click
+        # (bug hunt 2026-11-29: switching them never showed in a report)
     you(f"clicked '{t}'{_where(w)}")
 
 

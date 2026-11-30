@@ -71,10 +71,14 @@ MOVE_FAIL_RE = re.compile(
     r"closed door in that direction|portal is shut|"
     # 0.8.202: the game ate the move (asleep, paralyzed, too stunned, drunk, stone, limbo, retching) — Wayfarer
     r"you are too stunned to move|you are fast asleep|you are paralyzed|you cannot move a muscle|you reel drunkenly|"
-    r"you shake and shiver|you struggle, but you are solid stone|you are in limbo|you retch\b|" + GATE_REFUSE, re.I)
+    r"you shake and shiver|you struggle, but you are solid stone|you are in limbo|you retch\b|"
+    # 2026-11-29 spam hunt (PVE, Dark Pit 13/316): 'climb out' → "You cannot do that right now!" 22 times, each one
+    # waiting out the 10 s step time-out while a basilisk bit us
+    r"you cannot do that right now|" + GATE_REFUSE, re.I)
 # can't act for now (not a wall): the walk waits a moment, then tries again — never counted against the exit
 CANT_ACT_RE = re.compile(r"^you (?:are too stunned to move|are fast asleep|are paralyzed|cannot move a muscle|"
-                         r"reel drunkenly|shake and shiver|struggle, but you are solid stone|are in limbo)", re.I)
+                         r"reel drunkenly|shake and shiver|struggle, but you are solid stone|are in limbo|"
+                         r"cannot do that right now)", re.I)
 # a gate that won't let us through however often we try: toll money, alignment, quest progress, a spell or an item
 GATE_REFUSE_RE = re.compile(GATE_REFUSE, re.I)
 # pMUD: confusion / fear eats the command — it isn't a wall, just try again
@@ -157,8 +161,27 @@ WORN_PART_RE = re.compile(r"^(?:an?\s+|the\s+|\d+\s+)?(.+?)\s*\(([A-Z][A-Za-z -]
 WIELD_SLOTS = {"wielded", "wielding", "weapon hand", "weapon", "two hands", "two-handed", "both hands"}
 
 
+# (perf, 2026-11-29: the pack listing is re-parsed many times a tick — drop rules, redress, blesses — and only
+#  changes when 'i' is read again; both parsers keep the last few answers and hand out copies)
+_PARSED: dict = {}
+
+
+def _memo(kind, text, fn):
+    key = (kind, text)
+    hit = _PARSED.get(key)
+    if hit is None:
+        if len(_PARSED) > 64:
+            _PARSED.clear()
+        hit = _PARSED[key] = fn(text)
+    return list(hit)
+
+
 def worn_list(carrying: str) -> list:
     """[(item, slot)] for everything worn or wielded in a 'You are carrying …' listing."""
+    return _memo("worn", carrying or "", _worn_list)
+
+
+def _worn_list(carrying: str) -> list:
     out = []
     for part in re.split(r",\s*", carrying or ""):
         m = WORN_PART_RE.match(part.strip().rstrip("."))
@@ -217,6 +240,10 @@ def _split_list(text: str) -> list[str]:
 def parse_item_list(text: str) -> list[tuple[int, str]]:
     """Items are split on commas; ' and ' only when another item starts after it
     ('a sword and 2 daggers'), so 'rope and grapple' stays one item."""
+    return _memo("items", text, _parse_item_list)
+
+
+def _parse_item_list(text: str) -> list[tuple[int, str]]:
     out = []
     text = text.strip().rstrip(".")
     parts = [x.strip() for x in re.split(r",\s*|\s+and\s+(?=(?:an?|the|some|\d+)\s)", text, flags=re.I) if x.strip()]
@@ -238,6 +265,19 @@ def coin_kind(name: str) -> str | None:
 
 
 class GameState:
+    # Bug hunt 2026-11-29 (Revolution's box, the Copse): "A copsewight thunders in from the west!" comes just BEFORE
+    # the room display that already lists it — the look it asked for showed nothing new and held the first cast
+    # ~0.3 s in 1,987 of 2,226 fights. A refresh only an arrival/departure line asked for is dropped once the next
+    # room display is read; any other reason to look (kill, Combat Off, …) sets it again the normal way and stays.
+    @property
+    def need_refresh(self):
+        return self._need_refresh
+
+    @need_refresh.setter
+    def need_refresh(self, v):
+        self._need_refresh = v
+        self._arrive_refresh = False
+
     def __init__(self, world: WorldDB, log=None):
         self.world = world
         self.log = log or (lambda *a: None)
@@ -622,8 +662,16 @@ class GameState:
         mf = FOLLOW_RE.search(text)
         if mf:
             d = norm_dir(mf.group(1) or "")
-            # we were moved by the party leader: the next room shown is one step that way
-            self.pending.append(("move", d, list(self.candidates)) if d else ("look", None, list(self.candidates)))
+            # we were moved by the party leader: the next room shown is one step that way. It goes first in the queue:
+            # the game prints the banner and the new room together, so a look/peek still waiting for its answer
+            # ('Heard something — looking' = 'l ne', a bare Enter) is answered after it (bug hunt 2026-11-30, Buddy
+            # following Evolution 11-27: the follow room was taken as the 'l ne' answer, the 'no exits' reply then
+            # dropped the follow move as failed, and every later follow step was placed one display behind)
+            e = (("move", d) if d else ("look", None)) + (list(self.candidates), "follow")
+            i = 0                                 # (behind earlier follow steps whose room hasn't shown yet)
+            while i < len(self.pending) and self.pending[i][3:] == ("follow",):
+                i += 1
+            self.pending.insert(i, e)
             self._sneak_banner = True             # following moves don't print a sneak banner of their own
         m = LIVES_RE.search(text)
         if m:
@@ -910,6 +958,8 @@ class GameState:
             self.confused_fail_at = time.time()
         if CANT_ACT_RE.search(text.strip()):
             self.cant_act_at = time.time()       # asleep / paralyzed / too stunned: the walk gives it a moment
+            if "right now" in text.lower():
+                self.need_refresh = True         # (Paradigm: something's engaged with us — look, so fight() sees it)
         if re.match(r"^you feel (?:nauseous|sick|ill)\b", text.strip(), re.I):
             self.sick = True                  # the rotting beholder's stench: commands get eaten for a while
         elif re.match(r"^you feel less sick|^you no longer feel (?:sick|nauseous)", text.strip(), re.I):
@@ -926,9 +976,14 @@ class GameState:
             self.candidates = []
             self._event("jail", text)
         if ARRIVE_RE.search(text):
-            who = (text.strip().split() or [""])[0].lower()
-            if who not in {n.split()[0].lower() for n in (self.party or {}) if n}:
+            t0 = text.strip()
+            ps = leading_prompts(t0)                 # '[HP=740/MA=476]:Revolution walks into the room…' (bug hunt 11-29)
+            if ps and ps[0].start() == 0:
+                t0 = t0[ps[-1].end():].strip()
+            who = (t0.split() or [""])[0].lower()
+            if who not in {n.split()[0].lower() for n in (self.party or {}) if n} and not self.need_refresh:
                 self.need_refresh = True
+                self._arrive_refresh = True          # (only this asked for the look: the next room display answers it)
             # (our own party walking in behind us shows us nothing new: looking again for them held every step
             # ~0.33 s — MudPilot-led steps took 2.2 s where MegaMUD's took 1.75, 2026-11-01)
             self._event("arrival", text)
@@ -990,7 +1045,7 @@ class GameState:
             if e[0] == "peek" and "no exit" in text.lower():
                 del self.pending[i]
                 return
-            if e[0] == "move":
+            if e[0] == "move" and e[3:] != ("follow",):    # (the leader's step already happened: not ours to fail)
                 del self.pending[i]
                 self.move_failed += 1
                 if GATE_REFUSE_RE.search(text):
@@ -1004,6 +1059,7 @@ class GameState:
         # one answer per command, oldest first: Enter's answer isn't a move's (taking the next move for it put
         # the map a room ahead, then the move's own answer found nothing)
         e = self._pop_display_entry()
+        self._dark_kind, self._dark_from = (e[0] if e else None), list(self.candidates)
         if e and e[0] == "move" and self.candidates:
             # typed ahead ('s s' faster than the game answers): from where the step before landed, not from
             # where we were when it was typed (both steps landed on the same room — two rooms off on level 2)
@@ -1014,6 +1070,36 @@ class GameState:
                 self.view = RoomView(label, None, t=time.time())
                 self.view_seq += 1
                 self._emit_room()
+
+    def _dark_exits(self, shown):
+        """Bug hunt 2026-11-29: the dark still shows the exits. Dead reckoning that doesn't fit them is wrong — dropped
+        into 1/100 instead of 1/1, a Go to with no 'pro' walked on a room behind and said "Arrived" one room short.
+        Keep the reckoned rooms whose exits fit; none fit: the rooms within 2 moves that do (several: the Go to tells
+        them apart as it walks, Paradigm asks 'pro'); nothing fits at all: leave it be."""
+        w, cands = self.world, list(self.candidates)
+        if not cands:
+            return
+        def fits(k):
+            r = w.room(k)
+            return bool(r) and {d for d, e in r.exits.items() if e.visible} <= shown <= set(r.exits)
+        fit = [k for k in cands if fits(k)]
+        if not fit:
+            base = getattr(self, "_dark_from", None) or cands
+            seen, frontier = set(base), list(base)
+            fit = [k for k in base if fits(k)]
+            for _ in range(2):
+                nxt = []
+                for k in frontier:
+                    r = w.room(k)
+                    for ex in (r.exits.values() if r else []):
+                        if ex.to and ex.to not in seen:
+                            seen.add(ex.to)
+                            nxt.append(ex.to)
+                            if fits(ex.to):
+                                fit.append(ex.to)
+                frontier = nxt
+        if fit and fit != cands:
+            self.candidates = fit[:40]
 
     # ------------------------------------------------------------ room display
     def _room_display(self, exits_line: str):
@@ -1072,6 +1158,8 @@ class GameState:
                     break
         if name is None and any(DARK_RE.search(t) for _sg, t in joined):
             # "The room is very dark - you can't see anything" + exits: the dark arrival already moved us
+            if getattr(self, "_dark_kind", "peek") != "peek":
+                self._dark_exits(shown)
             self.view = RoomView("(dark)", shown, monsters, items, players, time.time())
             self.view_seq += 1
             self._emit_room()
@@ -1092,6 +1180,8 @@ class GameState:
             return
         self.view = view
         self.view_seq += 1
+        if getattr(self, "_arrive_refresh", False):
+            self.need_refresh = False                # the arrival came before this display: it's already in it
         self._locate(entry, name or "", shown)
         self._resolve_monsters(view)
         self._emit_room()

@@ -135,7 +135,7 @@ class Errands:
             if len(lairs) > 1:
                 tour, left = [best[2]], [r for r in lairs if r != best[2]]
                 while left:
-                    d_ = w.dist_map(tour[-1]) if hasattr(w, "dist_map") else {}
+                    d_ = w.dist_map(tour[-1], max_dist=self.LAIR_HOP) if hasattr(w, "dist_map") else {}
                     nxt = min(left, key=lambda k: (d_ or {}).get(k, 10 ** 6))
                     if (d_ or {}).get(nxt, 10 ** 6) > self.LAIR_HOP:
                         break                        # (the rest are far off: not part of this round)
@@ -144,7 +144,7 @@ class Errands:
                 mon = w.monster_names.get(re.sub(r"^drop:\s*|\s+[\d.]+%|\s*\(its lair\)$", "", best[3]).strip().lower())
                 return {"num": num, "kind": "farm", "key": None, "room": tour[0], "rooms": tour, "dist": best[0][1],
                         "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round {len(tour)} of its rooms for the "
-                                f"{w.item_name(num)}", "mon": mon}
+                                f"{w.item_name(num)}", "mon": mon, "drop": best[3]}   # (drop: its %, for _item_cost)
         return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[0][1], **best[4]}
 
     def _rank(self, cands, here, toward, num, lvl, avoid, have):
@@ -355,6 +355,31 @@ class Errands:
                 cur = tuple(ex.to)
         return None
 
+    def _ask_why(self, num):
+        """(item name, "'ask alchemist potion' at 6/645 gives the potion of levitation, but needs quest flag 133 ≥ 3
+        (yours: 0), 10,000 copper") for an item an NPC gives that couldn't be got — or None."""
+        w, b = self.s.world, self.bot
+        for a in ((getattr(w, "npc_gives", None) or {}).get(num) or [])[:1]:
+            q = a.get("req") or {}
+            have, lvl, cash = set(b.held_items() or ()), int(b.st.level or 0), b.st.wealth
+            bits = [f"level {q['level']}+"] if q.get("level") and lvl < q["level"] else []
+            bits += [w.item_name(i) for i in q.get("items") or [] if i not in have]
+            for ab, v in q.get("abil") or []:
+                yv = b.st.abil_value(ab, "total")
+                bits.append(f"quest flag {ab} ≥ {v} (yours: {yv[0] if yv else 'not known'})")
+            if q.get("price") and (cash is None or cash < q["price"]):
+                bits.append(f"{q['price']:,} copper" + (f" (you have {cash:,})" if cash is not None else ""))
+            try:
+                bits += w.req_who_bits(q)
+            except Exception:
+                pass
+            rm = a.get("room") or ("?", "?")
+            who = w.npc_holder(num) if hasattr(w, "npc_holder") else ""
+            return (w.item_name(num), f"'{a.get('cmd')}' at {rm[0]}/{rm[1]} gives the {w.item_name(num)}, but "
+                    + (f"needs {', '.join(bits)}" if bits else "it can't be reached from here")
+                    + (f" ({who} has it — MudPilot won't kill an NPC for it)" if who else ""))
+        return None
+
     def plan(self, mp, loop, missing: list, near=None) -> tuple[bool, str]:
         w = self.s.world
         todo, bad = [], []
@@ -399,15 +424,26 @@ class Errands:
         if bad:
             # an NPC carries it (the moldy key: the sleazy shopkeeper, 8/486 — m58 #2): say who; MudPilot never kills
             # an NPC for it (Dan, 0.8.223)
+            # (2026-11-29, HUNT_1129_realm #3: an NPC that GIVES it — 'ask alchemist potion' behind quest flag 133 — isn't
+            #  "won't kill an NPC for it": say what the ask needs)
+            gives = [self._ask_why(n) for n in missing if w.item_name(n) in bad
+                     and (getattr(w, "npc_gives", None) or {}).get(n)]
+            gives = [g_ for g_ in gives if g_]
+            gave = {g_[0] for g_ in gives}
             npc = [(w.item_name(n), w.npc_holder(n)) for n in missing if w.item_name(n) in bad
-                   and hasattr(w, "npc_holder") and w.npc_holder(n)]
-            rest = [b_ for b_ in bad if b_ not in {x[0] for x in npc}]
+                   and w.item_name(n) not in gave and hasattr(w, "npc_holder") and w.npc_holder(n)]
+            rest = [b_ for b_ in bad if b_ not in {x[0] for x in npc} and b_ not in gave]
             ts_ = getattr(self, "too_strong", None) or {}
             strong = [(w.item_name(n), ts_[n]) for n in missing if n in ts_ and w.item_name(n) in rest]
             rest = [b_ for b_ in rest if b_ not in {x[0] for x in strong}]
-            parts = ([", ".join(f"{who} has the {nm}" for nm, who in npc) + " — MudPilot won't kill an NPC for it; "
+            # (2026-11-29, path_refusals sweep: below a rope climb with no rope, 135 of an L30's refusals blamed "the crazed
+            #  magus, too strong" — 19 shops sell a rope and grapple, none reachable from there without one. Say that)
+            sold = {w.item_name(n) for n in missing if n in ts_ and "Shop #" in ((w.gear.get(n) or {}) if getattr(
+                w, "gear", None) else {}).get("obtained", "")}
+            parts = [g_[1] for g_ in gives] +                 ([", ".join(f"{who} has the {nm}" for nm, who in npc) + " — MudPilot won't kill an NPC for it; "
                       "get it yourself, then Go to again"] if npc else []) + \
                 ([", ".join(f"the {nm} drops off the {m_}, too strong for you (~{e_:.0f} damage to you)"
+                            + (", and none of the shops that sell one can be reached from here" if nm in sold else "")
                             for nm, (m_, e_) in strong) + " — not going to fight it for that"] if strong else []) + \
                 ([self._hp_wall_why([n for n in missing if w.item_name(n) in rest], near) or
                   f"can't fetch {', '.join(rest)} automatically (quest item, or no known source you can walk to)"]
@@ -431,15 +467,47 @@ class Errands:
             self.bot.log(f"'{mp.title}' needs {names} too — getting {'it' if len(todo) == 1 else 'them'} first, then "
                          f"on with the errand")
             return True, ""
+        self._unhunt()                                # (an errand this one replaces: its dropper isn't hunted any more)
         self.active = {"todo": todo, "then": (mp, loop), "started": time.time(), "at": None, "tries": 0,
                        "after": self.bot.after_goto, "target": getattr(self.bot, "_goto_target", None)
                        if mp.title.startswith("Go to ") else None}
+        if self._bank_first(todo, mp, loop):
+            return True, ""
         names = "; ".join(f"{w.item_name(t['num'])} ({t['what']})" for t in todo)
         self.bot.log(f"'{mp.title}' needs {names} — getting {'it' if len(todo) == 1 else 'them'} first")
         note = self._detour_note(todo, mp)
         self.bot.log(note)
         self.active["note"] = note                    # @status tells whoever asks (Dan: not to the whole gang)
         return True, ""
+
+    def _bank_first(self, todo, mp, loop) -> bool:
+        """2026-11-29 (HUNT_1129_realm #4): what the shops on this errand ask comes to more than the cash you carry — the
+        bank first, not after the walk (an L10 with 5,000 copper walked 193 rooms to the Miner's Guild, then was told
+        it was 95,000 short for a mine pass). True = off to the bank; the item check runs again when back."""
+        cash = self.bot.st.wealth
+        if cash is None or mp is None:
+            return False
+        try:
+            from .hazards import shop_price
+            need = sum(int(shop_price(self.bot, t["num"]) or 0) for t in todo if t.get("kind") == "shop")
+        except Exception:
+            return False
+        if need <= cash:
+            return False
+        w = self.s.world
+        what = ", ".join(w.item_name(t["num"]) for t in todo if t.get("kind") == "shop")
+        tgt = getattr(self.bot, "_goto_target", None) if mp.title.startswith("Go to ") else None
+        if not self.s.trips.withdraw_for(mp, loop, need - cash, why=f"{what} ({need:,} copper, you have {cash:,})"):
+            self.bot.log(f"'{mp.title}': {what} costs {need:,} copper and you carry {cash:,} — no bank trip "
+                         "(Settings: bank runs for tolls are off, or one was just tried); going to the shop anyway")
+            return False
+        t = self.s.trips.trip
+        if t is not None:
+            t["recheck"] = True                      # (as _bank_for: back from the bank through the item check)
+            if tgt and not isinstance(tgt, (set, frozenset)):
+                t["goto"] = tuple(tgt)
+        self.active = None
+        return True
 
     def _is_leg(self, a, mp) -> bool:
         """Is `mp` this errand's own walk to the room of its current item (the Go to errands.tick started)?"""
@@ -466,6 +534,15 @@ class Errands:
     def _unhunt(self):
         if self.active and self.active.get("hunt") and self.bot.hunt_target is self.active["hunt"]:
             self.bot.hunt_target = None
+        if self.active and self.active.pop("combat_on", False) and self.s.settings.auto_combat:
+            # path_loops 2026-11-29 (newplayer hunt D2): the errand turned combat on to get the item — back off now
+            # it's over (got it, gave up or stopped), as it was before
+            self.s.settings.auto_combat = False
+            try:
+                self.s.on_settings_changed()
+            except Exception:
+                pass
+            self.bot.log("Combat off again (it was off before the errand)")
 
     # ------------------------------------------------------------ the party's own rafts / idols
     def party_check(self, mp, loop, carry, leg=False) -> bool:
@@ -544,6 +621,13 @@ class Errands:
     def have_answer(self, sender, msg) -> bool:
         """'{yes: log raft}' / '{no log raft}' back from a member we asked @have (MegaMUD or MudPilot)."""
         ak = getattr(self, "asking_key", None)
+        cur_ = ((self.active or {}).get("todo") or [None])[0]
+        if ak and not (cur_ and cur_.get("num") == ak["num"] and not cur_.get("party_done")
+                       and not (cur_.get("party") or {}).get("given")):
+            # (0.8.227.19, errands bug hunt: the key's ask is over — handed over, given up, cancelled. A stale one ate
+            #  every later '{no}' / '{yes: 1}' from those members: the raft round never heard them and bought rafts
+            #  they had, and known_have filed the raft answer under the key)
+            self.asking_key = ak = None
         if ak and any(m.lower() == sender.lower() for m in ak["members"]):
             body = msg.strip().strip("{}").strip()
             name = self.s.world.item_name(ak["num"]).lower()
@@ -644,7 +728,7 @@ class Errands:
         name = w.item_name(cur["num"])
         pa = cur.setdefault("party", {"t": now, "ans": {}, "asked": False, "given": None})
         if not pa["asked"]:
-            pa["asked"] = True
+            pa["asked"], pa["members"] = True, list(members)
             self.asking_key = {"num": cur["num"], "ans": pa["ans"], "members": members}
             for m in members:
                 bot.send(f"/{m} @have {name}")
@@ -654,6 +738,7 @@ class Errands:
         yes = next((m for m, v in pa["ans"].items() if v), None)
         if yes and not pa["given"]:
             pa["given"] = now
+            self.asking_key = None                # (the ask is over: later answers are someone else's round)
             bot.send(f"/{yes} @do give {name} to {self.s.settings.my_name}")
             bot.log(f"{yes} has a {name} — asking them to hand it over")
             return True
@@ -664,7 +749,7 @@ class Errands:
                 return True
             cur["party_done"] = True              # didn't arrive: go and get one
             return False
-        if now - pa["t"] < ASK_SECS and len(pa["ans"]) < len(self.asking_key.get("members", [])):
+        if now - pa["t"] < ASK_SECS and len(pa["ans"]) < len(pa.get("members") or members):
             bot.status = f"Asking the party for a {name}"
             return True
         cur["party_done"] = True
@@ -686,10 +771,16 @@ class Errands:
         cfg = self.s.settings
         if not cfg.auto_combat:
             cfg.auto_combat = True
+            a["combat_on"] = True                     # (put back off when the errand ends — _unhunt)
             self.s.on_settings_changed()
         if cur.get("mon") and not bot.hunt_target:
             bot.hunt_target = a["hunt"] = cur["mon"]   # the dropper is fought even where Eco would walk past it
-        if st.in_combat or (st.view and st.view.monsters) or bot.walking:
+        # (2026-11-30 sim walk: any monster in view held it — a banker or shopkeeper nobody fights, or one the mob
+        #  range skips, stood the errand there for good. Only what the bot would fight, and not for ever)
+        foes = bot.attackable() if st.view else []
+        if not foes or st.in_combat:
+            cur.pop("foes_at", None)
+        if st.in_combat or bot.walking or (foes and now - cur.setdefault("foes_at", now) < 8):
             return False                              # fight it / loot it / let the walk go on
         if bot.ready("errand_inv", 20):
             bot.send("i")
@@ -759,12 +850,28 @@ class Errands:
 
     def cancel(self, why=""):
         self.asking = None
+        self.asking_key = None
         self.giving_up = None
         if self.active:
             self._unhunt()
             self.active = None
             if why:
                 self.bot.log(why)
+
+    def _carry_on(self, a) -> bool:
+        """Done with the errand (or it has to start over): on with the walk it was for."""
+        bot = self.bot
+        mp, loop = a["then"]
+        self._unhunt()
+        self.active = None
+        here = bot.st.room
+        if a.get("target"):                       # it was a Go to: route again, now with the keys
+            bot.goto_bg(a["target"], then=a.get("after"))
+        elif mp.steps and mp.steps[0].room and here and not any(x.room == here for x in mp.steps):
+            bot.goto_bg(mp.steps[0].room, then=mp)
+        else:
+            bot.start_path(mp, loop)
+        return True
 
     # ------------------------------------------------------------ running
     def tick(self) -> bool:
@@ -789,21 +896,24 @@ class Errands:
             got = a["todo"].pop(0)
             bot.log(f"Got the {w.item_name(got['num'])}")
             a["at"], a["tries"] = None, 0
+            self._unhunt()                            # (0.8.227.19: the next item's dropper gets hunted, not this one's)
+            a.pop("hunt", None)
         if not a["todo"]:
-            mp, loop = a["then"]
-            self._unhunt()
-            self.active = None
-            bot.log(f"Have everything — on to '{mp.title}'")
-            here = st.room
-            if a.get("target"):                       # it was a Go to: route again, now with the keys
-                bot.goto_bg(a["target"], then=a.get("after"))
-            elif mp.steps and mp.steps[0].room and here and not any(x.room == here for x in mp.steps):
-                bot.goto_bg(mp.steps[0].room, then=mp)
-            else:
-                bot.start_path(mp, loop)
-            return True
+            bot.log(f"Have everything — on to '{a['then'][0].title}'")
+            return self._carry_on(a)
         cur = a["todo"][0]
         if self._from_party(cur, now):
+            return True
+        # (before the farm: the black star key lying in the room was walked past to farm cultists for it —
+        # tests/test_black_house_door.py; the farm branch returned before this check)
+        floor = " ".join(n for _q, n in (st.view.items if st.view else [])).lower()
+        if w.item_name(cur["num"]).lower() in floor and not cur.get("for") and cur.get("floor_gets", 0) < SHOP_TRIES + 1:
+            # (0.8.227.19, errands bug hunt: capped — one it can't pick up (too heavy, or a longer name with ours in
+            #  it) sent 'get' every 3 s for good; after that the errand goes on as if it weren't there)
+            if bot.ready("errand_floor", 3):
+                cur["floor_gets"] = cur.get("floor_gets", 0) + 1
+                bot.send(f"get {w.item_name(cur['num'])}")      # lying right here (the black star key was)
+                bot.send("i")
             return True
         if cur["kind"] == "farm":
             return self._farm(cur, now)
@@ -819,12 +929,6 @@ class Errands:
             name = w.item_name(cur["num"])
             return self._give_up(f"Not walking '{mp.title}': you need a {name} — nobody in the party has one, and "
                                  "there's no known place to get one (quest item?)")
-        floor = " ".join(n for _q, n in (st.view.items if st.view else [])).lower()
-        if w.item_name(cur["num"]).lower() in floor and not cur.get("for"):
-            if bot.ready("errand_floor", 3):
-                bot.send(f"get {w.item_name(cur['num'])}")      # lying right here (the black star key was)
-                bot.send("i")
-            return True
         if st.in_combat:
             return False
         if st.room != cur["room"]:
@@ -854,11 +958,10 @@ class Errands:
             if now - cur["started"] < 6:
                 return True                          # the party's '@unstash' too, before '@have' asks them
             if cur["num"] not in have:
-                # gone (cleared, or taken): the shop after all
-                mp, loop = a["then"]
-                self.active = None
-                bot.start_path(mp, loop)
-                return True
+                # gone (cleared, or taken): the shop after all — the walk it was for again, which finds it missing
+                # (0.8.227.19, errands bug hunt: start_path(the old Go to) went to the stash room — the leg's
+                #  target by then — and the real Go to and its loop were forgotten)
+                return self._carry_on(a)
             a["todo"].pop(0)
             a["at"], a["tries"] = None, 0
             return True
@@ -961,6 +1064,7 @@ class Errands:
                 bot.hunt_target = a["hunt"] = mon
         if not cfg.auto_combat:
             cfg.auto_combat = True
+            a["combat_on"] = True
             self.s.on_settings_changed()
             bot.log("Combat on — to get the item")
         if cur.get("summon") and bot.ready("errand_summon", 30):

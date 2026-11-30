@@ -26,6 +26,18 @@ SECRET_USER = "ntfy-topic"
 GAP = 30
 
 
+def server_ok(server: str) -> bool:
+    """https://, or plain http only to this PC. (Security hunt 2026-11-29: 'http://localhost.example.com' passed the
+    old startswith check and would have sent the secret topic in the clear to someone else's server.)"""
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(server or "")
+        host = (u.hostname or "").lower()
+    except ValueError:
+        return False
+    return bool(host) and (u.scheme == "https" or (u.scheme == "http" and host in ("localhost", "127.0.0.1", "::1")))
+
+
 def get_topic() -> str:
     from .config import get_password
     return get_password(SECRET_USER) or ""
@@ -59,7 +71,7 @@ class Notifier:
             return False
         self._last[kind] = now
         server = (cfg.ntfy_server or "https://ntfy.sh").rstrip("/")
-        if not server.startswith("https://") and not server.startswith("http://localhost"):
+        if not server_ok(server):
             self.last_result = "ntfy server must be https://"
             return False
         who = cfg.my_name or "MudPilot"
@@ -117,7 +129,7 @@ class PhoneControl:
         while self._want:
             topic = get_topic()
             server = (self.s.settings.ntfy_server or "https://ntfy.sh").rstrip("/")
-            if not topic or not server.startswith(("https://", "http://localhost")):
+            if not topic or not server_ok(server):
                 self.state = "no topic / server"
                 time.sleep(10)
                 continue

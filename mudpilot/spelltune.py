@@ -34,6 +34,10 @@ MAX_STEPS = 2         # never more than this many spells below the strongest (Re
 #                       time from soul rip down to godstrike on purple worms — each 'barely slower' than the last)
 REPORT_EVERY = 3      # caster → coordinator report every N kills of a monster (the coordinator judges per 6)
 PEER_FRESH = 180
+REST_HEAVY = 0.15     # resting over this share of the time: mana is what runs out, so each mana point costs the
+#                       seconds it takes to come back (0.8.228, PVE: resting 29% — comet 45.7 mana/kill vs magm ~33, a
+#                       little slower; the 15% rule turned the cheaper spell down every time)
+SLOWEST = 1.6         # … but never more than this much slower than the strongest spell's kills (+1 s)
 
 DMG_RE = re.compile(r"\bfor (\d+) (?:points of )?damage", re.I)
 # "You make a complex circling gesture!" / "Revolution makes a sweeping gesture!" — the damage line that
@@ -305,7 +309,11 @@ class SpellTune:
         m["recs"].append((secs, shares, mana))
         if m["trial"] is not None and m["base"] and EARLY_KILLS <= len(m["recs"]) < WINDOW:
             early = sum(r[0] for r in m["recs"]) / len(m["recs"])
-            if early > m["base"][0] * SLOWER_OK + SLACK + 0.5:
+            ms = 0.0 if (self.role() == "coord" and self.mudpilot_peers()) else self._mana_secs()
+            tt0 = (m.get("top") or m["base"])[0]
+            if early > m["base"][0] * SLOWER_OK + SLACK + 0.5 and (
+                    not ms or early > tt0 * SLOWEST + 1.5 or
+                    early + ms * sum(r[2] for r in m["recs"]) / len(m["recs"]) > m["base"][0] + ms * m["base"][1] + 0.5):
                 c, frm = m["trial"]["caster"], m["trial"]["from"]
                 m["locked"][(c, m["lv"].get(c, 0))] = time.time() + LOCK_SECS
                 self._set(m, mon, c, frm)
@@ -335,9 +343,14 @@ class SpellTune:
             bt, bm = m["base"]
             tt = (m.get("top") or (bt, bm))[0]
             # within 15% of the last step AND of the strongest spell's kills: small slowdowns don't add up
-            if avg_t <= bt * SLOWER_OK + SLACK and avg_t <= tt * SLOWER_OK + SLACK and party_mana <= bm * MANA_SAVE:
+            ms = 0.0 if peers else self._mana_secs()
+            quick = avg_t <= bt * SLOWER_OK + SLACK and avg_t <= tt * SLOWER_OK + SLACK
+            # short of mana (resting a lot): a slower kill is fine if the mana it saves comes back sooner than that
+            worth = ms and avg_t <= tt * SLOWEST + 1 and avg_t + ms * party_mana <= bt + ms * bm
+            if (quick or worth) and party_mana <= bm * MANA_SAVE:
                 log(f"Spell efficiency ({mon}): {who(c)} on the weaker spell — kills in {avg_t:.1f}s vs {bt:.1f}s "
-                    f"for {party_mana:.0f} party mana vs {bm:.0f} — keeping it")
+                    f"for {party_mana:.0f} party mana vs {bm:.0f} — keeping it"
+                    + ("" if quick else f" (resting a lot: ~{ms * (bm - party_mana):.1f}s less rest a kill)"))
                 m["trial"], m["base"] = None, (avg_t, party_mana)
             else:
                 m["locked"][(c, m["lv"].get(c, 0))] = now + LOCK_SECS
@@ -371,6 +384,14 @@ class SpellTune:
                 f"{'you' if c == self.me() else c.capitalize()} on a weaker, cheaper spell for {WINDOW} kills"
                 + (" (the others keep theirs)" if peers else ""))
             return
+
+    def _mana_secs(self) -> float:
+        """Seconds a mana point costs when resting is over REST_HEAVY of the time (1 / mana regen a second), else 0."""
+        b = getattr(self.s, "bot", None)
+        if b is None or (getattr(b, "rest_share", 0) or 0) < REST_HEAVY or getattr(b, "regen", None) is None:
+            return 0.0
+        r = b.regen.mana_per_sec()
+        return 1.0 / r if r > 0 else 0.0
 
     def _quick(self):
         """A kill this fast (≈1½ rounds) with two casters nuking is overkill too."""

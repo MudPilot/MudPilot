@@ -273,13 +273,18 @@ class SpellBook:
         hit = self.resolve(n)
         if hit:
             return hit
-        for sp in self.world.spells.values():
-            if (sp.get("Name") or "").lower() == n and int(sp.get("Learnable") or 0):
-                return sp
-        for sp in self.world.spells.values():
-            if (sp.get("Name") or "").lower() == n:
-                return sp
-        return None
+        # by full name: the first learnable one, else the first (perf, 2026-11-29: an index — a bless's second word
+        # ('c prot Buddy' → 'Buddy') scanned every MME spell twice, several times a tick)
+        idx = getattr(self, "_name_idx", None)
+        if idx is None or idx[0] is not self.world.spells or idx[1] != len(self.world.spells):
+            by = {}
+            for sp in self.world.spells.values():
+                e = by.setdefault((sp.get("Name") or "").lower(), [None, sp])
+                if e[0] is None and int(sp.get("Learnable") or 0):
+                    e[0] = sp
+            idx = self._name_idx = (self.world.spells, len(self.world.spells), by)
+        e = idx[2].get(n)
+        return (e[0] or e[1]) if e else None
 
     def evaluate(self, names: list, mon: dict, level: int, spellcasting: int = 0, bonus: int = 0) -> list:
         """Return [(spell, rated, effective, ratio, calc, source)] best first."""

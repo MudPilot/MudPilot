@@ -273,6 +273,25 @@ class PlayerDB:
         self.s.log(f"who: {len(w['rows'])} online, {added} new to Game Data → Players")
         self.on_change()
 
+    def _join(self, name) -> bool:
+        """'join <name>' on their invite. Another leader's disband pauses regrouping with that leader only (like
+        remote.c_join, 0.8.227.16): anyone else's plain invite goes through too (review 2026-11-29: only @join did;
+        a MegaMUD leader's invite was refused). False = held back by the pause (Session.send logs why)."""
+        s = self.s
+        held = (getattr(s, "_party_hold_who", None) or "").lower()
+        other = bool(held) and held != name.lower()
+        if time.time() < getattr(s, "_party_hold_until", 0) and not other:
+            s.send(f"join {name}", from_bot=True)    # refused there, with the "paused after the disband" note
+            return False
+        rem = s.remote
+        prev = getattr(rem, "_asked_invite", False)
+        rem._asked_invite = prev or other
+        try:
+            s.send(f"join {name}", from_bot=True)
+        finally:
+            rem._asked_invite = prev
+        return True
+
     def feed_line(self, text: str):
         if self._who_line(text):
             return
@@ -294,13 +313,13 @@ class PlayerDB:
             p = self.data.get(m.group(1).lower())
             rj = getattr(self.s, "_rejoin", None)
             if rj and rj["leader"].lower() == m.group(1).lower():
-                self.s.send(f"join {m.group(1)}", from_bot=True)    # asked for it after a restart (session)
-                self.s.log(f"{m.group(1)} invited me back — joining")
+                if self._join(m.group(1)):                           # asked for it after a restart (session)
+                    self.s.log(f"{m.group(1)} invited me back — joining")
             elif p and p.get("join_if_invited") and self.s.remote.keep_my_loop(p["name"]):
                 pass                    # 0.8.179: walking my own loop — invited them to follow me instead
             elif p and p.get("join_if_invited"):
-                self.s.send(f"join {p['name']}", from_bot=True)
-                self.s.log(f"Joining {p['name']}'s party (Game Data: join if invited)")
+                if self._join(p["name"]):
+                    self.s.log(f"Joining {p['name']}'s party (Game Data: join if invited)")
         cap = self._capture
         if not cap:
             return

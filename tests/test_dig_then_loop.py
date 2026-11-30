@@ -10,6 +10,7 @@ from mudpilot.session import Session
 db = os.path.join(_tmp, "world.db")
 shutil.copy2(os.path.join(config.BUNDLED_DIR, "Paradigm.db"), db)
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"; st.board = "Paradigm"
+st.drop_default_junk = False   # (these use stones as the sample loot; the usual-junk list is tests/test_default_junk.py)
 st.auto_combat = False; st.auto_rest = False; st.auto_bless = False; st.auto_spells = False
 s = Session(st, world_path=db); s._no_log_file = True
 sent, logs = [], []

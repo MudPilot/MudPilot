@@ -75,9 +75,21 @@ def check(timeout=10) -> dict | None:
             "size": int(asset.get("size") or 0) if asset else 0}
 
 
+def install_dir() -> str:
+    """The install's top folder (MudPilot\\, with app\\ or mudpilot\\ in it) — the launcher's ROOT.
+    (bug hunt 2026-11-30, a Linux player on 0.8.227.16: Update downloaded, restarted, still the old version. Compiled,
+    this file is app\\<version>\\mudpilot\\updater.py, so ROOT here is app\\<version>\\ and the zip went into app\\ —
+    a folder the launcher never looks in. Every compiled build, not just Linux.)"""
+    try:
+        from . import launcher
+        return launcher.ROOT
+    except Exception:
+        return ROOT
+
+
 def download_dir() -> str:
     """Where the launcher looks for a newer zip: the folder the install sits in (e.g. Downloads)."""
-    return os.path.dirname(ROOT)
+    return os.path.dirname(install_dir())
 
 
 def download(info: dict, progress=None) -> str:

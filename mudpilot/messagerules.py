@@ -28,6 +28,7 @@ import re
 import time
 
 from . import config
+from .gamestate import CHAT_LINE_RE
 
 BITS = {0x0001: "blind", 0x0002: "confused", 0x0004: "poisoned", 0x0008: "losing_hp", 0x0010: "held",
         0x0020: "no_attack", 0x0040: "diseased", 0x0080: "hp_regen", 0x0200: "mana_regen"}
@@ -182,7 +183,9 @@ class MessageRules:
         t = (text or "").strip()
         if not t or not self.s.settings.message_rules_on:
             return
-        chat = chat or bool(re.match(r"^\w+ (?:telepaths|gossips|says|gangpaths|auctions):?|^Broadcast from", t))
+        # (security hunt 2026-11-29: yells / exclaims / asks are talk too — 'From Bob (Yelling): You are held!')
+        chat = chat or bool(re.match(r"^\w+ (?:telepaths|gossips|says|gangpaths|auctions):?|^Broadcast from", t)) or \
+            bool(CHAT_LINE_RE.match(t))
         self._recent = (self._recent + [t])[-6:]
         now = time.time()
         if "held" in self.conditions:
@@ -332,8 +335,9 @@ class MessageRules:
         for line in reversed(self._recent[:-1][-4:]):
             low = line.lower()
             if re.search(r"for \d+ damage|^you (?:swing|kick|critically|cast|attempt)|^\[hp=|drop to the ground|"
-                         r"^you notice|^also here|^obvious exits", low):
-                continue
+                         r"^you notice|^also here|^obvious exits|"
+                         r"^\w+ (?:gossips|says|telepaths|gangpaths|auctions)\b|^broadcast from", low):
+                continue                     # (chat isn't a death line: "Rage gossips: hydras dead", 11-23)
             if not DEATH_WORDS.search(line) or KNOWN_DEATH.search(line):
                 continue
             for rv in self.review:

@@ -97,6 +97,8 @@ def plan_import(rows: list) -> tuple[list, dict]:
             maps.append((sec, key, val, "macros", (mk, val), "macro"))
             continue
         nk = norm(key)
+        if "pass" in nk:
+            continue                              # a saved password: Credential Manager only, never the profile (2026-11-29)
         hit = None
         for pat, setting, kind in RULES:
             if re.search(pat, nk):
@@ -170,4 +172,5 @@ def apply_import(settings, maps: list, extra: dict, chosen: set | None = None):
                 if not nv:
                     settings.hangup_hp_pct = 25
     settings.attack_spells = spells
-    settings.megamud_extra = dict(settings.megamud_extra or {}, **extra)
+    settings.megamud_extra = {k: v for k, v in dict(settings.megamud_extra or {}, **extra).items()
+                              if "pass" not in norm(k)}

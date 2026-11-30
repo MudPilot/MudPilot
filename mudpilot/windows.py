@@ -1757,7 +1757,9 @@ class QuestsPane(ttk.Frame):
 
     def fetch(self):
         if not self.s.telnet.connected:
-            return
+            self.fill()
+            self.txt.insert("1.0", "Not connected — connect and get into the realm first.\n\n", ("hit",))
+            return                                   # (UI bug hunt 2026-11-30: the button did nothing offline)
         self.s.quests.fetch_all()
         self.s.send("abil", from_bot=True)             # your quest flags (granted abilities)
         self.after(8000, self.fill)

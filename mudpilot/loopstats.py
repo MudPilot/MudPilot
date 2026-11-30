@@ -94,7 +94,8 @@ class LoopStats:
                        "kills": max(0, st.kills - lap["kills"]), "rests": max(0, self.s.stats.rests - lap["rests"]),
                        "deaths": max(0, getattr(self, "_deaths", 0) - lap["deaths"]),
                        "level": st.level or self.s.settings.char_level or 0,
-                       "lairs_full": lap["lairs_full"], "lairs_empty": lap["lairs_empty"]}
+                       "lairs_full": lap["lairs_full"], "lairs_empty": lap["lairs_empty"],
+                       "party": self.s.loopbuilder.party_size()}      # (exp is shared: Best spots' calibration)
                 self._load()
                 bucket = self.data.setdefault(lap["key"], {"title": lap["title"], "by": {}})
                 bucket["title"] = lap["title"]
@@ -133,7 +134,9 @@ class LoopStats:
                 "lap_min": secs / len(laps) / 60, "rests": sum(l["rests"] for l in laps) / len(laps),
                 "deaths": sum(l["deaths"] for l in laps),
                 "empty_lairs": (sum(l["lairs_empty"] for l in laps) / lairs) if lairs else None,
-                "level": laps[-1].get("level"), "when": laps[-1]["t"]}
+                "level": laps[-1].get("level"), "when": laps[-1]["t"],
+                "party": sorted(l["party"] for l in laps if l.get("party"))[len([1 for l in laps if l.get("party")]) // 2]
+                if any(l.get("party") for l in laps) else None}
 
     def all_summaries(self, who=None):
         self._load()

@@ -21,6 +21,8 @@ Wire format (party members only, hidden by the Conversations '@ / bot' filter):
     @mpsync sell runed stone cudgel;broadsword   at the shop on a 'sell when the party's full' trip: sell these,
                                     down to your own 'keep' (0.8.227.7) …
     @mpsync sold                    … done (the leader walks back once everyone's said it)
+    @mpsync leaving                 a follower sent '@reloop' is leaving the party on purpose: its leader dismisses it
+                                    (no fetching it back), as if uninvited (review 2026-11-29)
     @mpsync disband                 the leader's player disbanded on purpose (0.8.227.7): no @comeback, and no
                                     automatic regrouping for the same 5 minutes the leader holds off for
     @mpsync qwatch 600              the leader did something that may finish a quest step (say / ask / give...):
@@ -227,6 +229,17 @@ class PartySync:
         for n in [n for n in self.peers if n.lower() in party]:
             s.send(f"/{n} @mpsync disband", from_bot=True)
 
+    def tell_leaving(self, leader):
+        """A follower leaving its leader's party on purpose ('@reloop'): tell the leader's MudPilot first, so it
+        doesn't take "X is no longer following you" for a straggler and go fetch it (review 2026-11-29, the
+        0.8.227.12 Phrixas problem). Sent ahead of the 'leave'. A MegaMUD leader isn't sent anything."""
+        s = self.s
+        if not leader or not getattr(s.settings, "party_sync", True):
+            return
+        n = next((n for n in self.peers if n.lower() == leader.lower()), None)
+        if n:
+            s.send(f"/{n} @mpsync leaving", from_bot=True)
+
     def kit_times(self) -> dict:
         """{member: when their 'kit=' last changed} (0.8.227.6)."""
         return {n: p.get("kit_t", 0) for n, p in self.peers.items()}
@@ -269,6 +282,12 @@ class PartySync:
             p.setdefault("me", {})["cash"] = 0
             self.s.log(f"Party sync: {sender} can't pay a toll — giving them gold when we're together")
             self.pay_tolls()
+            return None
+        if a.startswith("leaving"):
+            try:
+                self.s.comeback.dismiss(sender, why="left the party on purpose (@reloop)")
+            except Exception:
+                pass
             return None
         if a.startswith("disband"):
             # the leader's player disbanded on purpose: not a party that broke — no @comeback, and no automatic

@@ -124,7 +124,12 @@ def data_root(app_dir) -> str:
 
 
 def needs_choice(app_dir) -> bool:
-    return not os.environ.get("MUDPILOT_DATA_DIR") and chosen_root(app_dir) is None
+    if os.environ.get("MUDPILOT_DATA_DIR"):
+        return False
+    root = chosen_root(app_dir)
+    # the remembered folder has gone (USB stick, unmapped drive, deleted): ask again instead of crashing on it
+    # (bug hunt 2026-11-29, new player — the launcher just didn't open)
+    return root is None or (not os.environ.get("MUDPILOT_DATA_ROOT") and not os.path.isdir(root))
 
 
 def copy_characters(src_root, dest_root) -> list:
@@ -186,8 +191,9 @@ def ask_folder(app_dir, current=None, parent=None, first_run=True, copy_from=Non
     if copy_from:
         ttk.Checkbutton(fr, variable=copy, text="Copy my characters there (a copy — the old folder stays as it is)"
                         ).pack(anchor="w", pady=(8, 0))
-    ttk.Label(fr, text="You can change this later: File → Data location…", foreground="gray").pack(anchor="w",
-                                                                                                    pady=(8, 0))
+    if first_run:                                       # (not inside File → Data location itself)
+        ttk.Label(fr, text="You can change this later: File → Data location…", foreground="gray").pack(anchor="w",
+                                                                                                        pady=(8, 0))
     btns = ttk.Frame(fr)
     btns.pack(fill="x", pady=(10, 0))
 

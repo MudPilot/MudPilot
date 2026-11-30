@@ -22,6 +22,13 @@ on Paradigm are −200 to −325; a torch is 100, a lantern 175, a scaled lanter
     one nearly spent with no spare → the weakest light in the shops that's strong enough, enough for ~2 hours, as
     far as the purse goes. A failed buy backs off 10 minutes, doubling up to 2 hours (it re-triggered forever).
 Never in combat; never while Hands off is on (the bot doesn't tick then).
+
+In a party one light does for everyone in the room (2026-11-29, the old "@dark light coordination" to-do):
+  * A follower in the dark gives the leader PARTY_WAIT s to light it, then looks again, and lights its own only if
+    it's still dark — two torches burned for one room before.
+  * Can't see and can't light (no light switched on / none carried): say '@dark' (once a room, 'Tell the party when
+    I'm blind…' on). The leader answers a follower's '@dark', any member answers the leader's — 'use' / the light
+    command, unless ours is lit already — and the leader's walk waits for it (DARK_HOLD s at most).
 """
 from __future__ import annotations
 
@@ -41,6 +48,10 @@ USE_SECS = 3                     # one use of a light every ~3 seconds (Readied/
 PENDING_SECS = 4.0               # the 'use' latch
 LOOKAHEAD = 3                    # steps ahead checked before putting a light away
 BACKOFF_MIN, BACKOFF_MAX = 600, 7200
+PARTY_WAIT = 3.0                 # a follower in the dark leaves the leader this long to light it first
+DARK_HOLD = 6.0                  # the walk waits this long at most for a light a member asked for
+DARK_REPORT_RE = re.compile(r"^([A-Z][A-Za-z'-]+) (?:says|telepaths|gangpaths|says to the party)[,:]?\s*"
+                            r"(?:\([^)]*\)\s*)?[\"']?\.?@dark\b(?!ness)", re.I)   # (not pMUD's '@darkness' = blinded)
 
 PROMPT_LEAD_RE = re.compile(r"^\s*(?:\[[^\]]*\]:?\s*)+")
 LIT_RE = re.compile(r"^You lit (?:the |your |an? )?(.+?)\.?\s*$", re.I)
@@ -115,6 +126,10 @@ class AutoLight:
         self._relight = False        # read the pack, then light a spare
         self._cat = None
         self._cat_for = None
+        self._defer = None           # follower in the dark: {"t", "looked"} — the leader's chance to light it first
+        self._asked = None           # (member, when): a member said '@dark'
+        self._report = None          # {"t", "seq", "looked", "answered"}: we said '@dark'
+        self._hold_at = 0.0
 
     @property
     def s(self):
@@ -231,8 +246,104 @@ class AutoLight:
             return False
         return self._use(c, "dark ahead")
 
+    # ------------------------------------------------------------ the party: one light for the room
+    def can_light(self) -> str | None:
+        """'cmd' (the Light switch + a light command), 'item' (auto-light on, a light in the pack) or None."""
+        cfg = self.s.settings
+        if cfg.auto_light and (cfg.light_cmd or "").strip():
+            return "cmd"
+        return "item" if self.on and self.carried() else None
+
+    def defer_dark(self) -> bool:
+        """A follower who can't see: leave the leader PARTY_WAIT s to light the room, look again, and light ours only
+        if it's still dark. True = not yet."""
+        b, st = self.bot, self.bot.st
+        if not st.party or not b.x.leader():
+            return False
+        now, d = time.time(), self._defer
+        if d is None or now - d["t"] > 30:
+            self._defer = {"t": now, "looked": False}
+            return True
+        if now - d["t"] < PARTY_WAIT:
+            return True
+        if not d["looked"]:
+            d["looked"] = True
+            b.send("")                             # lit by the leader by now? the room shows again if so
+            return True
+        return now - d["t"] < PARTY_WAIT + 2       # (the look's answer)
+
+    def _party_line(self, line):
+        m = DARK_REPORT_RE.match(line)
+        if not m:
+            return
+        st, me = self.bot.st, (self.s.settings.my_name or "").lower()
+        who = next((n for n in (st.party or {}) if n.lower() == m.group(1).lower()), None)
+        if who and who.lower() != me:
+            self._asked = (who, time.time())
+
+    def _light_for(self, who) -> bool:
+        b, now = self.bot, time.time()
+        how = self.can_light()
+        if self.lit or self.pending or (how == "cmd" and now - getattr(b, "_lit_at", 0) < 20):
+            if b.ready("dark_lit_note", 60):
+                b.log(f"{who} can't see here — our light is already lit")
+            return False
+        if how is None:
+            if b.ready("dark_none_note", 300):
+                b.log(f"{who} can't see here, and we've no light to light")
+            return False
+        if not b.x.leader():
+            b.hold("dark", f"lighting the room — {who} can't see")
+            self._hold_at = now
+        if how == "item":
+            room = b.st.room
+            c = self.pick(max(self.need(room) if room else 0, 1)) or max(self.carried(), key=lambda c: c["strength"])
+            return self._use(c, f"{who} can't see")
+        b.ready("light", 20)                       # (shares the Light switch's 20 s: misc_tick won't send it again)
+        b._lit_at = now
+        b.status = f"Lighting up — {who} can't see"
+        b.log(f"{who} can't see here — lighting up ({self.s.settings.light_cmd})")
+        b.send(self.s.settings.light_cmd)
+        return True
+
+    def party_tick(self) -> bool:
+        """'@dark' both ways (whichever light switch is on, or none). True = took the tick."""
+        b, st, cfg, now = self.bot, self.bot.st, self.s.settings, time.time()
+        dark = bool(st.view and st.view.name == "(dark)")
+        if not dark:
+            self._defer = None
+        if self._hold_at and ((not dark and now - self._hold_at > 1) or now - self._hold_at > DARK_HOLD):
+            self._hold_at = 0.0
+            b.release("dark")
+        if st.in_combat or not st.party:
+            return False
+        a, self._asked = self._asked, None
+        if a and now - a[1] < 10:
+            ld = b.x.leader()
+            if (ld and ld.lower() == a[0].lower()) or not ld:
+                if self._light_for(a[0]):
+                    return True
+        r = self._report
+        if r and not r["looked"] and now - r["t"] > PARTY_WAIT:
+            r["looked"] = True
+            b.send("")                             # did someone light it? the room shows again if so
+            return True
+        if r and not dark and r["looked"] and now - r["t"] < 15:
+            r["answered"] = True
+        if dark and st.view_seq != (r or {}).get("seq") and not self.can_light() and \
+                getattr(cfg, "report_conditions", True) and not b.hurrying() and not b.in_deadly() and \
+                (not r or now - r["t"] > (20 if r.get("answered") else 120)):
+            # (a dark stretch nobody has a light for — pyramid level 2 — isn't asked about every room)
+            self._report = {"t": now, "seq": st.view_seq, "looked": False, "answered": False}
+            b.send("@dark")
+            b.log("Told the party: @dark (can't see here)")
+            return True
+        return False
+
     def tick(self) -> bool:
         """Every tick out of combat: react to the room we're in. True = took the tick."""
+        if self.party_tick():
+            return True
         if not self.on:
             return False
         b, st, now = self.bot, self.bot.st, time.time()
@@ -271,6 +382,9 @@ class AutoLight:
                 b.send("i")
                 return True
             if not self.lit and not self.pending:
+                if self.defer_dark():
+                    self._view_seq = -1            # (come back to it: the leader's light, or ours after all)
+                    return False
                 cs = self.carried()
                 n = self.need(room) if room else 0
                 c = self.pick(n) or (max(cs, key=lambda c: c["strength"]) if cs else None)
@@ -384,10 +498,11 @@ class AutoLight:
 
     # ------------------------------------------------------------ the game's lines
     def note_line(self, text):
-        if not self.on:
-            return
         line = PROMPT_LEAD_RE.sub("", text or "").strip()
         if not line:
+            return
+        self._party_line(line)
+        if not self.on:
             return
         b = self.bot
         m = LIT_RE.match(line)

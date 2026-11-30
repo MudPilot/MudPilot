@@ -48,10 +48,19 @@ class Screen:
     def put(self, text, style):
         for ch in text:
             if ch == "\n":
-                self.r = min(self.rows - 1, self.r + 1)
-                if self.r == self.rows - 1 and not self.active:
-                    self.cells.pop(0)
-                    self.cells.append([(" ", None, False, False) for _ in range(self.cols)])
+                if self.active and self.r == self.rows - 1:
+                    # a newline on the bottom row scrolls, as on any terminal (2026-11-30, a Linux player on another
+                    # board: "just displaying the last line and not scrolling" — each new line overwrote row 25).
+                    # 8 of them with no cursor placing in between: plain scrolling text, the page is over
+                    self._rolls = getattr(self, "_rolls", 0) + 1
+                    if self._rolls >= 8:
+                        self.active = False
+                else:
+                    self.r = min(self.rows - 1, self.r + 1)
+                    if self.r < self.rows - 1 or self.active:
+                        continue
+                self.cells.pop(0)
+                self.cells.append([(" ", None, False, False) for _ in range(self.cols)])
                 continue
             if ch == "\r":
                 self.c = 0
@@ -59,10 +68,17 @@ class Screen:
             if ch == "\x08":
                 self.c = max(0, self.c - 1)
                 continue
+            if ch == "\x0c":
+                self.clear()                  # form feed: clear screen + home (MajorBBS / Worldgroup)
+                continue
             if ch < " " and ch != "\t":
                 continue
             if self.c >= self.cols:
                 self.c = 0
+                if self.r == self.rows - 1:
+                    # wrapping off the bottom row scrolls too (it piled up on row 25 — the same 2026-11-30 report)
+                    self.cells.pop(0)
+                    self.cells.append([(" ", None, False, False) for _ in range(self.cols)])
                 self.r = min(self.rows - 1, self.r + 1)
             self.cells[self.r][self.c] = (ch, style.fg, style.bold, self.rev)
             self.c += 1
@@ -76,7 +92,8 @@ class Screen:
             col = (nums[1] if len(nums) > 1 and nums[1] else 1) - 1
             self.r, self.c = max(0, min(self.rows - 1, row)), max(0, min(self.cols - 1, col))
             if params and (row or col):
-                self.active = True        # absolute cursor moves (row;col): a full-screen page
+                self.active = True
+                self._rolls = 0       # absolute cursor moves (row;col): a full-screen page
                 # (relative moves like ESC[79D ESC[K are just the game tidying its prompt line)
         elif final == "A":
             self.r = max(0, self.r - n)
@@ -124,6 +141,7 @@ class AnsiStream:
         self.style = Style()
         self.cur: list = []
         self._cur_fresh = False
+        self._col = None              # after a lone CR: the column being written over (None = adding at the end)
         self._pending = ""
         self.clear_requested = False
         self.screen = Screen()
@@ -154,9 +172,40 @@ class AnsiStream:
     def _text(self, s: str, lines: list):
         if not s:
             return
-        s = s.replace("\r\n", "\n").replace("\r", "")
+        if "\x0c" in s:
+            # form feed = clear screen (MajorBBS / Worldgroup menus): ends the line, like ESC[2J ESC[H
+            for j, bit in enumerate(s.split("\x0c")):
+                if j:
+                    if self.cur:
+                        self._finish(lines)
+                    self._col = None
+                    self.clear_requested = True
+                self._text(bit, lines)
+            return
+        s = s.replace("\r\n", "\n")
         parts = s.split("\n")
         for i, p in enumerate(parts):
+            while "\r" in p:
+                # a lone CR goes back to the start of the line, as on a terminal (2026-11-30: other boards wipe a pager
+                # with CR, spaces, CR — the next line ran on after '(N)onstop, (Q)uit, or (C)ontinue?      ').
+                # Paradigm only ever sends CR LF, so nothing changes there
+                head, p = p.split("\r", 1)
+                self._text_bit(head)
+                self._cr()
+            self._text_bit(p)
+            if i < len(parts) - 1:
+                self._finish(lines)
+
+    def _cr(self):
+        if not self.cur:
+            return                                  # LF CR (many BBSes): already at the start
+        if not "".join(t for t, _ in self.cur).strip():
+            self.cur, self._col = [], None          # a wiped line (the pager's gone): nothing left of it
+        else:
+            self._col = 0                           # the next text overwrites from the left
+
+    def _text_bit(self, p: str):
+        if p:
             p = p.replace("\x07", "").replace("\x1b", "")
             p = "".join(ch for ch in p if ch == "\t" or ch == "\x08" or ch >= " ")   # (0.8.200: keep backspaces —
             # Stock boards hide one inside direction words, 'n' 'Q' BS 'orth'; dropped here, exits read 'nQorth')
@@ -169,16 +218,37 @@ class AnsiStream:
                             self._append(ch)
                 else:
                     self._append(p)
-            if i < len(parts) - 1:
-                self._finish(lines)
 
     def _append(self, t: str):
+        if self._col is not None:
+            self._overwrite(t)
+            return
         if self.cur and self.cur[-1][1] == self.style:
             self.cur[-1] = (self.cur[-1][0] + t, self.style)
         else:
             self.cur.append((t, self.style))
 
+    def _overwrite(self, t: str):
+        chars = [(ch, st) for seg, st in self.cur for ch in seg]
+        for ch in t:
+            if self._col < len(chars):
+                chars[self._col] = (ch, self.style)
+            else:
+                chars.append((ch, self.style))
+            self._col += 1
+        if self._col >= len(chars):
+            self._col = None                        # past the old text: adding at the end again
+        self.cur = []
+        for ch, st in chars:
+            if self.cur and self.cur[-1][1] == st:
+                self.cur[-1] = (self.cur[-1][0] + ch, st)
+            else:
+                self.cur.append((ch, st))
+
     def _backspace(self):
+        if self._col is not None:
+            self._col = max(0, self._col - 1)
+            return
         if self.cur:
             t, st = self.cur[-1]
             t = t[:-1]
@@ -207,7 +277,20 @@ class AnsiStream:
             self.style = Style(fg, bold)
         elif final == "J" and params in ("2", ""):
             self.clear_requested = True
+        elif final in ("D", "C") and self.cur and not re.match(r"\s*\[HP=", self.partial_text()):
+            # cursor left/right over the line (2026-11-30: a Worldgroup board backs over its pager with ESC[nD ESC[K
+            # and the next text ran on after '(C)ontinue?'). Paradigm's ESC[79D ESC[K comes after its [HP=..]: prompt,
+            # which stays as it always was (the prompt chains are read off the line)
+            n = int(params) if params.isdigit() and int(params) else 1
+            ln = len(self.partial_text())
+            col = (ln if self._col is None else self._col) + (n if final == "C" else -n)
+            self._col = max(0, col) if col < ln else None
         elif final == "K":
+            if self._col is not None or (params == "2" and not re.match(r"\s*\[HP=", self.partial_text())):
+                # CR / cursor-left then erase-line (a pager wiped): the line ends at the cursor
+                keep = "".join(t for t, _ in self.cur)[:0 if params == "2" else (self._col or 0)]
+                self.cur = [(keep, self.style)] if keep.strip() else []
+                self._col = None
             self._cur_fresh = True      # erase line: nothing to remove here, but it marks a new message (Line.fresh)
         elif final in ("H", "f") and self.cur:
             # cursor home on BBS screens: break line so text doesn't run together
@@ -219,6 +302,7 @@ class AnsiStream:
         lines.append(ln)
         self.cur = []
         self._cur_fresh = False
+        self._col = None
 
 
 def plain(segs) -> str:

@@ -326,6 +326,11 @@ class Extras:
             self._own_party, self._rank_tries = True, 99
         elif re.match(r"^you have invited \w+ to follow you|^\w+ started to follow you", low):
             self._own_party = True
+            if not low.startswith("you have invited"):
+                # someone follows us: we lead now, whoever we followed before (bug hunt 11-29: after following
+                # Revolution's loop, Miserable led a Go to with Revolution in tow, but its 30-min memory still named
+                # Revolution leader — "Not inviting Revolution — they lead" from both sides, split ~50 min)
+                self._followed, self._followed_t = None, 0
         if re.match(r"^you are no longer in a party|^you have left the party|^you leave the party|"
                     r"^your party has been disbanded|^\w+ is no longer following you|^you are no longer following", low):
             self._party_broke_at = time.time()
@@ -498,7 +503,7 @@ class Extras:
             key = b.get("cast", "")
             cast_at = self.b._buff_cast.get(key, 0)
             sp = self.b.spell_for_cast(key) if key else None
-            dur = spell_duration(sp, self.cfg.char_level or self.st.level) or 0
+            dur = spell_duration(sp, self.b.bless_level()) or 0
             if cast_at and dur and now - cast_at >= dur * 0.5:
                 cands.append(b)
         if len(cands) == 1:
@@ -668,12 +673,12 @@ class Extras:
                 last = now - every + max(0, left - margin)
             else:
                 sp = self.b.spell_for_cast(key)
-                dur = self.b.learned_duration(b) or spell_duration(sp, cfg.char_level or self.st.level)
+                dur = self.b.learned_duration(b) or spell_duration(sp, self.b.bless_level())
                 last = now - (dur - left) if dur else now - 300 + max(0, left - margin)
             self.b._buff_cast[key] = last
             self.b._buff_off.pop(key, None)
             self._bless_active[key] = now - max(0, (spell_duration(self.b.spell_for_cast(key),
-                                                                    cfg.char_level or self.st.level) or left) - left)
+                                                                    self.b.bless_level()) or left) - left)
 
     def note_cast_buff(self, key):
         self._last_cast_buff = (key, time.time())
@@ -689,7 +694,7 @@ class Extras:
         if not since:
             return ""
         sp = self.b.spell_for_cast(key) if key else None
-        dur = spell_duration(sp, self.cfg.char_level or self.st.level)
+        dur = self.b.learned_duration(b) or spell_duration(sp, self.b.bless_level())
         if not dur:
             return "active" if key in self._bless_active else ""
         left = int(dur - (time.time() - since))
@@ -873,7 +878,7 @@ class Extras:
             secs = int(pb.get("secs") or 0)
             if not secs:
                 sp = self.b.spell_for_cast(cast)
-                secs = (default_recast(sp, cfg.char_level or st.level, cfg.bless_margin_secs) or 300)
+                secs = (default_recast(sp, self.b.bless_level(), cfg.bless_margin_secs) or 300)
             targets = [n for n in st.party if n.lower() != self.me()] if "{name}" in cast else [None]
             for who in targets:
                 k = (cast, who)
@@ -1059,14 +1064,28 @@ class Extras:
 
     def drop_unwanted(self) -> bool:
         cfg, st = self.cfg, self.st
-        if cfg.item_rules and not st.in_combat:
+        if (cfg.item_rules or getattr(cfg, "drop_default_junk", False)) and not st.in_combat:
             # Item rules: 'drop' items go as soon as they're in your pack (never anything worn)
-            from .gamestate import parse_item_list, worn_list
-            worn = {n.lower() for n, _s in worn_list(st.carrying)}
-            for q, n in parse_item_list(st.carrying or ""):
-                nm = re.sub(r"\s*\([^)]*\)\s*$", "", n)
+            # (perf, 2026-11-29: the pack was re-parsed on every tick out of combat — kept until it changes)
+            pk = (st.carrying, self.b.s.world)
+            memo = getattr(self, "_pack_memo", None)
+            if memo is None or memo[0] != pk:
+                from .gamestate import parse_item_list, worn_list
+                items = []
+                for q, n in parse_item_list(st.carrying or ""):
+                    nm = re.sub(r"\s*\([^)]*\)\s*$", "", n)
+                    items.append((q, nm, nm.lower(), self.b.s.world.not_droppable(nm)))
+                memo = self._pack_memo = (pk, {n.lower() for n, _s in worn_list(st.carrying)}, items)
+            worn = memo[1]
+            self.b._seen_worn = (getattr(self.b, "_seen_worn", None) or set()) | worn   # (junk never drops these)
+            try:
+                errand = self.b.errands.wanted()     # (an errand picks it up: dropping it again loops — economy hunt)
+            except Exception:
+                errand = set()
+            for q, nm, low, not_droppable in memo[2]:
                 rule = self.b.item_rule(nm)
-                if rule.get("drop") and nm.lower() not in worn and not self.b.s.world.not_droppable(nm) \
+                if rule.get("drop") and low not in worn and low not in errand \
+                        and not not_droppable \
                         and self.b.ready("dropitem_" + nm, 30):
                     keep = int(rule.get("keep") or 0)
                     if q > keep:

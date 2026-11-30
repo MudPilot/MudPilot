@@ -291,7 +291,7 @@ def app_versions(root=None) -> list:
 
 
 def newest_app(root=None):
-    vs = [v for v in app_versions(root) if v not in _skipped()]
+    vs = [v for v in app_versions(root) if v not in _skipped(root)]
     return vs[-1] if vs else None
 
 
@@ -307,24 +307,39 @@ def installed_version(root=None) -> str:
         return "0"
 
 
-def _skipped() -> set:
-    try:
-        with open(os.path.join(CONTROL, "skip-versions.txt"), encoding="utf-8") as f:
-            return {ln.strip() for ln in f if ln.strip()}
-    except OSError:
-        return set()
+# (bug hunt 2026-11-29) a skipped version is skipped for the whole install, not just the character that hit it:
+# the characters share one mudpilot\ folder, so one rolled back a crashing version and the next character's
+# restart put it straight back in (its own list didn't have it) — and then the first one opened on it, with no
+# roll-back left to save it
+SKIP_FILE = ".mp-skip-versions.txt"
 
 
-def _skip(v):
+def _skipped(root=None) -> set:
+    out = set()
+    for p in (os.path.join(CONTROL, "skip-versions.txt"), os.path.join(root or ROOT, SKIP_FILE)):
+        try:
+            with open(p, encoding="utf-8") as f:
+                out |= {ln.strip() for ln in f if ln.strip()}
+        except OSError:
+            pass
+    return out
+
+
+def _skip(v, root=None):
     os.makedirs(CONTROL, exist_ok=True)
     with open(os.path.join(CONTROL, "skip-versions.txt"), "a", encoding="utf-8") as f:
         f.write(v + "\n")
+    try:
+        with open(os.path.join(root or ROOT, SKIP_FILE), "a", encoding="utf-8") as f:
+            f.write(v + "\n")
+    except OSError:
+        pass
 
 
 def find_newer(root=None):
     """The newest MudPilot-x.y.z.zip next to the install (Downloads\\ or Downloads\\MudPilot\\) above what's in."""
     root = root or ROOT
-    have, skip = vtuple(installed_version(root)), _skipped()
+    have, skip = vtuple(installed_version(root)), _skipped(root)
     best = None
     for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root)}:
         try:
@@ -344,7 +359,10 @@ def check_zip(zf: zipfile.ZipFile, version: str) -> list:
     out = []
     for zi in zf.infolist():
         n = zi.filename.replace("\\", "/")
-        if not n.startswith("MudPilot/") or n.startswith("/") or ".." in n.split("/") or ":" in n:
+        if not n.startswith("MudPilot/") or n.startswith("/") or ".." in n.split("/") or ":" in n or \
+                any(p != p.rstrip(". ") for p in n.split("/")):
+            # (security hunt 2026-11-29: Windows drops a name's trailing dots/spaces, so 'MudPilot/data./x' slipped
+            #  past the never-touch-data check below and landed in data\)
             raise ValueError(f"unexpected entry {n!r}")
         rel = n[len("MudPilot/"):]
         if not rel or rel.lower().startswith(NEVER):
@@ -372,15 +390,83 @@ def check_zip(zf: zipfile.ZipFile, version: str) -> list:
     return out
 
 
+# (bug hunt 2026-11-29) one install at a time: the characters sharing an install close together in a rollout, and
+# two launchers unpacking the same zip at once broke each other (launcher.log 2026-10-27, 11-04, 11-19: '.new'
+# files vanishing from under the .mp-prev copy, '.mp-prev\mudpilot' already there) — one could also keep the
+# other's half-new files as 'previous', or open MudPilot on a half-copied folder
+INSTALL_LOCK = ".mp-install.lock"
+LOCK_STALE = 180                    # older than this, or its launcher gone: left by a crash
+
+
+def _lock_stale(p) -> bool:
+    try:
+        if time.time() - os.path.getmtime(p) > LOCK_STALE:
+            return True
+        with open(p, encoding="utf-8") as f:
+            pid = f.read().strip()
+        return bool(pid) and not _pid_alive(pid)
+    except OSError:
+        return not os.path.exists(p)
+
+
+def _take_lock(root) -> bool:
+    p = os.path.join(root, INSTALL_LOCK)
+    for _ in range(2):
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if not _lock_stale(p):
+                return False
+            try:
+                os.remove(p)
+            except OSError:
+                return False
+            continue
+        except OSError:
+            return True                              # (can't make one at all: install as before)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return True
+    return False
+
+
+def _drop_lock(root):
+    try:
+        os.remove(os.path.join(root, INSTALL_LOCK))
+    except OSError:
+        pass
+
+
+def wait_install(root=None):
+    """Another character on this install is unpacking an update: wait till it's done (never on a stale lock)."""
+    p = os.path.join(root or ROOT, INSTALL_LOCK)
+    t0, said = time.time(), False
+    while os.path.exists(p) and not _lock_stale(p) and time.time() - t0 < LOCK_STALE:
+        if not said:
+            log("Another character is installing an update — waiting for it")
+            said = True
+        time.sleep(1)
+
+
 def install(version, zpath, root=None) -> bool:
     """Copy the zip's files over the install. The current mudpilot\\ is kept in .mp-prev\\ for a roll-back."""
     root = root or ROOT
-    if FROZEN:
-        return _install_frozen(version, zpath, root)
+    if not _take_lock(root):
+        wait_install(root)                           # the other launcher installs it; we open what it put in
+        return False
+    try:
+        return (_install_frozen if FROZEN else _install_source)(version, zpath, root)
+    finally:
+        _drop_lock(root)
+
+
+def _install_source(version, zpath, root) -> bool:
     backed_up = False
     try:
         with zipfile.ZipFile(zpath) as zf:
             members = check_zip(zf, version)
+            # __init__.py (the version) last: stopped part way, the install still reads as the old version
+            members.sort(key=lambda m: m[0] == "mudpilot/__init__.py")
             req_before = _read(os.path.join(root, "requirements.txt"))
             prev = os.path.join(root, ".mp-prev")
             shutil.rmtree(prev, ignore_errors=True)
@@ -398,7 +484,7 @@ def install(version, zpath, root=None) -> bool:
                 os.replace(dest + ".new", dest)
     except ValueError as ex:
         log(f"Not installing {os.path.basename(zpath)}: {ex}")
-        _skip(version)                               # not one of ours: never again
+        _skip(version, root)                         # not one of ours: never again
         return False
     except (OSError, zipfile.BadZipFile) as ex:
         # still being copied in, or a file held open: try again next start — never skip a good version for good
@@ -480,7 +566,7 @@ def _install_frozen(version, zpath, root) -> bool:
         shutil.rmtree(part, ignore_errors=True)
         log(f"Not installing {os.path.basename(zpath)}: {ex}")
         if isinstance(ex, ValueError):
-            _skip(version)                           # not one of ours; a copy in progress gets another go next start
+            _skip(version, root)                          # not one of ours; a copy in progress gets another go next start
         return False
     log(f"Installed {version} from {zpath}")
     return True
@@ -514,11 +600,13 @@ def _read(p):
         return None
 
 
-def wait_hold():
+def wait_hold() -> float:
+    """→ the seconds held."""
     h = os.path.join(CONTROL, "hold")
     t0 = time.time()
-    if os.path.exists(h):
-        log("Holding (settings being edited)")
+    if not os.path.exists(h):
+        return 0.0
+    log("Holding (settings being edited)")
     while os.path.exists(h):
         if time.time() - t0 > HOLD_MAX:
             log("Hold left on for an hour — opening MudPilot anyway")
@@ -528,6 +616,30 @@ def wait_hold():
                 pass
             break
         time.sleep(2)
+    _resume_age(time.time() - t0)
+    return time.time() - t0
+
+
+RESUME = "resume.json"
+
+
+def _resume_age(held):
+    """(bug hunt 2026-11-29) MudPilot ignores a resume note older than 30 min (control.RESUME_MAX_AGE), but a hold
+    can last an hour: a follower held through a long rollout came back logged out and idle. Time spent held
+    doesn't count — the note's clock moves on by it."""
+    import json
+    p = os.path.join(CONTROL, RESUME)
+    try:
+        with open(p, encoding="utf-8") as f:
+            r = json.load(f)
+        if not isinstance(r, dict) or held <= 0:
+            return
+        r["t"] = min(time.time(), float(r.get("t") or 0) + held)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(r, f, indent=1)
+        os.replace(p + ".tmp", p)
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def run_mudpilot() -> int:
@@ -563,7 +675,7 @@ def main(argv=()):
     opened_by_hand = "--relaunched" not in argv
     if opened_by_hand and datahome.needs_choice(ROOT):
         # a fresh install, nothing chosen yet: where to keep the characters (installs with data\ never see this)
-        chosen = datahome.ask_folder(ROOT)
+        chosen = datahome.ask_folder(ROOT, current=datahome.chosen_root(ROOT))   # (a folder that's gone: shown again)
         if chosen is None:
             return
         set_data_root(chosen)
@@ -617,6 +729,10 @@ def _run(just):
                 _relaunch("--installed", newest_app(), running_version())
                 return
         wait_hold()
+        wait_install()                               # (another character mid-install: don't open half a version)
+        # (bug hunt 2026-11-29) MudPilot reads resume.json and deletes it at start-up; a new version crashing just
+        # after that was rolled back to one with nothing to resume — offline, the loop forgotten
+        note = _read(os.path.join(CONTROL, RESUME)) if just else None
         t0 = time.time()
         rc = run_mudpilot()
         ran = time.time() - t0
@@ -626,6 +742,12 @@ def _run(just):
             continue
         if rc != 0 and just and len(just) == 2 and ran < CRASH_SECS and roll_back():
             _skip(just[0])
+            if note and not os.path.exists(os.path.join(CONTROL, RESUME)):
+                try:
+                    with open(os.path.join(CONTROL, RESUME), "w", encoding="utf-8") as f:
+                        f.write(note)
+                except OSError:
+                    pass
             log(f"{just[0]} crashed within {ran:.0f} s (exit {rc}) — rolled back to {just[1]}, skipping {just[0]}")
             _relaunch()
             return

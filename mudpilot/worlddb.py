@@ -76,7 +76,20 @@ class Exit:
             cur = by_n.get(n)
             if cur is None or (cur.get("at") and not a.get("at")):
                 by_n[n] = a
-        return [by_n[n] for n in sorted(by_n)]
+        out = [by_n[n] for n in sorted(by_n)]
+        need = self.needs_actions
+        if 0 < len(out) < need <= 20 and "any order" in (self.etype or "").lower():
+            # two buttons, each in its own room, both unnumbered: 12/2169 N needs 2 ('push button' in 12/2173 and in
+            # 12/2174) — kept one, so action_cmds() was empty and the wall never planned (doors bug hunt, 2026-11-30)
+            seen, every = set(), []
+            for a in self.actions:
+                k = (tuple(a.get("at") or ()), ((a.get("cmds") or [""])[0]).lower())
+                if a.get("cmds") and k not in seen:
+                    seen.add(k)
+                    every.append(a)
+            if len(every) > len(out):
+                return sorted(every, key=lambda a: a.get("n") or 0)
+        return out
 
     def action_items(self) -> list:
         return [a["item"] for a in self.actions if a.get("item")]
@@ -205,7 +218,8 @@ def clean_move(move: str) -> str:
     low = mv.lower()
     for pre in ("@party ", "@do "):
         if low.startswith(pre):
-            return mv[len(pre):].strip()
+            # (bug hunt 2026-11-29, coverage: the inner command gets the same checks — '@do pro' came back 'pro')
+            return clean_move(mv[len(pre):])
     if mv[:1] in ("@", "/", "'", '"', "."):
         return ""
     if low.split()[:1] and low.split()[0] in NOT_MOVES:
@@ -769,7 +783,14 @@ class WorldDB:
     def boss_named(self, name: str) -> dict | None:
         """The boss record for a name (MME often has a plain monster with the same name)."""
         n = (name or "").strip().lower()
-        hits = [m for m in self.monsters.values() if m["name"].lower() == n]
+        # (perf, 2026-11-29: a scan of every monster for each one in view, every room — ~2 ms a room on Paradigm)
+        idx = getattr(self, "_mon_by_name", None)
+        if idx is None or idx[0] is not self.monsters or idx[1] != len(self.monsters):
+            by = {}
+            for m in self.monsters.values():
+                by.setdefault(m["name"].lower(), []).append(m)
+            idx = self._mon_by_name = (self.monsters, len(self.monsters), by)
+        hits = list(idx[2].get(n, ()))
         hits.sort(key=lambda m: (not m.get("boss"), not m.get("spawn_rooms"), not m.get("in_game"), -m["exp"]))
         return hits[0] if hits else None
 
@@ -1281,6 +1302,22 @@ class WorldDB:
     def why_no_route(self, start: Room, goal: Room, level=None, have=None, avoid=None, limit=3) -> list:
         """No route? The exits in the way: the cheapest path if blocked exits were allowed, and which
         of its exits normally aren't. [(room, dir, why)]"""
+        # (2026-11-29, path_refusals sweep: standing in a room that already hurts for your whole max HP, route() walks you
+        #  out through its neighbours (no HP wall) — so this mustn't blame them either. An L10 in the White Forest was told
+        #  "White Forest (17/1678) can do up to 100 damage" four times over, never the level-75 portal really in the way)
+        hp = int((self.char or {}).get("max_hp") or 0)
+        off = False
+        if hp > 0 and start and tuple(start) in (getattr(self, "room_spells", None) or {}):
+            cr = (self.char or {}).get("carried")
+            off = self.room_damage(tuple(start), cr if cr is not None else (have or ())) >= hp
+        prev_off, prev_hc = getattr(self, "_hp_wall_off", False), self.__dict__.get("_hc")
+        self._hp_wall_off, self._hc = prev_off or off, None
+        try:
+            return self._why_no_route(start, goal, level, have, avoid, limit)
+        finally:
+            self._hp_wall_off, self._hc = prev_off, prev_hc
+
+    def _why_no_route(self, start, goal, level=None, have=None, avoid=None, limit=3) -> list:
         import heapq
 
         def ok(r, d, ex):
@@ -1360,6 +1397,11 @@ class WorldDB:
                 out.append((c, dr, why))
             node = c
         out = list(reversed(out))
+        # (2026-11-29, path_refusals sweep: an avoided area is never the hard stop — you're asked about it — so it's named
+        #  once and last. Standing in Black Wasteland, 41 of a level-30 thief's refusals said "goes through an area you
+        #  avoid" three times over and never reached the real wall: a level-75 portal, a 2,000,000-copper fare)
+        av_ = [t for t in out if t[2] == "goes through an area you avoid"]
+        out = [t for t in out if t[2] != "goes through an area you avoid"] + av_[:1]
         # (a max-HP wall first: it's this character's hard stop, and it was cut off behind three key doors the key run
         #  would sort out — m58 bug 1, 8/1835's 200-damage trap)
         out = sorted(out, key=lambda t: 0 if "whole max HP" in (t[2] or "") else 1)[:limit]
@@ -2689,6 +2731,70 @@ class WorldDB:
     def forget_routes(self):
         """Something changed under the routes (a wall, a door that wouldn't open, the party, a quest step)."""
         self._memo = {}
+        self._fails = {}
+
+    # planspeed (2026-11-29 realm sweep: 75-131 s "no way in" Go tos — the Hedge Maze twins were 12 plan_routes, each
+    # a handful of whole-map searches that found nothing). A search that finds nothing has walked every room it can
+    # reach, and the goal only matters for the last step into it (can_use's in_goal). So with exactly the same rules,
+    # another goal none of those rooms has a way into can't be reached either — no search needed. Kept a minute.
+    FAIL_SECS = 60
+
+    def _fail_key(self, start, passable, max_nodes, avoid, level, have):
+        def h(v):
+            if isinstance(v, (bool, int, float, str, type(None))):
+                return v
+            if isinstance(v, (set, frozenset)):
+                return frozenset(v)
+            if isinstance(v, (list, tuple)):
+                try:
+                    return tuple(v) if hash(tuple(v)) is not None else None
+                except TypeError:
+                    return ("id", id(v), len(v))
+            return ("id", id(v))                     # functions (abil, gate_ok…), dicts: by identity
+        try:
+            now = _time.time()
+            flags = tuple(sorted((k, h(v)) for k, v in self.__dict__.items()
+                                 if isinstance(v, (bool, int, float, str, type(None))) or callable(v)))
+            c = self.char or {}
+            # (char's abil is a new function each route_char: its answers are in _memo_key — abil(133), abil_sig —
+            #  as for the remembered routes)
+            char = tuple(sorted((k, "fn" if callable(v) else h(v)) for k, v in c.items()))
+            walls = frozenset(k for k, u in (getattr(self, "walls", None) or {}).items() if u > now)
+            fe = frozenset((getattr(self, "failed_edges", None) or {}))
+            rd = frozenset(k for k, u in (getattr(self, "refused_doors", None) or {}).items() if u > now)
+            sets_ = tuple((id(x), len(x)) for x in (self.shut_doors or (), self.segment_exits or (),
+                                                     self.__dict__.get("room_spells") or ()))
+            key = self._memo_key(tuple(start), frozenset(passable) if passable else None, max_nodes,
+                                 frozenset(avoid) if avoid else None, level, frozenset(have) if have is not None else None,
+                                 have is None, flags, char, walls, fe, rd, sets_)
+            hash(key)
+            return key
+        except Exception:
+            return None
+
+    def _failed_already(self, fk, goals) -> bool:
+        hit = (getattr(self, "_fails", None) or {}).get(fk)
+        if not hit or _time.time() - hit[0] > self.FAIL_SECS:
+            return False
+        # (touched: every room it reached and every room one of their exits — map, item teleport, random drop —
+        #  leads to; a new exit on the map clears this via forget_routes)
+        return not any(g in hit[1] for g in goals)
+
+    def _fail_note(self, fk, best):
+        touched = set(best)
+        rooms_get = self.rooms.get
+        for cur in best:
+            r = rooms_get(cur)
+            if r:
+                touched.update(ex.to for ex in r.exits.values())
+        for d_ in (self.item_casts or {}, getattr(self, "scatter", None) or {}):
+            for cur, pairs in d_.items():
+                if cur in best:
+                    touched.update(ex.to for ex, _x in pairs)
+        fl = self.__dict__.setdefault("_fails", {})
+        if len(fl) > 16:
+            fl.clear()
+        fl[fk] = (_time.time(), frozenset(touched))
 
     def _memo_key(self, *parts):
         c = self.char or {}
@@ -2884,15 +2990,23 @@ class WorldDB:
             return short
         return r
 
-    def dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000) -> dict:
+    def dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000,
+                 max_dist: int | None = None) -> dict:
+        """max_dist: only rooms up to that many steps are needed (their steps exact; farther rooms may be missing or
+        there). (planspeed 2026-11-29: the farm round in errands.source_for searched the whole map from each of up to
+        12 lairs to find the ones within LAIR_HOP — 17 of a 26 s Go to plan. max_nodes and max_dist are in the memo
+        key now: a cut-short map was served to a caller that wanted the whole one.)"""
         import time as _t
         ua = getattr(self, "user_avoid", None)
         if ua:
             avoid = (frozenset(avoid or ()) | frozenset(ua)) - {tuple(start) if start else None}
-        key = self._memo_key("d", start, level, frozenset(have) if have else None,
-                             frozenset(avoid) if avoid else None, reverse, self._door_yes_key())
+        base = ("d", start, level, frozenset(have) if have else None,
+                frozenset(avoid) if avoid else None, reverse, self._door_yes_key())
+        key = self._memo_key(*base, max_nodes, max_dist)
         with self._plan_lock:
             hit = self._memo.get(key)
+            if not hit and max_dist is not None:
+                hit = self._memo.get(self._memo_key(*base, max_nodes, None))   # the whole map holds it too
             if hit and _t.time() - hit[0] < self.MEMO_SECS:
                 return hit[1]
             off = False
@@ -2905,13 +3019,14 @@ class WorldDB:
             prev_off = getattr(self, "_hp_wall_off", False)
             self._hp_wall_off = prev_off or off
             try:
-                d = self._dist_map(start, level, have, avoid, reverse, max_nodes)
+                d = self._dist_map(start, level, have, avoid, reverse, max_nodes, max_dist)
             finally:
                 self._hp_wall_off = prev_off
             self._memo[key] = (_t.time(), d)
             return d
 
-    def _dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000) -> dict:
+    def _dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000,
+                  max_dist: int | None = None) -> dict:
         """{room: steps} for every room reachable from start (reverse=True: every room that can reach start),
         by the same rules as a route. One search instead of one per candidate: errands.source_for ranked every
         shop and lair room of an item with its own route — 391 searches for a log raft, the window stuck for a
@@ -2981,6 +3096,8 @@ class WorldDB:
                         continue
                     if base is not None and nxt in base:
                         continue
+                    if lim is not None and d + 1 > lim:
+                        continue
                     if d + 1 < dist.get(nxt, 1 << 30):
                         dist[nxt] = d + 1
                         if stop:
@@ -2989,7 +3106,9 @@ class WorldDB:
                             terminal.discard(nxt)
                         heapq.heappush(q, (d + 1, nxt))
 
+        lim = max_dist
         run(q, None, False)
+        n1 = len(dist)
         seeds = [(dist[k], k) for k in sc if k in dist and k not in terminal]
         if seeds:
             # (every way out of the first pass's rooms to a new one is a random drop, so those rooms are the seeds)
@@ -3010,6 +3129,10 @@ class WorldDB:
                 run(seeds, dict(dist), True)
             finally:
                 self._trap_ok = False
+        if lim is not None and len(dist) > n1:
+            # a random drop or spell trap reached a new room within max_dist: the last passes skip rooms the first
+            # reached at ANY distance, which a cut-short first pass doesn't know — the whole map, as before
+            return self._dist_map(start, level, have, avoid, reverse, max_nodes)
         return dist
 
     def _route(self, start: Room, goal, passable: set | None = None, max_nodes: int = 200000,
@@ -3023,6 +3146,9 @@ class WorldDB:
         goals = goal if isinstance(goal, (set, frozenset)) else {goal}
         if start in goals:
             return []
+        fk = self._fail_key(start, passable, max_nodes, avoid, level, have)
+        if fk is not None and self._failed_already(fk, goals):
+            return None
         fe = getattr(self, "failed_edges", None)
         if fe:
             now = _t.time()
@@ -3098,4 +3224,6 @@ class WorldDB:
                     best[ex.to] = c2
                     prev[ex.to] = (cur, ex)
                     push(q, (c2, ex.to, ex.to))
+        if not q and fk is not None:                 # (every room it can reach, not cut short by max_nodes)
+            self._fail_note(fk, best)
         return None

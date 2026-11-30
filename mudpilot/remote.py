@@ -64,7 +64,7 @@ COMMANDS = {
     "@ptrain": "party",              # 0.8.200 party training between MudPilots (training.py)
     # condition reports (pMUD / MudPilot party cures) — read by the party-cure code, nothing to answer
     "@held": "party", "@blind": "party", "@darkness": "party", "@diseased": "party", "@major": "party",
-    "@poisoned": "party",
+    "@poisoned": "party", "@dark": "party",       # '@dark' = can't see the room, light it if you can (lights.py)
 }
 
 # Help → Remote @ commands: (category, command, what it does, example). "★" = MudPilot only.
@@ -305,7 +305,7 @@ class RemoteControl:
     # (0.8.201, Dan) "party" commands any member of our party may always send; the rest of the "party" category
     # (@panic @party @share @makeroom @stash @unstash) comes only from our party's leader, or a "party" tick
     MEMBER_OK = {"@wait", "@ok", "@waiting", "@comeback", "@mpsync", "@ptrain", "@health", "@do",
-                 "@held", "@blind", "@darkness", "@diseased", "@major", "@poisoned"}
+                 "@held", "@blind", "@darkness", "@diseased", "@major", "@poisoned", "@dark"}
 
     def _is_leader(self, sender: str) -> bool:
         x = getattr(self.s.bot, "x", None)
@@ -529,6 +529,10 @@ class RemoteControl:
         if not wo and not hold and re.match(r"^(?:Waiting|Holding|Letting|Lair .* refills|Checking the party|Door |"
                                             r"Disarming|Bringing|Asking|Poisoned|Curing)", bs):
             parts.append(bs[0].lower() + bs[1:].replace("—", "-"))
+        pk = getattr(b, "parked", None)
+        if not b.walking and callable(pk) and pk():
+            # (remote hunt 11-29: '@status' said 'idle' while its Go to was still being worked out / waiting on 'i')
+            parts.append("working out a route" if getattr(b, "_planning", False) else "about to set off")
         if not getattr(self.s.settings, "auto_combat", True) and (
                 b.walking or getattr(getattr(b, "x", None), "_following", None) or (st.view and st.view.monsters)):
             parts.append("Combat OFF - not attacking")     # Dan, 2026-11-17: Buddy said just "idle" with it off
@@ -1353,7 +1357,10 @@ class RemoteControl:
 
     def c_waiting(self, s, a):
         st = self.s.state
-        if not (st.resting or st.in_combat):
+        held = getattr(getattr(self.s.bot, "x", None), "__dict__", {}).get("_hold_reasons")
+        if not (st.resting or st.in_combat or held):
+            # (remote hunt 11-29: still confused / blind / held - our own @wait stands - and it answered @ok; the
+            #  @ok goes out by itself once that clears)
             self.s.send(f"/{s} @ok", from_bot=True)   # a bare @ok back, as MegaMUD does
         return None
 
@@ -1497,9 +1504,14 @@ class RemoteControl:
         if hasattr(self.s, "hands_on"):
             self.s.hands_on(f"@goto from {sender}")  # asked to go: Hands off would leave it standing there
 
+        seq0 = getattr(b, "_stop_seq", 0)
+
         def done(ok, err):
             if err is not None:
                 self.reply(channel, sender, f"error planning the route: {err}")
+            elif not ok and getattr(b, "_stop_seq", 0) != seq0 and not self.stuck_why():
+                # (remote hunt 11-29: an @stop while it was worked out answered "can't go: no route from here")
+                self.reply(channel, sender, "stopped before it set off")
             elif not ok:
                 self.reply(channel, sender, f"can't go: {self.stuck_why() or 'no route from here'}")
             elif getattr(b, "_pending_goto", None) or getattr(b, "_pending_abil", None):
@@ -1513,6 +1525,18 @@ class RemoteControl:
         return f"working out the route to {where} - one moment" if after else ""
 
     ROUTE_ASK_SECS = 90
+
+    def _busy(self):
+        """(remote hunt 11-29) A Go to still being worked out on the planner's thread: @loop / @rego / @reloop / @summon
+        answered "no route" / "walking to the start" while nothing went (goto() refuses on the window's thread), or
+        started a loop the planned Go to then took over. Same answer as @goto's."""
+        return "busy working out another route - try again in a moment" if getattr(self.s.bot, "_planning", False) \
+            else None
+
+    def _go_on(self, why):
+        """Asked to move: Hands off would leave it standing there, the answer unsent - as @goto (Dan, 2026-11-09)."""
+        if hasattr(self.s, "hands_on"):
+            self.s.hands_on(why)
 
     def _remote_ask(self, channel, sender):
         """The route question for the one who sent the @command (Dan, 2026-10-30): 'take Negative Power Plane?
@@ -1575,20 +1599,23 @@ class RemoteControl:
             return f"no room {key[0]}/{key[1]} in my map data"
         if st.room == key:
             return f"already here: {r.name} ({key[0]}/{key[1]})"
+        if self._busy():
+            return self._busy()
         if not st.room:
             # in the dark / just logged in: find out where (pro), then go — no "try again" (Buddy, 2026-10-28)
             self._summon_wait = {"by": s, "args": a, "channel": self._channel, "t": time.time()}
             b.locate_now("summoned")
             return "finding out where I am - on my way in a moment"
+        self._go_on(f"@summon from {s}")
         if b.walking:
             b.stop(f"Summoned by {s}")            # Rego (or @rego) goes back to the loop afterwards
         if not b.goto(key):
             return f"no route from here to {r.name} ({key[0]}/{key[1]})"
         b.set_mode("auto")
         self._summon = {"by": s, "to": key, "channel": self._channel, "t": time.time()}
-        n = len(b.path.steps) if b.path else 0
+        n = len(b.path.steps) if b.path and b.walking else 0
         self.s.log(f"Summoned by {s} to {r.name} ({key[0]}/{key[1]}) — {n} steps")
-        return f"on my way to {r.name} ({key[0]}/{key[1]}), {n} steps"
+        return f"on my way to {r.name} ({key[0]}/{key[1]})" + (f", {n} steps" if n else "")
 
     def _summon_tick(self):
         sw = getattr(self, "_summon_wait", None)
@@ -1616,7 +1643,9 @@ class RemoteControl:
             if not any(n.lower() == sm["by"].lower() for n in (st.party or {})):
                 # there: ask them in (Dan, 2026-11-02: "it should arrive and invite the player")
                 self.s.send(f"invite {sm['by']}", from_bot=True)
-        elif not b.walking and time.time() - sm["t"] > 5:
+        elif not b.walking and not (callable(getattr(b, "parked", None)) and b.parked()) and \
+                time.time() - sm["t"] > 5:
+            # (a Go to still waiting on 'i' / 'abil' hasn't set off yet - not "stopped on the way": remote hunt 11-29)
             self._summon = None                    # stopped on the way (you took over, a fight, a door)
 
     def summon_asked(self, sender, msg) -> bool:
@@ -1632,6 +1661,8 @@ class RemoteControl:
     def c_loop(self, s, a):
         if not a:
             return "@loop requires a name"
+        if self._busy():
+            return self._busy()
         b = self.s.bot
         if a.strip().lower() in NAMES:
             return b.peruse.start()
@@ -1653,6 +1684,7 @@ class RemoteControl:
         (loopsA LA3: '@loop last' and @rego's fallback started the loop straight off — from 25 rooms away the walker's
         own way on sent 'use potion of levitation' with no potion, over and over.)"""
         b = self.s.bot
+        self._go_on("@loop / @rego")
         if mp.resolved and mp.steps and mp.steps[0].room and self.s.state.room and \
                 not any(st_.room == self.s.state.room for st_ in mp.steps):
             b.goto(mp.steps[0].room, then=mp)
@@ -1662,6 +1694,12 @@ class RemoteControl:
 
     def c_stop(self, s, a):
         b = self.s.bot
+        rq = getattr(self, "_route_q", None)
+        if rq:
+            # (remote hunt 11-29: a route question waiting on 'y'/'n' held the planner - and every @goto 'busy' - for
+            #  90 s after the @stop) No; the stop below keeps that plan from setting off
+            rq["v"] = False
+            rq["ev"].set()
         cb = getattr(self.s, "comeback", None)
         if cb is not None:
             cb.away[s.lower()] = time.time()     # (a restart): if they log off now, they come back here — no chase
@@ -1816,8 +1854,14 @@ class RemoteControl:
                                               else "")
         if b.walking and b.loop and b.path is mp:
             return f"already looping '{mp.title}'"
+        if self._busy():
+            return self._busy()
         leader = getattr(b.x, "_following", None)
         if leader:
+            try:
+                self.s.partysync.tell_leaving(leader)  # so the leader doesn't come and fetch us back
+            except Exception:
+                pass
             self.s.send("leave", from_bot=True)       # asked to loop on our own: out of their party first
             b.x._following = None
             self.s.log(f"{s} sent @reloop — leaving {leader}'s party to loop '{mp.title}'")
@@ -1829,8 +1873,10 @@ class RemoteControl:
 
     def c_rego(self, s, a):
         b = self.s.bot
-        if b.walking:
-            return "already moving"
+        if self._busy():
+            return self._busy()
+        if b.walking or (callable(getattr(b, "parked", None)) and b.parked()):
+            return "already moving"           # (parked: a Go to waiting on 'i' / 'abil' - remote hunt 11-29)
         leader = getattr(b.x, "_following", None)
         if leader:
             b.resume = None              # following someone: they walk — no trip (or old loop) of our own
@@ -1849,6 +1895,7 @@ class RemoteControl:
         if r and (r.get("target") or r.get("path")):
             # what we were doing when stopped — a Go to too (Revolution, 2026-10-30: @rego found 'nothing')
             where = f"{r['target'][0]}/{r['target'][1]}" if r.get("target") else f"'{r['path'].title}'"
+            self._go_on(f"@rego from {s}")
             if b.rego():
                 return f"carrying on to {where}"
             return f"can't carry on to {where}: {self.stuck_why() or 'no route'}"
@@ -1857,6 +1904,7 @@ class RemoteControl:
             return "nothing to resume"
         if b.last_loop:
             return self._loop_from_here(b.last_path).replace("looping", "resuming", 1)
+        self._go_on(f"@rego from {s}")
         b.start_path(b.last_path, loop=b.last_loop)
         return f"resuming '{b.last_path.title}'"
 

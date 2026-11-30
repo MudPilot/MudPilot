@@ -57,7 +57,7 @@ b.x.ailments.clear()
 # --- 5: the launcher ----------------------------------------------------------------------------------------------
 from mudpilot import launcher
 skipped = []
-launcher._skip = lambda v: skipped.append(v)
+launcher._skip = lambda v, root=None: skipped.append(v)
 with tempfile.TemporaryDirectory() as d:
     root = os.path.join(d, "MudPilot"); os.makedirs(os.path.join(root, "mudpilot"))
     open(os.path.join(root, "mudpilot", "__init__.py"), "w").write('__version__ = "0.8.1"\n')

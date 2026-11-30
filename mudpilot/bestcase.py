@@ -79,8 +79,6 @@ class BestCase:
             v = _ab(g, aid)
             if v:
                 d[k] = d.get(k, 0) + v
-        if 36 in g.get("abils", {}):
-            d["mr"] = d.get("mr", 0) + _ab(g, 36)
         return d
 
     def stats(self, kit: dict, weapon) -> dict:

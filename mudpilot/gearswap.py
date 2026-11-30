@@ -34,7 +34,18 @@ def parse_carrying(text: str):
 
 
 def _abils(world, name):
-    num = next((n for n, it in world.items.items() if (it.get("name") or "").lower() == name), None)
+    # (perf, 2026-11-29: was a scan of every MME item per pack item — ~90 ms each time a rest swapped gear)
+    idx = getattr(world, "_item_by_name", None)
+    if idx is None or idx[0] is not world.items or idx[1] != len(world.items):
+        by = {}
+        for n, it in world.items.items():
+            by.setdefault((it.get("name") or "").lower(), n)
+        idx = (world.items, len(world.items), by)
+        try:
+            world._item_by_name = idx
+        except AttributeError:
+            pass
+    num = idx[2].get(name)
     g = world.gear.get(num) if num is not None and getattr(world, "gear", None) else None
     return g
 

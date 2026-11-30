@@ -35,9 +35,9 @@ for ex in base[3:-3]:
 check(f"a room whose way round is long ({boss_room}: {len(long_way) if long_way else None} vs {len(base)})", boss_room)
 kind = {"stop": True}
 b._boss_area = lambda rooms, goals: set(rooms)
-b._boss_stops = lambda dest, easy_too=False: ([{"name": "Test Boss"}] if dest == boss_room and (kind["stop"] or easy_too)
+b._boss_stops = lambda dest, easy_too=False, want=(): ([{"name": "Test Boss"}] if dest == boss_room and (kind["stop"] or easy_too)
                                               else [])
-b._boss_avoids = lambda dest: b._boss_stops(dest, easy_too=True)
+b._boss_avoids = lambda dest, want=(): b._boss_stops(dest, easy_too=True)
 r = b._boss_free_route(start, goal, base)
 check(f"a boss you'd stop for: the long way round is taken ({len(r)} rooms)",
       r and not any(ex.to == boss_room for ex in r[:-1]) and len(r) > len(base))

@@ -81,7 +81,9 @@ class Automation:
         self._dim_at = 0.0
         self._search_n: dict = {}
         from .regenclock import RegenClock
-        self.regen = RegenClock()
+        from . import config as _cfgmod
+        self.regen = RegenClock(os.path.join(_cfgmod.DATA_DIR, "regen_clock.json")
+                                if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # the server's mana beat
         self._swap = None            # "rest" / "med" while pre-rest gear is on (post commands still owed)
         self._swap_rested = False    # the game confirmed we were resting after the swap
         self._await_seq = None
@@ -317,9 +319,18 @@ class Automation:
         False when no round has been seen yet."""
         clock = getattr(self.s, "clock", None)
         left = clock.left() if clock else None
-        if not left:
+        if not left or self._round_due(clock, left):
             return False
         return left[0] >= float(self.cfg.late_cast_guard or 1.6)
+
+    @staticmethod
+    def _round_due(clock, left) -> bool:
+        """The predicted beat has passed but its round hasn't landed yet. Bug hunt 2026-11-29: real rounds land
+        0.05-0.3 s after the prediction, and left() jumps back to a whole round the instant the beat passes — 66%
+        (party) / 43% (PVE) of mid-fight blesses went out just before the round, which then had no attack of ours.
+        A beat where nothing lands at all waits 1 s into the round, still well inside the window."""
+        since = float(getattr(clock, "period", 5.0) or 5.0) - left[0]       # seconds since the predicted beat
+        return since < 1.0 and time.time() - float(getattr(clock, "last_round", 0) or 0) > since + 0.3
 
     def early_in_round(self) -> bool:
         """The first couple of seconds of a round (heal_window_secs): a heal then, and the attack re-sent with it,
@@ -327,7 +338,7 @@ class Automation:
         wrong time, missing rounds). False when no round has been seen yet."""
         clock = getattr(self.s, "clock", None)
         left = clock.left() if clock else None
-        if not left:
+        if not left or self._round_due(clock, left):
             return False
         return left[0] >= float(getattr(clock, "period", 5.0) or 5.0) - float(self.cfg.heal_window_secs or 2.5)
 
@@ -593,10 +604,13 @@ class Automation:
             out |= {n for n in self._opener_items(ex) if n not in have}
         return out
 
-    def _opener_route(self, here, target, lvl, avoid, have, scenic):
+    OPENER_MAX = (1.5, 40)   # fetching an opener may cost up to 1.5× the way through the avoided area + 40 before you're asked
+
+    def _opener_route(self, here, target, lvl, avoid, have, scenic, direct=None):
         """The short way crosses a prompt area (Negative Power Plane): is there a normal way in once you fetch
         an item that opens it (bloodstone orb → Dark-Elf City)? MegaMUD grabs the orb and walks in. The route
-        (its items get fetched by the path's needed-items check) or None."""
+        (its items get fetched by the path's needed-items check) or None. direct (someone's there to ask): None too
+        when the fetching costs much more than the way through, so you're asked first."""
         if not (self.cfg.auto_get_items and self.cfg.check_needed_items) or isinstance(target, (set, frozenset)):
             return None
         w = self.s.world
@@ -605,6 +619,8 @@ class Automation:
             keyed = w.route(here, target, level=lvl, avoid=avoid, have=every)
             if keyed is None or (scenic is not None and len(keyed) >= len(scenic)):
                 return None
+            if scenic is not None and self.way_cost(here, keyed, target, have) >= len(scenic):
+                return None                         # (a 10% black star key farm to save 34 rooms on a 452-room way round)
             need = self._route_items(here, keyed, have)
             if not need:
                 # only keys you can do without (the gate key: '[or 101 picklocks]'): the path's needed-items check
@@ -623,6 +639,17 @@ class Automation:
                 missing = frozenset(n for n in need if not self.errands.source_for(n))
                 self._opener_ok = {**cache, ck: (time.time(), missing)}
             if not missing:
+                cost = self._opener_cost(here, keyed, need, have, target) if (direct or scenic is not None) else 0
+                if scenic is not None and cost > len(scenic):
+                    return None                     # (the way round is shorter than fetching it: 242 vs ~342, realm #2)
+                if direct:
+                    # (2026-11-29, HUNT_1129_realm #2: an L30 thief at 3/180 → 1/1 Town Gates fetched a log raft and the
+                    #  king crab claw — 319 rooms and a boss — instead of being asked about the 117-room way with 16
+                    #  Black Wasteland rooms in it)
+                    if cost > len(direct) * self.OPENER_MAX[0] + self.OPENER_MAX[1]:
+                        self.log(f"Go to: fetching {', '.join(w.item_name(n) for n in sorted(need))} for the normal way "
+                                 f"in comes to ~{cost:.0f} rooms, the way through is {len(direct)} — asking first")
+                        return None
                 if self.ready("opener_note", 60):
                     self.log("Go to: the normal way in needs " + ", ".join(w.item_name(n) for n in sorted(need))
                              + " — fetching it rather than going through the avoided area")
@@ -632,6 +659,37 @@ class Automation:
             # → Dark-Elf City said "the only way is through Black Wasteland" though there's a 250-room way round.
             every -= set(missing)
         return None
+
+    def _opener_cost(self, here, keyed, need, have, target=None) -> float:
+        """Rooms for the opener's way: here → where each item it needs comes from (the opener and anything carried for
+        it — the log raft to reach the king crab), nearest first, then on to the target (HUNT_1129_realm #2: 319 rooms
+        walked where way_cost said 128)."""
+        w = self.s.world
+        items, prev = set(need), here
+        try:
+            for ex in keyed:
+                for c in w.carry_needs([(prev, ex)]):
+                    if not (set(c) & set(have)):
+                        items.add(self.carry_pick(c, own=False))
+                prev = ex.to
+        except Exception:
+            pass
+        pos, cost = tuple(here), 0.0
+        while items:
+            best = None
+            for n in items:
+                src = self.errands.source_for(n, frm=pos)
+                if src and src.get("room") and (best is None or (src.get("dist") or 0) < best[0]):
+                    best = (float(src.get("dist") or 0), n, tuple(src["room"]))
+            if best is None:
+                break
+            cost += best[0]
+            pos = best[2]
+            items.discard(best[1])
+        if target is None or pos == tuple(here):
+            return cost + len(keyed)
+        on = w.route(pos, tuple(target), level=self.route_level(), have=set(self.every_item()))
+        return cost + (len(on) if on is not None else len(keyed))
 
     PICK_GOOD = 100
     DOOR_NEED_RE = re.compile(r"\[(?:or\s+)?(any|\d+)\s+picklocks(/strength)?", re.I)
@@ -979,6 +1037,20 @@ class Automation:
                 real_ = [w.item_name(n) for n in soft if n not in gk_]
                 self.log(("No " + ", ".join(real_) + " — will try" if real_ else "Will try") +
                          " picking/bashing " + ("those doors" if len(soft) > 1 else "that door"))
+            gh_ = [n for n in hard if n in w.ghost_keys()] if hard else []
+            if gh_:
+                # (2026-11-29, path_refusals sweep: "you need item #1 — can't fetch item #1 automatically (quest item…)"
+                #  for the Dark-elf Town Gates, 8/462 N '(Key: 1 [or 31 picklocks/strength])' at strength 30 — there is
+                #  no key to fetch; that door is picked or bashed only)
+                at_ = next(((stp.room, ex_) for stp in mp.steps for ex_ in [step_exit(w, stp)]
+                            if ex_ and (w.exit_need(ex_) or (None,))[0] in gh_ and stp.room), None)
+                where_ = (f"the {DIR_WORDS.get(at_[1].dir, at_[1].dir).lower()} door of {w.room(at_[0]).name} "
+                          f"({at_[0][0]}/{at_[0][1]}) {at_[1].etype}") if at_ and w.room(at_[0]) else "a locked door"
+                self.give_up(f"Not walking '{mp.title}': {where_} has no key in the game — it's only picked or "
+                             "bashed, and your picklocks / strength (or the party's) aren't enough yet",
+                             mp, self.after_goto,
+                             getattr(self, "_goto_target", None) if mp.title.startswith("Go to ") else None)
+                return
             if hard:
                 names = ", ".join(w.item_name(n) for n in hard)
                 if cfg_auto_get(self.cfg):
@@ -1367,17 +1439,12 @@ class Automation:
         rec = w.monster_names.get(nm)
         if not rec:
             return False
-        st = self.st
-        hp = st.max_hp or 0
-        if hp:
-            from .danger import fight_estimate
-            try:
-                est = fight_estimate(self.s.danger, [rec])
-            except Exception:
-                return False
-            if est >= hp * 0.8:                     # could all but kill you (the crab, ~60%, is fine)
-                self.log(f"Go to: skipping the shortcut — the {rec['name']} for it would do ~{est:.0f} damage")
-                return True
+        # (bug hunt 2026-11-29: weighed as a fight somewhere else — fight_estimate reads what you took in the lair
+        #  you're standing in, so a hard lair here vetoed every shortcut with that lair's damage, not the crab's)
+        est = self._fight_too_strong([rec], here=False)
+        if est:                                     # could all but kill you (the crab, ~60%, is fine)
+            self.log(f"Go to: skipping the shortcut — the {rec['name']} for it would do ~{est:.0f} damage")
+            return True
         return False
 
     def _fight_too_strong(self, recs, here=True) -> float:
@@ -1585,17 +1652,25 @@ class Automation:
 
     def _item_cost(self, n, target):
         """Rooms-equivalent of getting item #n on the way to target: the detour (source_for's dist: here → where
-        it comes from → target), plus the extra kills a rare drop takes (~20 rooms a kill — a 10% black star key
+        it comes from → target), plus the extra kills a rare drop takes (~25 rooms a kill — a 10% black star key
         is ~10 cultists). None = can't be had."""
         src = self.errands.source_for(n, tuple(target))
         if not src:
             return None
         extra = 0.0
-        if src["kind"] == "monster":
-            m = re.search(r"([\d.]+)%", src.get("what") or "")
+        if src["kind"] in ("monster", "farm"):
+            # (a farm's 'what' has no drop % — since 0.8.227.10 a 10% key farmed round its lairs cost only the walk)
+            m = re.search(r"([\d.]+)%", src.get("drop") or src.get("what") or "")
             pct = float(m.group(1)) if m else 100.0
-            extra = (100.0 / max(pct, 1.0) - 1) * 20
+            # path_loops 2026-11-29: ~25 rooms a kill (was 20). 1/2738 → 7/1174 farmed Dark Cavern cultists for the
+            # 10% black star key: 268 + 180 against the sure 275-room way — barely (Dan, 2026-10-28: a sure way beats
+            # a 10% cultist drop); now 268 + 225. But at the Black House door itself (1/1224 E) the key — 1 room +
+            # 225 — still beats the 282-room way round (Dan: ask the party, else get one); a flat 300-room floor
+            # for rare drops flipped that, so there's none
+            extra = (100.0 / max(pct, 1.0) - 1) * self.KILL_ROOMS
         return float(src.get("dist") or 0) + extra
+
+    KILL_ROOMS = 25           # a kill (fight, loot, on to the next lair) ≈ this many rooms of walking
 
     def way_cost(self, here, route, target, have) -> float:
         """What a way really costs: its length, or what fetching its items takes if that's more, plus ~100 rooms
@@ -1722,7 +1797,8 @@ class Automation:
         if not route or not (self.cfg.stop_before_boss or getattr(self.cfg, "boss_route_round", True)):
             return route
         goals = target if isinstance(target, (set, frozenset)) else {tuple(target)}
-        bossy = {ex.to for ex in route if ex.to not in goals and self._boss_avoids(ex.to)}
+        want = self._goal_bosses(goals)
+        bossy = {ex.to for ex in route if ex.to not in goals and self._boss_avoids(ex.to, want)}
         if not bossy:
             return route
         w = self.s.world
@@ -1748,9 +1824,18 @@ class Automation:
             except Exception:
                 carry = set()
         wet0 = self._needy_rooms(here, route, carry) if self.cfg.check_needed_items else set()
+        fallback = None
         for _ in range(10):
             alt = w.route(here, target, level=lvl, have=have, avoid=frozenset(avoid))
-            wall = any(self._boss_stops(k) for k in bossy)       # (a stop-for boss: any length goes)
+            wall = any(self._boss_stops(k, want=want) for k in bossy)       # (a stop-for boss: any length goes)
+            if alt is None and wall and fallback is not None:
+                # 2026-11-29 bug hunt (Go to Lud's Smithy, 11-28: 78 steps through the Bloody Executioner, stopped at
+                # 17/594; round him is 88, past the midnight unicorn): no way round every boss, but there is one round
+                # the ones you'd stop before — take it rather than walking up to the wall
+                if self.ready("boss_route_note", 30):
+                    names = ", ".join(sorted({b["name"] for k in bossy for b in self._boss_stops(k, want=want)}))
+                    self.log(f"Going round {names}'s room ({len(fallback)} steps, past a boss you'd just fight)")
+                return fallback
             if alt is None or (not wall and len(alt) > len(route) + max(20, len(route) // 4)):
                 # no way round that's about as short: stop before it, as before (the boss may be what you're
                 # there for: the king crab's claw opens Seher'Sahham's shortcut — 226 rooms, not 324)
@@ -1760,9 +1845,11 @@ class Automation:
                 if wet:
                     avoid |= wet
                     continue
-            more = {ex.to for ex in alt if ex.to not in goals and self._boss_avoids(ex.to)}
+            more = {ex.to for ex in alt if ex.to not in goals and self._boss_avoids(ex.to, want)}
+            if more and wall and fallback is None and not any(self._boss_stops(k, want=want) for k in more):
+                fallback = alt                        # round every boss you'd stop before (only easy ones on it)
             if not more:
-                names = ", ".join(sorted({b["name"] for k in bossy for b in self._boss_avoids(k)}))
+                names = ", ".join(sorted({b["name"] for k in bossy for b in self._boss_avoids(k, want)}))
                 if self.ready("boss_route_note", 30):
                     extra = len(alt) - len(route)
                     self.log(f"Going round {names}'s room (" + (f"{extra} more room{'s' if extra != 1 else ''}"
@@ -1792,17 +1879,28 @@ class Automation:
                 out |= idx[area]
         return out
 
-    def _boss_avoids(self, dest) -> list:
+    def _boss_avoids(self, dest, want=()) -> list:
         """0.8.185 (Dan, 2026-11-12): "No reason i should try to afk kill shadow master as i walk from bank to
         abandoned inn when it might be 1 room farther". Routes go round any boss you aren't hunting, not only the
         ones you'd stop before (a level-55 Mage rates Shadow Master easy — no stop — and walked into him)."""
         if getattr(self.cfg, "boss_route_round", True):
-            return self._boss_stops(dest, easy_too=True)
-        return self._boss_stops(dest)
+            return self._boss_stops(dest, easy_too=True, want=want)
+        return self._boss_stops(dest, want=want)
 
-    def _boss_stops(self, dest, easy_too=False) -> list:
+    def _goal_bosses(self, goals) -> set:
+        """2026-11-29 bug hunt: the bosses that live where you're going are the ones you're going for. A boss with a
+        row of rooms (the Bloody Executioner, 17/591-594): Go to 'Bloody Executioner-17 591' stopped before him at
+        17/594 (party Miserable, 11-27); planning would wall 592-594 off (~100 steps round to reach 591, not 22)."""
+        try:
+            byr = self.s.world.bosses_by_room()
+            return {b["num"] for g in goals or () if g for b in byr.get(tuple(g)) or []}
+        except Exception:
+            return set()
+
+    def _boss_stops(self, dest, easy_too=False, want=()) -> list:
         """The bosses in this room you'd stop before (the same rules as _boss_ahead, nothing said or held).
-        easy_too: ones you'd fight without stopping too (anything not hunted, unticked or friendly)."""
+        easy_too: ones you'd fight without stopping too (anything not hunted, unticked or friendly).
+        want: boss numbers you're going for (_goal_bosses) — never a stop or a wall."""
         cfg = self.cfg
         if not (cfg.stop_before_boss or easy_too) or not dest or getattr(self, "_boss_ok", None) == dest:
             return []
@@ -1811,7 +1909,7 @@ class Automation:
             return []
         skip = {n.strip().lower() for n in (cfg.boss_no_stop or [])}
         bosses = [b for b in bosses if b["name"].lower() not in skip and not self._is_hunted(b)
-                  and b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_dead(b)]
+                  and b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_dead(b) and b["num"] not in want]
         if not bosses:
             return []
         pct = int(getattr(cfg, "boss_stop_pct", 40) or 0)
@@ -2010,7 +2108,9 @@ class Automation:
             # you said yes to going through here on this trip: a re-plan (fetching the party, going round a
             # door) keeps to it instead of turning round for the long way
             return direct
-        keyed = self._opener_route(here, target, lvl, avoid, have, scenic)
+        keyed = self._opener_route(here, target, lvl, avoid, have, scenic,
+                                   direct if (mode == "ask" and ask is not None and not (
+                                       scenic is None and self._npp_only_ok(area))) else None)   # (NPP: Dan, the orb first)
         if keyed is not None:
             return keyed
         if scenic is None and self._npp_only_ok(area):
@@ -2023,6 +2123,9 @@ class Automation:
                 self._trip_allow = {**allowed, area.lower(): now}
                 return direct
             self._trip_deny = {**denied, area.lower(): now}
+            keyed = self._opener_route(here, target, lvl, avoid, have, scenic)   # (no: the opener's long way after all)
+            if keyed is not None:
+                return keyed
             if scenic is None:
                 self._avoid_blocked = (area, tkey)
             return scenic
@@ -2215,6 +2318,20 @@ class Automation:
             # 'Guardian Golem' (1/1797, behind the green metal and large iron key doors) went to 1/662, another
             # 'Small Room' 1100 rooms away, and ran him through the sewers
             return None
+        # (2026-11-29, path_refusals sweep: a refused Go to into the Hedge Maze, 17/2868, planned each of 12 'Hedge Maze'
+        #  twins in turn — 135 of its 184 s. One search with every key, any gate and endless cash says which rooms
+        #  could be reached at all; a twin outside that can't be by a real plan either)
+        pm_ = None
+        try:
+            with w._plan_lock:
+                saved = w.char
+                w.char = dict(saved or {}, wealth=10 ** 12, gate_any=True)
+                try:
+                    pm_ = w.dist_map(tuple(here), level=self.route_level(), have=self.every_item())
+                finally:
+                    w.char = saved
+        except Exception:
+            pm_ = None
         # a Rooms.md label that's a monster ("King Crab"): where that monster spawns, not just the nearest
         # same-name room (16/296 is a Sandbar too, but the crab is in 16/287)
         try:
@@ -2226,6 +2343,8 @@ class Automation:
             spawns = [tuple(k) for k in (mon or {}).get("spawn_rooms") or [] if tuple(k) != tuple(target)]
             spawns.sort(key=lambda k: (k[0] != target[0], abs(k[1] - target[1])))
             for k in spawns[:6]:
+                if pm_ and tuple(k) not in pm_:
+                    continue
                 try:
                     if not w.leads_in(here, k)[0]:
                         continue                     # (0.8.225, walks: no full search where nothing leads from here)
@@ -2239,6 +2358,8 @@ class Automation:
         twins = sorted((k for k, x in w.rooms.items() if k != tuple(target) and k[0] == target[0]
                         and x.name == r.name and x.exits), key=lambda k: abs(k[1] - target[1]))
         for k in twins[:12]:
+            if pm_ and tuple(k) not in pm_:
+                continue
             try:
                 if not w.leads_in(here, k)[0]:
                     continue                         # (0.8.225, walks: 15-50 s "no way in" Go tos → ~6 s)
@@ -2327,6 +2448,8 @@ class Automation:
             self.no_route_msg = "MudPilot isn't sure which room you're in — press Enter (look) and try again."
             self.log("Can't route: current room unknown — looked and still can't tell. Press Enter, then Go to again.")
             return False
+        if not isinstance(target, (set, frozenset)) and self._sea_goto(here, target, then, ask):
+            return True
         self.s.world.align_unknown = False
         route = self.plan_route(here, target, ask)
         if route is None and getattr(self.s.world, "align_unknown", False) and \
@@ -2453,8 +2576,9 @@ class Automation:
             msg = f"No walkable route from {here[0]}/{here[1]} to {target[0]}/{target[1]}"
             if not isinstance(target, (set, frozenset)):
                 try:
-                    bl = w.why_no_route(here, target, level=self.route_level(),
-                                        have=self.held_items() or set(), avoid=self.avoid_set())
+                    av_ = self.avoid_for(target)     # (as _plan_route: inside an avoided area you just walk out —
+                    bl = w.why_no_route(here, target, level=self.route_level(),   # path_refusals 2026-11-29)
+                                        have=self.held_items() or set(), avoid=None if here in av_ else av_)
                 except Exception:
                     bl = []
                 if bl:
@@ -3104,13 +3228,15 @@ class Automation:
         'Checking your inventory…' and it walked off seconds later)."""
         self._pending_goto = self._pending_abil = None
         self._goto_retry = self._await_inv = self._goto_after_who = None
+        if (getattr(self, "_boat", None) or {}).get("goto"):
+            self._boat = None                        # (a Go to waiting for the ship to land)
         self._stop_seq = getattr(self, "_stop_seq", 0) + 1
 
     def parked(self) -> bool:
         """A Go to waiting to go on (an answer to 'i', 'abil' or 'who', the room, or the planner's thread)."""
         return bool(getattr(self, "_planning", False) or any(
             getattr(self, n, None) for n in ("_pending_goto", "_pending_abil", "_goto_retry", "_await_inv",
-                                             "_goto_after_who")))
+                                             "_goto_after_who"))) or bool((getattr(self, "_boat", None) or {}).get("goto"))
 
     def _stopped_since(self, seq0) -> bool:
         if getattr(self, "_stop_seq", 0) == seq0:
@@ -3213,6 +3339,8 @@ class Automation:
         self.detour = None
         self.after_goto = None
         self._boss_hold = None
+        if not getattr(getattr(self.s, "bosshunt", None), "active", None):
+            self._boss_ok = None                     # (Alt+R walked in for that walk, not for the rest of the session)
         if hasattr(self, "x"):
             self.x.waiting_on = []                   # nothing walking, nothing to wait for
             self.x._wait_since = 0.0
@@ -3286,10 +3414,11 @@ class Automation:
         """Carry on with whatever was running when you stopped (MegaMUD's Rego)."""
         if self.dead_blocked("carrying on (Rego)"):
             return False
-        r = getattr(self, "resume", None)
+        if not getattr(self, "_no_locate", False):  # (a board with no 'pro' at all stays off — stock, 2026-11-29)
+            self._locate_failed = 0              # Rego: give 'pro' another go if it had been given up on
+        r = getattr(self, "resume", None)        # (even with nothing to carry on — bug hunt 11-29)
         if not r:
             return False
-        self._locate_failed = 0                  # Rego: give 'pro' another go if it had been given up on
         leader = getattr(self.x, "_following", None) if hasattr(self, "x") else None
         if leader:
             # following someone: they walk, we follow — a Rego (ours or their @rego) mustn't send us off on our
@@ -3356,6 +3485,7 @@ class Automation:
             gap = f" · room→next step median {gaps[len(gaps) // 2]:.1f}s" if gaps else ""
             self.log(f"Last 10 min: {parts}{gap}")
             self.acct_summary = f"{parts}{gap}"
+            self.rest_share = self.acct.get("resting", 0) / tot      # (0.8.228: the spell tuner weighs mana by it)
             self.acct, self.step_gaps, self._acct_since = {}, [], now
 
     def tick(self):
@@ -3573,6 +3703,13 @@ class Automation:
             return                             # your gear back on after recovering your corpse
         # 2c. attack on room entry: walked into hostile monsters — the attack goes out now, ahead of
         # blesses and the out-of-combat cast cooldown (healing, cures and rank still come first)
+        if mobs and not hunted and not st.in_combat and any(e and e[0] == "move" for e in st.pending) and \
+                now - getattr(st, "_sent_at", 0) < 3:
+            # bug hunt 2026-11-29: a swing as we step out isn't a fight here — the attack went out after the move
+            # and the game said "You don't see X here!" (PVE 425 / party 102 in 2.7 days). If it follows us in,
+            # the next room shows it and we fight it there
+            self.status = "Moving on — waiting for the next room"
+            return
         if self._entry_attack(mobs, in_range, being_hit):
             return
         # 2a. learn the spell list (once per session), before the first fight
@@ -3661,6 +3798,8 @@ class Automation:
             return
         if not self.walking and self.partyflags.tick():
             return
+        if not self.walking and (getattr(self, "_boat", None) or {}).get("goto") and self._at_sea(time.time()):
+            return                                   # a Go to started aboard: waits for the landing (livewalk_C)
         # 6b. walk (leaders wait for hurt party members; blind = stay put)
         if self.walking:
             if self.x.wait_for_party() or (self.x.blocked_by_ailment() and not st.in_combat):
@@ -3868,8 +4007,10 @@ class Automation:
         if st.room and not st.in_combat and (f"{st.room[0]}/{st.room[1]}" in (cfg.safe_rooms or []) or
                                              (getattr(cfg, "banks_safe", True) and st.room in self._bank_rooms())):
             # a safe room (town, quest NPCs): only fight back what's already on you
-            return [(sh, rec) for sh, rec in st.view.monsters if self._attacked_me(sh) and not self._quest_npc(rec)]
+            return [(sh, self._npc_twin(rec) or rec) for sh, rec in st.view.monsters
+                    if self._attacked_me(sh) and not self._quest_npc(rec)]
         for shown, rec in st.view.monsters:
+            rec = self._npc_twin(rec) or rec     # the NPC alone that's swinging at us is its hostile twin
             if self._quest_npc(rec):
                 continue          # the friendly Enigma Lord: one hit and he's gone (board_fixes.QUEST_NPCS)
             if self._is_hunted(rec):
@@ -4086,7 +4227,36 @@ class Automation:
             return False
         from .board_fixes import quest_npc
         t = quest_npc(self.s.world, self.st.room)
-        return bool(t and rec.get("num") == t[1])
+        return bool(t and rec.get("num") == t[1]) and not self._npc_twin(rec)
+
+    NPC_TURNED_SECS = 30
+
+    def _npc_twin(self, rec):
+        """Review 2026-11-29: the friendly Enigma Lord (#755) never swings; once hit he turns into the hostile one
+        (#921) under the same name, alone in the room — read as the NPC, so never fought while it kicked us. The room's
+        quest NPC that swung at us (or a party member) lately while the only one of its name here → its twin's
+        record, else None. Lapses 30 s after the last swing."""
+        tw = getattr(self, "_npc_turned", None)
+        if not rec or not tw or tw[0] != self.st.room or time.time() - tw[1] > self.NPC_TURNED_SECS:
+            return None
+        return tw[2] if rec.get("num") == tw[3] else None
+
+    def _note_npc_turned(self, sl):
+        """'sl' (a shown name) just swung at us or the party: if it's the room's quest NPC, alone, it's the twin."""
+        st = self.st
+        from .board_fixes import quest_npc
+        t = quest_npc(self.s.world, st.room) if st.room else None
+        if not t:
+            return
+        same = [r for sh, r in st.view.monsters if sh.lower() == sl]
+        if len(same) != 1 or not same[0] or same[0].get("num") != t[1]:
+            return                                   # two of that name: gamestate tells the twin from the NPC
+        w = self.s.world
+        alts = [a for a in (getattr(w, "dup_names", None) or {}).get((same[0].get("name") or "").lower(), [])
+                if a.get("num") != t[1]]
+        if alts:
+            twin = max(alts, key=lambda a: (a.get("in_game") or 0, a.get("exp") or 0))
+            self._npc_turned = (st.room, time.time(), twin, t[1])
 
     def _attacked_me(self, shown) -> bool:
         t = getattr(self, "_aggro", {}).get(shown.lower())
@@ -4110,6 +4280,7 @@ class Automation:
                 if low.startswith((sl, "the " + sl, "a " + sl, "an " + sl)):
                     self._aggro = getattr(self, "_aggro", {})
                     self._aggro[sl] = time.time()
+                    self._note_npc_turned(sl)
             return
         if not re.search(r"\byou\b.*(?:damage|!)|attacks you|at you", low):
             return
@@ -4126,6 +4297,7 @@ class Automation:
                     # for it, turning in the chalice (Dan, 2026-11-05)
                 self._aggro = getattr(self, "_aggro", {})
                 self._aggro[sl] = time.time()
+                self._note_npc_turned(sl)
                 # (0.8.227.11, Dan: meditating, a crab walked in and swung for three rounds before MudPilot fought
                 #  back — every swing missed, and 'being hit' was only an HP drop; with min mobs 3 a lone crab
                 #  wasn't worth starting on.) A swing at you, hit or miss, is being attacked.
@@ -4151,8 +4323,12 @@ class Automation:
         secs = float(cfg.stall_secs or 0)
         if not secs or not st.in_combat or now - self._attacked_at > 6:
             return
+        ac = getattr(self, "_attack_cmd", None)
         last = max(getattr(self, "_own_attack_at", 0), getattr(self, "_cast_sent_at", 0),
-                   getattr(self, "_area_armed", 0) or 0, getattr(self, "_last_hit_at", 0) or 0)
+                   getattr(self, "_area_armed", 0) or 0, getattr(self, "_last_hit_at", 0) or 0,
+                   getattr(self, "_attack_sent_at", 0) or 0, ac[1] if ac else 0)
+        # (bug hunt 2026-11-29: the attack we just sent counts — melee only sets _attack_sent_at, and a laggy
+        #  *Combat Off* zeroes _area_armed; Buddy's watchdog fired 59 times right after a fresh smash)
         if now - last < secs:
             return
         if self.ready("stall_said", 20):
@@ -4225,6 +4401,15 @@ class Automation:
             fb = self._area_fallback(ms_sp, ms_ok, ms_recs)
             if fb:
                 ms_sp, ms_name, ms_ok = fb, fb.get("Short") or cfg.multi_spell, True
+            elif ms_ok and ms_sp and ms_recs:
+                # no other area spell to fall back on: one MME says does nothing here (resisted 100%+ — lightning
+                # heals storm giants) isn't cast at all; the single-target pick takes over (bug hunt 11-29, deaths 7:
+                # PVE 11-26 cast chain lightning for 55 s at storm giants, 896 HP to dead, no kill)
+                from .spells import calc
+                lvl_, sc_ = int(st.level or cfg.char_level or 0), self.spellcasting()
+                if calc(ms_sp, lvl_, None, sc_, cfg.spell_dmg_bonus).round_dmg > 0 and \
+                        sum(calc(ms_sp, lvl_, r, sc_, cfg.spell_dmg_bonus).round_dmg for r in ms_recs) <= 0:
+                    ms_ok = False
         if ov is None and not aoe_no and cfg.multi_spell and area_ok and ms_ok:
             sp = ms_sp
             cost = int(sp.get("ManaCost", 0)) if sp else 0
@@ -4468,6 +4653,11 @@ class Automation:
         from .spells import is_attack_spell
         sb = s.spellbook
         mine = [sp for sp in s.known_spell_dicts() if is_attack_spell(sp) and sp.get("Number") not in sb.refused]
+        # (livewalk_C 11-29: Nuke on + Combat off at the deranged priest 16/356 — single-target spells are off without
+        #  Combat and one monster is too few for an area spell, so nothing could go out, yet it still wouldn't swing.
+        #  Only the spells that may go out right now count)
+        v_ = self.st.view
+        mine = self._my_area_only(mine, len((v_.monsters if v_ else None) or []) or 1)
         return any(not sb.useless(rec, sp) for sp in mine)
 
     def _mana_backoff(self, mob, rec) -> bool:
@@ -4921,7 +5111,7 @@ class Automation:
         if st.in_combat:
             return False
         dim = cfg.light_dim_rooms and time.time() - self._dim_at < 3
-        if cfg.auto_light and cfg.light_cmd and st.view and (st.view.name == "(dark)" or dim) and self.ready("light", 20):
+        if cfg.auto_light and cfg.light_cmd and st.view and (st.view.name == "(dark)" or dim) and                 not self.lights.defer_dark() and self.ready("light", 20):
             # learn how dark is too dark for you (race, gear): the MME light of the room you couldn't see in
             k = st.room or getattr(self, "_expect_dark_room", None)
             lr = self.s.world.room(k) if k else None
@@ -4975,6 +5165,7 @@ class Automation:
         if ok != getattr(self, "_locate_ok_mark", 0):
             self._locate_ok_mark = ok
             self._locate_failed = 0
+            self._no_locate = False                  # (it answered after all)
         return self._locate_failed >= 3
 
     def maybe_locate(self) -> bool:
@@ -4986,20 +5177,27 @@ class Automation:
             return False
         if st.room:
             self._unsure_since = 0.0
+            lc = getattr(st, "located", None)
+            if not lc or lc[0] != st.room:
+                self._known_since_locate = True   # moved on from where the last 'pro' answered: a new question
             return False
         now = time.time()
         if not self._unsure_since:
             self._unsure_since = now
-        # a couple of seconds for the normal tracker to narrow it down by itself first
-        if now - self._unsure_since < 2.5 or now - self._locate_at < 15:
+        # a couple of seconds for the normal tracker to narrow it down by itself first. 15 s between asks only when
+        # the room was never known since the last one (bug hunt 11-29: every short Dark Pit lap stood ~15 s in the
+        # empty pit waiting on this, 199 laps / ~20 min in 2 days)
+        min_gap = 3 if getattr(self, "_known_since_locate", False) else 15
+        if now - self._unsure_since < 2.5 or now - self._locate_at < min_gap:
             return False
         if self._locate_at and st.locate_ok == self._locate_seen and                 now - getattr(self, "_stun_seen", 0) > 15:
             self._locate_failed += 1          # the last `pro` didn't give a room we could read (stunned doesn't count)
             if self._locate_failed >= 3:
-                self.log(f"'{cmd}' didn't return a room number 3 times — turned it off for this session")
+                self.log(f"'{cmd}' didn't return a room number 3 times — not asking until it answers or Rego")
                 return False
         self._locate_seen = st.locate_ok
         self._locate_at = now
+        self._known_since_locate = False
         st.locate_until = now + 4
         self.status = f"Checking location ({cmd})"
         self.send(cmd)
@@ -5402,8 +5600,14 @@ class Automation:
     def learned_duration(self, b) -> int | None:
         """How long this bless really lasts at your level, as 'st' showed right after a cast (None until seen;
         a level-up makes it relearn, since some blesses get longer)."""
-        lvl = self.st.level or self.cfg.char_level      # the game's own level wins over a stale setting
+        lvl = self.bless_level()
         return int(b["secs"]) if b.get("secs") and b.get("secs_level") == lvl else None
+
+    def bless_level(self) -> int:
+        """The level bless lengths go by: the game's own over the Settings one, which goes stale (bug hunt
+        2026-11-30: party Miserable's setting said 46 at level 55 — bladed sphere went by its level-46 length and
+        was recast with ~44 s of 180 left, PVE's manashield with ~40 s of 204)."""
+        return self.st.level or self.cfg.char_level or 0
 
     def _st_line(self, text):
         """'st' output (time-left lines like 'You feel protected! (216s)'): learn each bless's full duration at
@@ -5423,7 +5627,9 @@ class Automation:
         self._st_timer_lines = getattr(self, "_st_timer_lines", 0) + 1
         self._st_no_timers = 0                       # this board shows bless time-left (Paradigm)
         msg, secs = m.group(1).strip().lower(), int(m.group(2))
-        lvl = self.st.level or self.cfg.char_level
+        lvl = self.bless_level()
+        if not any((b.get("on_msg") or "").strip().lower() == msg for b in self.cfg.buffs or []):
+            self._st_learn_on(m.group(1).strip(), secs, now, lvl)
         for b in self.cfg.buffs or []:
             if (b.get("on_msg") or "").strip().lower() != msg:
                 continue
@@ -5433,6 +5639,31 @@ class Automation:
                 if b.get("secs_level") != lvl or abs(int(b.get("secs") or 0) - full) > 5:
                     self.log(f"Learned {b.get('name') or b.get('cast')} lasts {full}s at level {lvl} (st)")
                 b["secs"], b["secs_level"] = full, lvl
+
+    def _st_learn_on(self, line, secs, now, lvl):
+        """A time-left line no bless owns yet, read just after casting one that has no start line: Paradigm prints no
+        'You cast…' before some (bladed sphere, manashield), so the start line was never learned and 'st' never lined
+        their recast up. Taken when exactly one such bless was cast in the last 30 s and the line's full length is that
+        spell's (bug hunt 2026-11-30)."""
+        from .spells import spell_duration
+        if not re.search(r"\byou\b", line, re.I):
+            return
+        cands = []
+        for b in self.cfg.buffs or []:
+            if (b.get("on_msg") or "").strip() or str(b.get("ability") or "").strip() or \
+                    (b.get("check_cmd") or "").strip():
+                continue
+            cast_at = self._buff_cast.get(b.get("cast", ""), 0)
+            if not cast_at or not 0 <= now - cast_at < 30:
+                continue
+            dur = spell_duration(self.spell_for_cast(b.get("cast") or ""), lvl)
+            if dur and abs(secs + (now - cast_at) - dur) <= max(10, dur * 0.1):
+                cands.append(b)
+        if len(cands) == 1:
+            b = cands[0]
+            b["on_msg"], b["on_msg_learned"] = line, True
+            b.pop("_on_candidate", None)
+            self.log(f"Learned how '{b.get('name') or b.get('cast')}' starts: \"{line}\" (st)")
 
     def _st_judge(self):
         """A finished 'st' reading with no time-left lines although a bless was cast shortly before: most boards'
@@ -5497,6 +5728,27 @@ class Automation:
                     return [al] if itemspells.expand(self.s.world, al, carrying) else None
         return None
 
+    def _not_my_spell(self, b) -> bool:
+        """The bless rule casts a spell the game's 'spells' list (read this session) doesn't have — a mage's 'flux' on
+        a druid (2026-11-29 spam hunt). Items ('use …', '#…', an equip command) and plain commands that aren't a
+        spell's short name are never caught; nothing is caught until the list has been read."""
+        known = {str(x).lower() for x in (getattr(self.st, "known_spells", None) or [])}
+        known.discard("")
+        if not known or (b.get("equip_cmd") or "").strip():
+            return False
+        w = [x for x in (b.get("cast") or "").replace("{name}", "").split()]
+        if not w or w[0].startswith(("#", "@", ".", "/")) or w[0].lower() == "use":
+            return False
+        cast = w[0].lower() in ("cast", "c")
+        if cast and len(w) < 2:
+            return False
+        word = w[1].lower() if cast else w[0].lower()
+        sp = self.s.spellbook.find(word)
+        short = ((sp or {}).get("Short") or "").lower()
+        if not short or (not cast and short != word):
+            return False                           # not a spell we can name: some other command — let the game say
+        return word not in known and short not in known
+
     def bless_msgs_tick(self):
         """Now and then: bless start / end lines from the Messages file (extras.fix_bless_messages)."""
         if self.ready("bless_msgs", 600):
@@ -5509,7 +5761,7 @@ class Automation:
         """Default recast time for a timer bless: the spell's duration (MME) minus the margin."""
         from .spells import default_recast
         sp = self.spell_for_cast(b.get("cast") or "")
-        return default_recast(sp, self.cfg.char_level or self.st.level, self.bless_margin(b))
+        return default_recast(sp, self.bless_level(), self.bless_margin(b))
 
     def bless_margin(self, b) -> int:
         """How long before a bless runs out to recast it: the margin setting — and for one that gives AC or DR,
@@ -5520,7 +5772,7 @@ class Automation:
         if not ids & {2, 7}:                       # MME ability 2 = AC, 7 = DR
             return base
         from .spells import spell_duration
-        dur = self.learned_duration(b) or spell_duration(sp, self.cfg.char_level or self.st.level) or 0
+        dur = self.learned_duration(b) or spell_duration(sp, self.bless_level()) or 0
         return max(base, int(dur * 0.05))
 
     PRELUDE_RE = re.compile(r"makes a quick grasping gesture|speaks a vile word|begins to chant|raises (?:its|his|her) "
@@ -5586,8 +5838,18 @@ class Automation:
             if now - self._buff_cast.get(key, 0) < 4:
                 continue  # just cast it; give the re-check time to come back
             nx = getattr(self, "_buff_noeffect", {}).get(key)
-            if nx and nx[0] >= 3 and now - nx[1] < 600:
+            if nx and nx[0] >= 3 and now - nx[1] < (nx[2] if len(nx) > 2 else 600):
                 self.buff_note[key] = "skipped — the game says 'Your command had no effect' (not a spell you have?)"
+                continue
+            if self._not_my_spell(b):
+                # 2026-11-29 spam hunt: Revolution (druid) still sent 'flux' (a mage spell) ~6 times an hour — the
+                # game's spell list says he hasn't got it, so don't send it at all
+                self.buff_note[key] = "not a spell this character has"
+                said = self.__dict__.setdefault("_not_mine_said", set())
+                if key not in said:
+                    said.add(key)
+                    self.log(f"'{key}' isn't in this character's spell list — skipping it (Settings → Bless / "
+                             "abilities)")
                 continue
             if self._item_bless_waiting(b):
                 continue  # an item's spell: wait until the pack has been read, so the swap is known
@@ -5980,8 +6242,18 @@ class Automation:
                 k, t = max(bc.items(), key=lambda kv: kv[1])
                 if time.time() - t < 4:
                     nx = self.__dict__.setdefault("_buff_noeffect", {})
-                    n_ = (nx.get(k, (0, 0))[0] if time.time() - nx.get(k, (0, 0))[1] < 120 else 0) + 1
-                    nx[k] = (n_, time.time())
+                    now_ = time.time()
+                    pv = nx.get(k) or (0, 0, 600)
+                    pn, pt, skip = pv[0], pv[1], (pv[2] if len(pv) > 2 else 600)
+                    if pn >= 3 and now_ - pt < skip + 300:
+                        # 2026-11-29 spam hunt: failing again straight after its skip ran out — the counter used to
+                        # start over (3 more wasted sends every ~10 min, forever): skip it again at once, twice as long
+                        n_, skip = pn + 1, min(skip * 2, 7200)
+                        self.log(f"'{k}': still 'Your command had no effect' — skipping it for {skip // 60} min")
+                    else:
+                        n_ = (pn if now_ - pt < 120 else 0) + 1
+                        skip = 600
+                    nx[k] = (n_, now_, skip)
                     if self._rerolls.get(k):
                         self._rerolls[k] -= 1
                     if n_ == 3:
@@ -6189,6 +6461,18 @@ class Automation:
                 if self.locate_now("no exit, in the dark"):
                     self._no_exit = (key, time.time())
                     return                           # (no 'pro' to be had: as before, below)
+            if not dark_ and self.walking and self.path and key and ne and ne[0] == key and st.room and \
+                    key[0] == st.room and time.time() - ne[1] < 90 and self.s.world.look_alike(st.room) and \
+                    getattr(self, "_wall_pro", None) != (key, ne[1]) and \
+                    not (lc_ and tuple(lc_[0]) == tuple(st.room) and lc_[1] >= ne[1] - 1):
+                # (2026-11-30 sim walk, Hill Trolls loop: in a look-alike room the 1st 'no exit' asked no 'pro' — one
+                #  had gone out <6 s before — and the 2nd walled two real exits of the room it only thought it was in,
+                #  then stopped. As in the dark: the board says which room first, once, then it's a wall)
+                self._wall_pro = (key, ne[1])
+                if not getattr(st, "locate_until", 0) or st.locate_until < time.time():
+                    self._locate_at = 0
+                if self.locate_now("no exit, in a look-alike room"):
+                    return
             if self.walking and self.path and key and st.room and key[0] == st.room and not st.in_combat \
                     and ne and ne[0] == key and time.time() - ne[1] < 90:
                 # the second time from a room we're sure of: a wall, not a miss — go round it now, and a Go to
@@ -6221,6 +6505,18 @@ class Automation:
                 self._drop_bad_learned()
         lc_ = getattr(self, "_last_cmd", None) or ("", False)
         said_ = re.match(r'^you say "(.+)"$', low.strip())
+        loc_ = (self.cfg.locate_cmd or "").strip().lower()
+        if loc_ and str(lc_[0]).strip().lower() == loc_ and (low.strip() in ("your command had no effect.", "huh?") or
+                                                             (said_ and said_.group(1).strip() == loc_)):
+            # (bug hunt 2026-11-29, stock boards: no 'pro' there — its 'no effect' came back within 5 s of a step
+            #  and was read as the step failing: move queue cleared, a good learned exit forgotten.) Twice, and the
+            #  board never gave a room number: it has no 'pro' — off for the session, a Rego too
+            self._locate_noeffect = getattr(self, "_locate_noeffect", 0) + 1
+            if self._locate_noeffect >= 2 and not st.locate_ok and not getattr(self, "_no_locate", False):
+                self._no_locate, self._locate_failed = True, 3
+                self.log(f"This board has no '{loc_}' (room number) — going by the room tracker")
+            self._last_cmd = ("", False)
+            return
         # (0.8.202, Wayfarer: with fast talk on, a room command that isn't one here comes back as speech —
         #  'You say "go hole"' — the same as talk-slow's 'Your command had no effect.')
         if self.walking and self.path and (low.strip() == "your command had no effect." or
@@ -6431,8 +6727,9 @@ class Automation:
                 # (copper looted is counted from "You picked up N …" in gamestate — not what was asked for)
             elif not ck:
                 rule = self.item_rule(name)
-                if rule.get("never"):
-                    continue
+                if rule.get("never") or (rule.get("drop") and not rule.get("get")
+                                         and name.lower() not in errand_items):
+                    continue                    # ('drop' = we'd only drop it again)
                 listed = cfg.auto_loot and not any(n in name.lower() for n in never) and \
                     any(w and (w.strip() == "*" or w.lower() in name.lower()) for w in cfg.loot_items)
                 if not (listed or rule.get("get") or name.lower() in errand_items):
@@ -6540,12 +6837,56 @@ class Automation:
                 if item.strip():
                     parsed[item.strip().lower()] = d
             rules = self._rules_cache = (src, parsed)
-        low = (name or "").lower()
-        base = re.sub(r"^(?:\d+\s+|an?\s+|the\s+|some\s+)", "", low)
-        for k in (low, base, base.rstrip("s")):
-            if k in rules[1]:
-                return rules[1][k]
+            self._rule_memo = {}
+        # (perf, 2026-11-29: drop_unwanted asks for every pack item on every tick — the rule lookup and the junk-list
+        #  check are kept per name until the rules change; _junk_kept is still asked every time)
+        memo = getattr(self, "_rule_memo", None)
+        if memo is None:
+            memo = self._rule_memo = {}
+        hit = memo.get(name)
+        if hit is None:
+            low = (name or "").lower()
+            base = re.sub(r"^(?:\d+\s+|an?\s+|the\s+|some\s+)", "", low)
+            rule = next((rules[1][k] for k in (low, base, base.rstrip("s")) if k in rules[1]), None)
+            from .junk import is_junk
+            nm_ = re.sub(r"\s*\([^)]*\)\s*$", "", base)
+            hit = memo[name] = (rule, nm_, is_junk(nm_))
+            if len(memo) > 5000:
+                memo.clear()
+        if hit[0] is not None:
+            return hit[0]
+        if getattr(self.cfg, "drop_default_junk", False):
+            nm_ = hit[1]
+            if hit[2] and not self._junk_kept(nm_):
+                return {"drop": True}            # the usual junk (Loot: Drop the usual junk) — your own rule wins
         return {}
+
+    def _junk_kept(self, name) -> bool:
+        """0.8.227.19 (economy bug hunt): the usual junk is only a default — never something this character uses or
+        asks for by name: worn (this session, or the saved last_worn), a gear mode's item, a rest/meditate swap line,
+        the backstab/main weapon, the Loot list (by name, not '*'), Stash these, the sell or restock list, or an
+        errand's item. (MiserablePVE's Meditate gear mode wears a silver bracelet: the junk list would drop it from the
+        pack after every meditate; a Loot-list 'diamond' was never picked up.)"""
+        cfg = self.cfg
+        n = (name or "").strip().lower()
+        names = set(getattr(self, "_seen_worn", None) or ()) | {x.lower() for x in (cfg.last_worn or []) if x}
+        for slots in (cfg.gear_modes or {}).values():
+            for v in (slots or {}).values():
+                names |= {x.lower() for x in ([v] if isinstance(v, str) else (v or [])) if x}
+        names |= {(getattr(cfg, k, "") or "").lower() for k in ("backstab_weapon", "main_weapon")}
+        for lst in (cfg.loot_items, cfg.stash_items, cfg.auto_sell_items):
+            names |= {w.strip().lower() for w in (lst or []) if w.strip() and w.strip() != "*"}
+        try:
+            from .shoptrips import buy_rules
+            names |= {i.lower() for i, _k, _u in buy_rules(cfg.auto_buy or "")}
+            names |= set(self.errands.wanted())
+        except Exception:
+            pass
+        if n.rstrip("s") in {x.strip().rstrip("s") for x in names if x}:
+            return True
+        swaps = " ".join(getattr(cfg, k, "") or "" for k in ("pre_rest_cmd", "post_rest_cmd", "pre_med_cmd",
+                                                              "post_med_cmd")).lower()
+        return bool(swaps) and bool(re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", swaps))
 
     def carried_count(self, name) -> int:
         from .gamestate import parse_item_list
@@ -6765,6 +7106,66 @@ class Automation:
             self.log(f"Don't-rest room, but it takes ~{min(est, soonest):.0f} s to fill — resting up to {left:.0f} s")
         return True
 
+    # sitting down on the server's mana tick (0.8.228, PVE traces 2026-11-28/29: the tick is server-wide every 30 s;
+    # a mana rest sat down ~10 s before it for nothing, and ~35 ticks an hour landed walking: +160 instead of +235)
+    TICK_LEAD = 2.0         # seconds: sit down this long before the tick (gear swap ~0.4 s; ≥1 s down = the full tick)
+    TICK_LATE = 0.8         # closer than this it's too late to sit for it: let it land walking, sit for the next one
+    TICK_MEDI_BAND = 10     # one-tick meditate up to this many % over 'rest below' mana
+
+    def _tick_ok(self, mobs):
+        """Seconds to the server's mana tick when the walker may time a sit-down to it, else None."""
+        cfg, st = self.cfg, self.st
+        if not getattr(cfg, "rest_on_tick", True) or not self.walking or mobs or st.in_combat or not st.max_ma                 or not cfg.rest_below_ma or self._swap or getattr(self, "_rest_begun", False):
+            return None
+        if self.in_deadly() or self.hurrying() or self._rushing() or time.time() < getattr(self, "_no_rest_until", 0):
+            return None
+        return self.regen.srv_next_in()
+
+    def _tick_wait(self, mobs):
+        """Mana's under the rest line but HP is fine and nothing's here: seconds to keep walking before sitting down
+        just ahead of the tick — None = sit down now (no beat known, too little mana to meet a fight, tick's close)."""
+        st, cfg = self.st, self.cfg
+        if not getattr(cfg, "rest_on_tick_walk", False):
+            return None
+        n = self._tick_ok(mobs)
+        if n is None or self.TICK_LATE <= n <= self.TICK_LEAD:
+            return None
+        sp = self.s.spellbook.find((cfg.multi_spell or "").strip()) if (cfg.multi_spell or "").strip() else None
+        cost = int((sp or {}).get("ManaCost", 0) or 0) or 3 * self.cheapest_attack_cost()
+        floor = max(cfg.rest_below_ma / 2, 100.0 * (2 * cost + int(cfg.spell_mana_reserve or 0)) / st.max_ma)
+        if st.ma_pct() < floor:
+            return None                        # too low to meet a room of monsters on the way: sit now
+        return (n if n > self.TICK_LEAD else n + self.regen.srv_period) - self.TICK_LEAD
+
+    def _tick_medi(self, mobs) -> bool:
+        """Over the rest line but not by much, nothing here, the tick's ~2 s off: meditate for that one tick (a
+        meditated tick in the regen gear gives ~+235, walking ~+160) and get up on it. Solo only — a party would be
+        told @wait for every one. True = sitting down."""
+        cfg, st = self.cfg, self.st
+        if not cfg.use_meditate or not (cfg.meditate_cmd or "").strip():
+            return False
+        if [n for n in st.party if n.lower() != (cfg.my_name or "").lower()]:
+            return False
+        ma = st.ma_pct()
+        if ma > cfg.rest_below_ma + self.TICK_MEDI_BAND or st.hp_pct() < cfg.rest_below_hp:
+            return False
+        g = self.regen.srv_tick_gain("rest")
+        if not g or 100.0 * (st.max_ma - st.ma) < 50.0 * g:
+            return False                       # most of a meditated tick wouldn't fit under max mana
+        if self._step_flag("DONTREST"):
+            return False
+        n = self._tick_ok(mobs)
+        if n is None or not (self.TICK_LATE <= n <= self.TICK_LEAD) or not self.ready("tick_medi", 15):
+            return False
+        now = time.time()
+        self._tick_rest = (now, now + n + 4)
+        self._topoff_used, self._topoff, self._rest_end, self._idle_rest = False, None, None, False
+        self._rest_reason = f"one regen tick ({ma:.0f}% mana)"
+        self.status = "Meditating for the regen tick"
+        self._begin_swap("med")
+        self.send(cfg.meditate_cmd)
+        return True
+
     def should_rest(self, mobs, in_range) -> bool:
         st, cfg = self.st, self.cfg
         if not st.max_hp:
@@ -6797,6 +7198,11 @@ class Automation:
             # (0.8.227.6, Dan: Revolution then sat back down to *rest* at 89% HP / 43% mana — this only keeps us
             #  down; whether it's rest or meditate still goes by the rest-below line, so a meditate stays one)
             low_hp = low_hp or st.hp_pct() < max(cfg.rest_until_hp, dh or 0)
+            if not low_hp and cfg.rest_below_ma and st.max_ma and st.ma_pct() < cfg.rest_until_ma:
+                # and mana too (2026-11-29 bug hunt, logs: a bless / heal mid-meditate stood party Miserable up at
+                # 41-56% mana with rest-until 70 and the walk went on — 22 times in 7 h; Revolution 66 a day, each
+                # with an early @ok to the leader). HP short as well: as above, the rest carries on as it was
+                low_ma = True
         if topped and getattr(self, "_msg_rest_full", 0):
             self._msg_rest_full = 0
         if self._step_flag("DONTREST") and not self._fled and not self._dontrest_window(mobs):
@@ -6824,6 +7230,15 @@ class Automation:
                 return False
             self.status = "Resting while we wait"
             return True
+        tk = getattr(self, "_tick_rest", None)
+        if tk and (st.resting or time.time() > tk[1]):
+            if self.regen.srv_last > tk[0] or time.time() > tk[1]:
+                self._tick_rest = None                 # the tick's in (or it never came): up and on
+                if st.resting and not (low_hp or low_ma):
+                    topped, self._rest_end = True, "took the regen tick"
+            elif st.resting and topped:
+                self.status = "Meditating for the regen tick"
+                return True
         if st.resting and topped and self._topoff_one_more():
             return True
         if st.resting and not topped and not self._fled and self._up_on_tick():
@@ -6885,6 +7300,11 @@ class Automation:
                     return False
                 self.status = "Being hit with Combat off — not resting here"
                 return True
+            wait = self._tick_wait(mobs) if (low_ma and not low_hp and not full and not self._fled) else None
+            if wait is not None:
+                # (0.8.228, PVE traces: rests sat down ~10 s before the server's mana tick and got nothing for it)
+                self.status = f"Mana {st.ma_pct():.0f}% — walking on, meditating in {wait:.0f} s for the regen tick"
+                return False
             if self._rest_elsewhere(mobs):
                 return False  # a lair room: rest a step or two on, where nothing spawns on you
             act = self._smart_act(dh, full, mobs)
@@ -6914,6 +7334,7 @@ class Automation:
                     return not (medi and no_med_ and not low_hp)
                 self.status = "Meditating" if medi else "Resting"
                 self._topoff_used, self._topoff, self._rest_end = False, None, None
+                self._tick_rest = None
                 self._rest_reason = ("auto-tune: topping up before a trial" if full else
                                      "ran from a fight" if self._fled else
                                      f"danger ahead: resting to {dh:.0f}% HP" if (dh and st.hp_pct() >= cfg.rest_below_hp
@@ -6928,6 +7349,8 @@ class Automation:
                     self._rest_begun = True
                     self.x.before_rest(low_hp, medi)
                 self.send(cfg.meditate_cmd if medi else cfg.rest_cmd)
+            return True
+        if not (low_hp or low_ma or self._fled) and self._tick_medi(mobs):
             return True
         self._fled = False
         if getattr(self, "_rest_begun", False) and not topped and not st.in_combat:
@@ -7148,9 +7571,10 @@ class Automation:
         self._save_swap_owed([])
         self._search_wait = None
         try:
-            self.errands.active = None
-            self.s.remote._summon = None
+            self.errands.cancel()                    # (0.8.227.19: not just active=None — the hunted dropper and the
+            self.s.remote._summon = None             #  party asks went on into the new life)
             self.s.bosshunt.reset("died")
+            self.s.bosses._pending.clear()           # (a boss seen at the exp line isn't killed by our death — deaths 3)
             self.s.trips.reset("died")
             self.s.scrolls.cancel("died")
             self.s.training.reset("died")
@@ -8079,7 +8503,11 @@ class Automation:
                     ahead = (j - old) % n_
                     # a step or few further on (the move went through, we just missed the room coming in) is
                     # progress, not drift; backwards, or a big jump, is being knocked off the path
-                    if not (0 < ahead <= 5) and self._drifted("resync"):
+                    # (2026-11-30 sim walk: one step back to the room the move was sent from = it didn't go —
+                    #  'Your path is blocked.' 4 times made 7 'drifts' and held the loop ~30 s; the resend guard
+                    #  deals with a move that won't go)
+                    stayed = ahead == n_ - 1 and here is not None and here == mp.steps[j].room
+                    if not (0 < ahead <= 5) and not stayed and self._drifted("resync"):
                         return
                 self.idx = j
                 step = mp.steps[j]
@@ -8100,6 +8528,17 @@ class Automation:
                     own = self.back_route(here, step.room)
                     if own and len(own) <= len(route) + 3:
                         route = own
+                need_ = self._detour_needs_goto(here, route) if route else None
+                if need_:
+                    # (2026-11-30 sim walk: the way back went through 16/551 N, opened by 'tear bark' in 16/569 (Hill
+                    #  Giant Chief loop), or over the Terra Fuego boat (Tidepool, Stonecaps…) — a detour only does
+                    #  what's done in its own room and knows nothing of voyages: it walked into the wall / sat aboard
+                    #  'lost' and stopped. A Go to does both; the loop picks up when it gets there)
+                    tgt_ = route[-1].to
+                    self.log(f"Off path at {here[0]}/{here[1]} — the way back needs {need_}: Go to "
+                             f"{tgt_[0]}/{tgt_[1]}, then the loop")
+                    self.goto_bg(tgt_, then=mp)
+                    return
                 if route:
                     self.log(f"Off path at {here[0]}/{here[1]} — {len(route)}-step detour back")
                     self.detour = route
@@ -8146,6 +8585,7 @@ class Automation:
         rushing = self._rushing() or (here is not None and here in rt)
         if not rushing and self._boss_ahead(step):
             return
+        rt = self._runthru_rooms()     # _boss_ahead may have just made the boss room a run-through room (review 11-29)
         if not rushing and self._lair_wait(here):
             return
         if not rushing and self._statue_wait(here, mobs):
@@ -8603,12 +9043,65 @@ class Automation:
                     ship.add(to); todo.append(to)
         return ship
 
+    def _sea_goto(self, here, target, then, ask) -> bool:
+        """livewalk_C 11-29 (30/30): a Go to started aboard the Swiftwind (a restart at sea, a follower's @goto, your
+        own) was refused 'walk out by hand' — MME's map has no way off a ship, it lands by itself. Wait for the
+        landing, then plan from there. True = waiting."""
+        gu = getattr(self, "_sea_gave_up", None)
+        if not here or (gu and gu[0] == tuple(target) and time.time() - gu[1] < 120):
+            return False
+        w = self.s.world
+        c = getattr(self, "_voyages", None)
+        if c is None or c[0] is not w or c[1] != len(w.rooms):
+            vs = []
+            for k, r in list(w.rooms.items()):
+                for e in (r.exits.values() if r else ()):
+                    req = getattr(e, "req", None) or {}
+                    if req.get("voyage") and req.get("board") and getattr(e, "to", None):
+                        vs.append((k, e))
+            c = self._voyages = (w, len(w.rooms), vs, {})
+        lands, secs, ship_ = set(), 0, None
+        for k, e in c[2]:
+            bd = tuple(e.req["board"])
+            if bd not in c[3]:
+                c[3][bd] = self._ship_rooms(bd)
+            if tuple(here) in c[3][bd]:
+                lands.add(tuple(e.to)); secs = max(secs, int(e.req["voyage"]) * 5); ship_ = c[3][bd]
+        if not lands:
+            return False
+        self._boat = {"land": None, "lands": lands, "until": time.time() + secs + 90, "secs": secs, "from": None,
+                      "ship": ship_, "goto": (tuple(target), then, ask)}
+        self.log(f"Go to {target[0]}/{target[1]}: aboard the ship — walking on once it lands")
+        self.status = "At sea — going on once the ship lands"
+        return True
+
     def _at_sea(self, now) -> bool:
         bt = getattr(self, "_boat", None)
         if not bt:
             return False
         st = self.st
         here = tuple(st.room) if st.room else None
+        lands = set(bt.get("lands") or ()) | ({tuple(bt["land"])} if bt.get("land") else set())
+        if bt.get("goto") and (here in lands or (here and bt.get("ship") and here not in bt["ship"])
+                               or now > bt["until"]):
+            # (the Go to started aboard: ashore — or the wait ran out — plan it from here)
+            if now > bt["until"] and here not in lands:
+                self._sea_gave_up = (bt["goto"][0], now)    # (still aboard: the next try says why, no endless wait)
+            else:
+                self.log("Landed")
+            self._boat = None
+            self._expect_seq = None
+            st.pending.clear()
+            self._last_progress = now
+            self.replan(bt["goto"][0], then=bt["goto"][1], ask=bt["goto"][2], retry=False)
+            return False
+        if st.room is None and bt.get("goto") and lands & set(st.candidates or []):
+            st.candidates = [next(iter(lands & set(st.candidates)))]
+            return self._at_sea(now)
+        if bt.get("goto"):
+            self.status = f"At sea — going on once the ship lands (about {max(0, int(bt['until'] - 90 - now))} s)"
+            self._last_progress = now
+            return True
         if here and bt.get("ship") and here not in bt["ship"] and here != tuple(bt.get("from") or ())                 and here != tuple(bt["land"]):
             # off the boat some other way (Dan, 11-28: used a token of Silvermere out of the voyage — it sat on
             # the Silvermere pier 'At sea — about 22 s to go' and wouldn't walk his new Go to)
@@ -9086,6 +9579,22 @@ class Automation:
         # "it should use the entire text of the item")
         return name or None
 
+    def _detour_needs_goto(self, here, route):
+        """What on `route` a plain detour can't do, as words, or None: an exit opened from another room (a lever
+        down the hall, 'tear bark'), or a boat (the voyage puts you aboard, off any route)."""
+        w, cur = self.s.world, tuple(here) if here else None
+        for ex in route or ():
+            if not hasattr(ex, "kind"):
+                return None                         # (a plain list of commands: nothing to check)
+            at = w.action_at(ex)
+            if at and cur and tuple(at) != cur:
+                return (f"the {DIR_WORDS.get(ex.dir, ex.dir).lower()} exit of {cur[0]}/{cur[1]} opened from "
+                        f"{at[0]}/{at[1]}")
+            if (getattr(ex, "req", None) or {}).get("voyage") and cur:
+                return f"a boat from {cur[0]}/{cur[1]}"
+            cur = tuple(ex.to) if ex.to else None
+        return None
+
     def back_route(self, here, target):
         """A route for getting back on track: same rules as Go to (avoid list, keys you carry, your
         level), and round any exit that's just failed."""
@@ -9209,6 +9718,20 @@ class Automation:
             return True                              # the locate answer is on its way
         if w[2] and w[3] == st.view_seq and now - w[4] < 6:
             return True                              # the last try's room redraw isn't back yet
+        lc = getattr(st, "located", None)
+        tgt = getattr(self, "_goto_target", None)
+        sure = st.room and lc and lc[0] == st.room and tuple(st.room) == tuple(step.room or ()) and now - lc[1] < 20
+        wr = getattr(self, "_wall_replan", None)
+        again = wr and wr[:2] == (tuple(st.room or ()), d_) and now - wr[2] < 60
+        if tgt and self.path.title.startswith("Go to ") and (getattr(self, "_regoto_at", 0) or sure) and not again:
+            # the room is known for sure (or a re-plan is already queued): plan the Go to again from here instead
+            # of counting redraws to a stop — once per room and way (bug hunt 11-29: 'pro' said 13/530 at 10:07:25,
+            # the queued re-plan was due at 27.4, and three redraws stopped the Go to at 27.0)
+            self._wall_replan = (tuple(st.room or ()), d_, now)
+            self._regoto_at = 0
+            self.log(f"Step {self.idx + 1}: no {DIR_WORDS.get(d_, d_)} exit here — planning the Go to again")
+            self.goto_bg(tgt, then=self.after_goto)
+            return True
         w[2] += 1
         w[3], w[4] = st.view_seq, now
         here = st.room
@@ -9230,11 +9753,11 @@ class Automation:
                 self.detour = route
                 self._send_exit(route[0])
                 return True
-        if w[2] >= 3:
+        if w[2] >= 3 and now - w[1] >= 8:            # (3 tries AND 8 s: three quick redraws took 0.6 s — bug hunt 11-29)
             self.stop(f"Stopped: step {self.idx + 1} goes {DIR_WORDS.get(d_, d_)} but there's no such exit here, "
                       "and I can't tell which room this is")
             self.s.on_alert("Stopped — lost (no exit that way)")
-        else:
+        elif w[2] < 3:
             self.send("")
         return True
 
@@ -9281,10 +9804,11 @@ class Automation:
         st, cfg = self.st, self.cfg
         cmd = (cfg.locate_cmd or "").strip()
         now = time.time()
-        if not cmd or self._locate_failed >= 3 or st.in_combat or now - self._locate_at < 6 or \
+        if not cmd or self.locate_off() or self.x.stunned() or st.in_combat or now - self._locate_at < 6 or \
                 (self.in_deadly() and st.room):
             return False                         # (drowning and the tracker knows the room: don't stop to ask)
         self._locate_at, self._locate_seen = now, st.locate_ok
+        self._known_since_locate = False
         st.locate_until = now + 4
         self.status = f"Checking location ({cmd})"
         self.send(cmd)
@@ -9651,6 +10175,12 @@ class Automation:
             if est and not st.in_combat:
                 # (0.8.223, m349 #5: an L10 took on the 1000-HP ancient willow — the same 'can I win this?' check as
                 #  any fight we choose)
+                # (livewalk_C 11-29, 7/7: the Shadow Lord wanders onto Talgarn's Ruined Bridge 14/10097 'jump west' —
+                #  there's a longer way round, so take it; stop only when this exit is the only way)
+                d_ = next((k for k, e in r.exits.items() if e is ex), None) if r is not None else None
+                if d_ and self.route_around(here, d_, f"{names} guards '{mv}' here — too strong for you "
+                                                      f"(~{est:.0f} damage)"):
+                    return True
                 self.stop(f"Stopped: {names} guards '{mv}' here — too strong for you (~{est:.0f} damage to you, max HP "
                           f"{st.max_hp}); not fighting it")
                 return True
@@ -9872,9 +10402,11 @@ class Automation:
             return False                      # you asked to go there
         bosses = self.s.world.bosses_by_room().get(dest) or []
         skip = {n.strip().lower() for n in (cfg.boss_no_stop or [])}
+        gt = getattr(self, "_goto_target", None)
+        want = self._goal_bosses({gt}) if gt and self.path and self.path.title.startswith("Go to ") else set()
         bosses = [b for b in bosses if b["name"].lower() not in skip and not self._is_hunted(b)
                   and b.get("exp", 0) > 0 and self.hostile(b)     # not the boatman or a shopkeeper
-                  and not self._boss_dead(b)]
+                  and not self._boss_dead(b) and b["num"] not in want]     # (or the boss this Go to is for)
         if not bosses:
             return False
         pct = int(getattr(cfg, "boss_stop_pct", 40) or 0)

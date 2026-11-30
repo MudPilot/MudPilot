@@ -220,6 +220,16 @@ class ControlBox:
         busy = st.in_combat or (getattr(bot, "in_deadly", None) and bot.in_deadly())
         if busy and now - self._asked_at < SAFE_WAIT_MAX:
             return
+        try:
+            hurry = bool(bot.hurrying())
+        except Exception:
+            hurry = False
+        if hurry and now - self._asked_at < 600:
+            # pyramid timer running: a restart forgets the timer and stands still for the re-plan — thrown out
+            # (pyramid hunt 2026-11-30; 11-22 21:04 'Update coming' landed in 12/2005)
+            if self.ready_note():
+                self.s.log("Control folder: restart waits till the pyramid timer's done")
+            return
         r = self.s.world.room(st.room) if st.room else None
         if getattr(self.s.settings, "pvp_realm", False) and r is not None and r.lair and bot.walking \
                 and now - self._asked_at < SAFE_WAIT_MAX * 3:

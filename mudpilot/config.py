@@ -53,6 +53,9 @@ DEFAULT_BOARD = os.environ.get("MUDPILOT_DEFAULT_BOARD", "Paradigm")   # Paradig
 LEGACY_BOARD = "Main"                     # where v0.2-0.7 single-board data was migrated to
 BUNDLED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bundled")   # (beside the code, either way)
 BUNDLED_BOARDS = {"Paradigm": "Paradigm.db", "Stock": "Stock.db"}   # MME data that comes with MudPilot
+# every .mdb a bundled board has been built from (meta 'source'): a board whose source is one of these (or the new
+# bundled file's) is ours to upgrade — any other is the player's own MME import. Add the old name when it changes.
+BUNDLED_SOURCES = {"data-Paradigm-1.9.1.mdb", "data-v1.11p.mdb"}
 LEGACY_WORLD_DB = os.path.join(DATA_DIR, "world.db")      # single-board layout (v0.2 and older)
 LEGACY_PATHS_DIR = os.path.join(DATA_DIR, "paths")
 
@@ -104,10 +107,31 @@ def install_bundled_boards():
                 con.close()
         except sqlite3.Error:
             return 0
+
+    def source(path):
+        """The .mdb the map was built from ('' = none recorded). Read-only."""
+        try:
+            con = sqlite3.connect(f"file:{urllib.request.pathname2url(os.path.abspath(path))}?mode=ro", uri=True)
+            try:
+                row = con.execute("SELECT v FROM meta WHERE k='source'").fetchone()
+                return (row[0] or "") if row else ""
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return ""
+    import urllib.request
     for board, fn in BUNDLED_BOARDS.items():
         src = os.path.join(BUNDLED_DIR, fn)
         dst = world_path(board)
         if os.path.exists(src) and os.path.exists(dst) and ver(dst) < ver(src):
+            mine = source(dst)
+            if mine and mine not in BUNDLED_SOURCES | {source(src)}:
+                # the player's own MME import on this board: never swap it for ours (bug hunt 2026-11-29, new player)
+                try:
+                    print(f"Board {board} uses your own MME import ({mine}) — re-import it to get the new map details")
+                except Exception:
+                    pass                                  # (no console in the compiled build)
+                continue
             # newer MME import ships with this version (same game data, more detail) — keep a backup,
             # then swap the new one in atomically (the file is never missing, even for a moment)
             try:
@@ -170,6 +194,9 @@ class Settings:
     mana_throttle: bool = True             # near the mana rest line: cheaper spells, keep going instead of meditating
     mana_throttle_band: int = 15           # starts this many % above 'rest below' mana
     rest_up_on_tick: bool = True          # end a rest on the regen tick when it's only a sliver short
+    rest_on_tick: bool = False            # solo, walking, just over the mana rest line: meditate for the server's tick
+    rest_on_tick_walk: bool = False       # under the mana line: walk on till the tick's ~2 s off (traces: a fight is
+                                          # usually on by then and the tick lands walking — off until measured live)
     rest_smart_full: bool = True          # solo: take one more tick if it fills you completely
     smart_rest: bool = False              # quickest way back: rest / meditate + heals / rgen + meditate (smartrest.py)
     smart_rest_safe_hp: int = 50          # under this HP %, heal straight away whatever the plan says
@@ -253,6 +280,7 @@ class Settings:
     swap_owed: list = field(default_factory=list)   # rest-swap commands still owed (sent at the next login; 0.8.201)
     recover_corpse: bool = True          # 'recover corpse <you>' when your corpse is in the room
     item_rules: list = field(default_factory=list)   # Loot tab → Item rules: "rope and grapple: max 1" …
+    drop_default_junk: bool = True       # 0.8.227.17 (Dan): drop the usual junk (junk.py: stones, crimson scale, chest junk)
     withdraw_cmd: str = "withdraw {copper}"   # short of a toll or a boat fare: fetch the difference from the bank
     toll_bank_run: bool = True
     bank_room: str = ""                  # "17/2435"; blank = the nearest bank
@@ -624,6 +652,7 @@ class Settings:
     enter_realm_prompt: str = "[MAJORMUD]:"
     enter_realm_cmd: str = "E"          # …except right after you (or MudPilot) hung up: then you choose
     logon_steps: list = field(default_factory=list)   # BBS logon: [{"match": "Please enter your selection:", "send": "P", "every": False}]
+    answer_pagers: bool = True           # screen pauses ('-- More --', '(N)onstop…?', 'Press Enter') answered by themselves
     user_prompt: str = ""                # BBS tab: the board's "enter your username" line (blank = recognise the usual ones)
     pass_prompt: str = ""                # ...and its password line
     hide_password: bool = False
@@ -696,7 +725,9 @@ class Settings:
                      "megamud_extra", "config_profiles", "active_config", "macros", "dock_chat", "events",
                      "remote_players", "pvp_friends", "last_path", "spellcasting", "window_geom", "open_windows",
                      "layout_main", "layout_right", "map_minimized", "raft_stash",
-                     "lair_camp_rooms", "aliases"}   # (0.8.201: the marked lairs are the character's, not a config slot's)
+                     "lair_camp_rooms", "aliases",   # (0.8.201: the marked lairs are the character's, not a config slot's)
+                     "settings_version"}   # (bug hunt 2026-11-29: a slot saved months ago carried its old version back
+    #                                        in, so the next start re-ran the old migrations over your own choices)
 
     def _config_values(self) -> dict:
         import copy
@@ -769,11 +800,35 @@ class Settings:
         except OSError:
             pass
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = _read_profile(path)
+            if data is None and os.path.exists(path):
+                # damaged (a hand edit, a bad disk): open the newest good daily backup instead of a blank character
+                # that the next save would write over it. The damaged file is kept beside it. (bug hunt 2026-11-29)
+                data, when = _newest_backup(path)
+                if data is not None:
+                    try:
+                        import shutil
+                        shutil.copy2(path, path + ".damaged")
+                    except OSError:
+                        pass
+                    cls._profile_note = (f"'{profile}' couldn't be read — opened its backup from {when} "
+                                         f"(the damaged file is kept as {os.path.basename(path)}.damaged)")
+            if data is None:
+                raise ValueError("no settings")
+            fields = _field_types()
             for k, v in data.items():
-                if hasattr(s, k) and k != "profile":
-                    setattr(s, k, v)
+                if k == "profile":
+                    continue
+                if k not in fields:
+                    s._unknown[k] = v       # a newer version's setting: kept and saved back (a rollback mustn't lose it)
+                    continue
+                v = _fit(v, fields[k], getattr(s, k))
+                if v is not _BAD:
+                    setattr(s, k, v)        # (a hand-edited wrong type keeps the default instead of crashing later)
+            try:
+                data["settings_version"] = int(data.get("settings_version") or 0)
+            except (TypeError, ValueError):
+                data["settings_version"] = 0
             if s.board == LEGACY_BOARD and not os.path.exists(world_path(LEGACY_BOARD)) \
                     and os.path.exists(world_path(DEFAULT_BOARD)):
                 s.board = DEFAULT_BOARD         # never imported anything: use the bundled Paradigm data
@@ -844,7 +899,10 @@ class Settings:
         path = self.profile_path(self.profile)
         if self.backup_settings and os.path.exists(path):
             _backup(path)
-        _write_safely(path, json.dumps(asdict(self), indent=2))
+        d = asdict(self)
+        for k, v in self._unknown.items():
+            d.setdefault(k, v)              # settings from a newer version, kept as they were
+        _write_safely(path, json.dumps(d, indent=2))
         # which profile to open next time: only when it changed, and never half-written (a power cut mid-write
         # left app.json as zero bytes)
         state = json.dumps({"profile": self.profile})
@@ -876,6 +934,15 @@ class Settings:
     _save_warned_at = 0.0       # (not a field: never saved) when save_quietly last logged a failure
     _profile_note = ""
     _first_run = False          # (0.8.201) set by load() on a fresh install: the app asks which board
+
+    @property
+    def _unknown(self) -> dict:
+        """Keys in the file this version doesn't know (a newer version's settings): written back on save. Not a
+        field, so it never shows up in asdict / the config slots."""
+        d = self.__dict__.get("_unknown_keys")
+        if d is None:
+            d = self.__dict__["_unknown_keys"] = {}
+        return d
 
     @staticmethod
     def _profile_last_running() -> str | None:
@@ -924,12 +991,91 @@ class Settings:
 def _write_safely(path: str, text: str):
     """Write to a temp file, flush it to the disk, then swap it in: a power cut leaves the old file or the new one,
     never zero bytes."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    import threading
+    import time as _t
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"   # (own name: two writers can't truncate each other's)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        for i in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == 4:              # (Windows: someone has it open this instant — a reader, a virus scan, sync)
+                    raise
+                _t.sleep(0.05 * (i + 1))
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+
+
+_BAD = object()
+
+
+def _field_types() -> dict:
+    """Settings field name → its declared type name ('int', 'list'…)."""
+    from dataclasses import fields
+    return {f.name: (f.type if isinstance(f.type, str) else getattr(f.type, "__name__", "")) for f in fields(Settings)}
+
+
+def _fit(v, typ: str, default):
+    """A saved value made to fit its setting's type, or _BAD (keep the default). Only clearly wrong types are refused:
+    "port": "23" becomes 23; "triggers": null or "rest_below_hp": "sixty" keep the default. (bug hunt 2026-11-29)"""
+    if v is None:
+        return None if default is None else _BAD
+    if typ == "bool":
+        if isinstance(v, bool):
+            return v
+        return bool(v) if isinstance(v, int) and v in (0, 1) else _BAD
+    if typ in ("int", "float"):
+        if isinstance(v, str):
+            try:
+                v = float(v.strip())
+            except ValueError:
+                return _BAD
+        if not isinstance(v, (int, float)) or (isinstance(v, float) and (v != v or v in (float("inf"), float("-inf")))):
+            return _BAD
+        return int(v) if typ == "int" and isinstance(v, float) and v.is_integer() else v
+    if typ == "str":
+        return v if isinstance(v, str) else _BAD
+    if typ == "list":
+        return v if isinstance(v, list) else _BAD
+    if typ == "dict":
+        return v if isinstance(v, dict) else _BAD
+    return v
+
+
+def _read_profile(path: str):
+    """The saved settings as a dict, or None when the file is missing, damaged or not a settings object."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _newest_backup(path: str):
+    """(settings, 'YYYY-MM-DD') from the newest readable daily backup of this profile, or (None, '')."""
+    import re
+    bdir = os.path.join(os.path.dirname(path), "backups")
+    base = os.path.splitext(os.path.basename(path))[0]
+    pat = re.compile(re.escape(base) + r"-(\d{4}-\d{2}-\d{2})\.json$")
+    try:
+        names = sorted((f for f in os.listdir(bdir) if pat.match(f)), reverse=True)
+    except OSError:
+        return None, ""
+    for f in names:
+        data = _read_profile(os.path.join(bdir, f))
+        if data:
+            return data, pat.match(f).group(1)
+    return None, ""
 
 
 def _backup(path: str, keep: int = 10):
@@ -943,7 +1089,10 @@ def _backup(path: str, keep: int = 10):
         dest = os.path.join(bdir, f"{base}-{_t.strftime('%Y-%m-%d')}.json")
         if not os.path.exists(dest):
             shutil.copy2(path, dest)
-            olds = sorted(f for f in os.listdir(bdir) if f.startswith(base + "-") and f.endswith(".json"))
+            import re
+            # (only this profile's own dated backups: 'Rev' mustn't count — and delete — 'Rev-PVE-…' ones)
+            mine = re.compile(re.escape(base) + r"-\d{4}-\d{2}-\d{2}\.json$")
+            olds = sorted(f for f in os.listdir(bdir) if mine.match(f))
             for f in olds[:-keep]:
                 os.remove(os.path.join(bdir, f))
     except OSError:

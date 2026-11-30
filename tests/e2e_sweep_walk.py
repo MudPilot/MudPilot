@@ -31,7 +31,11 @@ def rname(w, k):
 
 
 def route_kinds(route):
-    return [ex.kind for ex in route]
+    # a text exit that needs an item ('dig grave' needs a shovel: the only way into the Musty Grottos) is an item
+    # exit — MudPilot fetches the item first, which the practice server's character can't (no shovel, no
+    # gravediggers): path_loops 2026-11-29, it farmed the graveyard till the timeout
+    return ["item" if ex.kind == "text" and ((getattr(ex, "req", None) or {}).get("items")) else ex.kind
+            for ex in route]
 
 
 def main():

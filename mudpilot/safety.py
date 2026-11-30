@@ -294,7 +294,17 @@ class Safety:
             self._inv_seen = st.inv_seq
             from .gamestate import worn_list
             if st.carrying and not worn_list(st.carrying):
-                return self.hangup("nothing worn or wielded (naked)")
+                bot = self.s.bot
+                if getattr(bot, "dead_hold", 0) or time.time() - (getattr(bot, "_death_at", 0) or 0) < 3600:
+                    # naked because we died: the gear is on the corpse, and nothing walks till you start it. Hanging up
+                    # on every reconnect only got NoHang switched on — and left on (bug hunt 11-29, deaths 2: Evolution
+                    # 11-26 / 11-28, party Miserable 11-29 died with it on)
+                    if not getattr(self, "_naked_death_said", False):
+                        self._naked_death_said = True
+                        self.s.log("Naked after a death — not hanging up for it")
+                else:
+                    self._naked_death_said = False
+                    return self.hangup("nothing worn or wielded (naked)")
         self._inv_seen = st.inv_seq
         self._low_hp_check()
 

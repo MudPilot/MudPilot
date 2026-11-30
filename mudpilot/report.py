@@ -33,23 +33,66 @@ ERRORS: list = []          # (time, text) — filled by install_error_hooks
 MAX_ERRORS = 50
 
 
+def remember(text):
+    """One crash/traceback: kept for a report and added to data\\errors.log."""
+    ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"), text))
+    del ERRORS[:-MAX_ERRORS]
+    try:
+        os.makedirs(config.DATA_DIR, exist_ok=True)
+        with open(os.path.join(config.DATA_DIR, "errors.log"), "a", encoding="utf-8") as f:
+            f.write(f"--- {ERRORS[-1][0]} (v{__version__})\n{text}\n")
+    except OSError:
+        pass
+
+
+def error_site(ex) -> str:
+    """Where an exception came from: the innermost MudPilot frame ('automation.py:1234 tick')."""
+    frames = traceback.extract_tb(ex.__traceback__) if ex.__traceback__ else []
+    ours = [f for f in frames if "mudpilot" in f.filename.replace("\\", "/").lower()] or frames
+    if not ours:
+        return "?"
+    f = ours[-1]
+    return f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
+
+
+_LOOP_ERRS: dict = {}      # site -> [last logged at, times since]
+
+
+def loop_error(ex, log, now=None, every=60.0):
+    """An error the main loop caught (2026-11-29 exceptions hunt: these only reached the Log tab — never the day's
+    log file, the trace or errors.log, so a night's run couldn't show them). Logs it with its site, once a minute
+    per site with a count; the full traceback goes to errors.log the first time each site fails this run."""
+    now = time.time() if now is None else now
+    site = error_site(ex)
+    seen = _LOOP_ERRS.get(site)
+    if seen is None:
+        remember("".join(traceback.format_exception(type(ex), ex, ex.__traceback__)))
+    elif now - seen[0] < every:
+        seen[1] += 1
+        return False
+    more = f" (×{seen[1] + 1} in the last {int(now - seen[0])} s)" if seen and seen[1] else ""
+    _LOOP_ERRS[site] = [now, 0]
+    log(f"Error: {type(ex).__name__}: {ex} — at {site}{more}")
+    return True
+
+
 def install_error_hooks(root=None):
     """Remember crashes/tracebacks so a report can include them (and they're in data\\errors.log)."""
-    def remember(text):
-        ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"), text))
-        del ERRORS[:-MAX_ERRORS]
-        try:
-            os.makedirs(config.DATA_DIR, exist_ok=True)
-            with open(os.path.join(config.DATA_DIR, "errors.log"), "a", encoding="utf-8") as f:
-                f.write(f"--- {ERRORS[-1][0]} (v{__version__})\n{text}\n")
-        except OSError:
-            pass
     prev = sys.excepthook
 
     def hook(t, v, tb):
         remember("".join(traceback.format_exception(t, v, tb)))
         prev(t, v, tb)
     sys.excepthook = hook
+    prev_thread = threading.excepthook
+
+    def thread_hook(args):
+        # a background thread's crash (reader, recorder, route planner…) used to vanish: pythonw has no console
+        if args.exc_type is not SystemExit:
+            remember(f"(thread {getattr(args.thread, 'name', '?')})\n" + "".join(
+                traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+        prev_thread(args)
+    threading.excepthook = thread_hook
     if root is not None:
         def tk_hook(t, v, tb):
             remember("".join(traceback.format_exception(t, v, tb)))

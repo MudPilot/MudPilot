@@ -16,7 +16,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .worlddb import DIRS, WorldDB, norm_dir
+from .worlddb import DIRS, NOT_MOVES, WorldDB, norm_dir
 
 STEPF = {
     "DARK": 0x1, "REST": 0x2, "DONTREST": 0x4, "NOLIGHT": 0x8, "STASH": 0x10,
@@ -195,8 +195,8 @@ def _advance(world: WorldDB, room, step: Step):
     for ex in r.exits.values():
         if ex.accepts(cmd):
             return ex.to
-        if cmd and cmd in ex.etype.lower():
-            return ex.to
+        # (2026-11-29 bug hunt: no substring test on the exit's type — 'i' / 'l' matched '(Hidden…)' / '(Door…)' /
+        #  'go portal' and inventory 'walked' ELGRLOO2's last step through 7/21's hidden NE)
     return None
 
 
@@ -227,14 +227,18 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
                 if not h or h[:3] != s.hash[:3]:
                     break
             nxt = _advance(world, cur, s)
-            if nxt is None and any_room and not s.dir:
+            word = ((s.move or "").strip().lower().split() or [""])[0]
+            if nxt is None and not s.dir and (any_room or word in NOT_MOVES):
                 nxt = cur                                # a command, not a move: still here (no bridge spent)
+                #  (2026-11-29: also 'i' / 'l' / 'look' — MegaMUD paths end with them; never bridged anywhere)
             if nxt is None and len(bridges) < 6:
                 # MME has no exit for this move ('enter pyramid', a portal MME forgot) — the path knows
                 # better: bridge to the room the next step starts in (or the path's end)
                 nxt = _bridge(world, cur, mp, i)
                 if nxt is not None:
-                    bridges.append((cur, s.move, nxt))
+                    # (2026-11-29 bug hunt: was this room the step's own room, by its whole hash? A name-only match
+                    #  is a same-named twin — 13/530 SW, 10/179 NE… were learned that way and stopped walks)
+                    bridges.append((cur, s.move, nxt, h == s.hash or any_room))
             rooms.append((cur, nxt))
             cur = nxt
         if len(rooms) == len(mp.steps) and (score, -len(bridges)) > (best_score, -len(best_bridges)):
@@ -249,8 +253,11 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     for s, (r, d) in zip(mp.steps, best):
         s.room, s.dest = r, d
     mp.resolved = True
-    mp.bridges = best_bridges
-    for src, move, dst in best_bridges:
+    mp.bridges = [b[:3] for b in best_bridges]
+    mp.guessed_bridges = [b[:3] for b in best_bridges if not b[3]]
+    for src, move, dst, exact in best_bridges:
+        if not exact:
+            continue                               # walked from a look-alike twin: fine for this path, not a map fact
         if src[0] != dst[0] or _room_action(world, src, move):
             # (0.8.201, walk check: a guess onto another map, or an action that opens one of the room's own exits —
             #  3/817 'raise idol' was learned as a teleport into 13/3812's swamp. Fine for walking this path, never
@@ -385,9 +392,12 @@ def anchor_path(world: WorldDB, mp: MPath, j: int, room) -> bool:
     for i in order:
         s = mp.steps[i]
         r = world.room(cur) if cur else None
-        if not r or (r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK")):
-            return False
+        any_room = s.hash.upper() == ANY_ROOM        # (bug hunt 2026-11-29, coverage: as resolve_path — a 'hide gold'
+        if not r or (not any_room and r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK")):
+            return False                             #  step broke every re-anchor of its loop)
         nxt = _advance(world, cur, s)
+        if nxt is None and any_room and not s.dir:
+            nxt = cur                                # a command, not a move: still here
         assigned.append((i, cur, nxt))
         cur = nxt
     for i, a, b in assigned:

@@ -55,6 +55,10 @@ bot._stay_step(mp.steps[0], t0 + 1)
 check("…waits for the answer", bot.idx == 0 and sent == ["dig"])
 s_.state.last_prompt = t0 + 3
 bot._stay_step(mp.steps[0], t0 + 3)
+# 0.8.227.12 (Dan: "it digs too fast"): the next dig waits for this one's "You use your spade and dig up the ground…"
+check("…holds till the dig goes off", bot.idx == 0 and sent == ["dig"])
+bot._dig_result_at = t0 + 2.8
+bot._stay_step(mp.steps[0], t0 + 3)
 check("…then on to the next lap", bot.idx == 1)
 bot.idx = 0
 bot._stay_step(mp.steps[0], t0 + 3.1)

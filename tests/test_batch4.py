@@ -142,6 +142,11 @@ b.fight(mobs)
 check(f"3 monsters → mist first ({sent})", sent and sent[0].startswith("mist"))
 sent.clear(); b._cool = {}
 b.fight(mobs)
+# 0.8.227.10: one curse a round — the rest of mist's round is held (the opener's slot_free() wait), the attack
+# goes next round
+check(f"…same round: holds ({sent})", not sent)
+b._last_spell_at = 0; b._dopen["sent"] = time.time() - 5; b._cool = {}
+b.fight(mobs)
 check(f"…then the attack ({sent})", sent and not sent[0].startswith("mist"))
 b._risky = None; b._danger_open_done = False; sent.clear(); b._cool = {}
 b.fight(mobs[:1])

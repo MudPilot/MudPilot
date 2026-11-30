@@ -67,7 +67,11 @@ class PartyCare:
                 return
             word = re.sub(r"[\s_-]+", " ", m.group(2).lower())
             if word == "@ok":
-                if self.cond.get(who, {}).pop("held", None):
+                # (bug hunt 11-29: our own 'You cast freedom on X' line already cleared their 'held', so their @ok
+                #  never let the walk go — every freed knock-down held it the full 30 s; Revolution ~70 a day)
+                freed = time.time() - getattr(self, "_freed", {}).get(who, 0) < STALE
+                if self.cond.get(who, {}).pop("held", None) or freed:
+                    getattr(self, "_freed", {}).pop(who, None)
                     self.x.b._member_down_until = 0
                     self.x.b.release("member down")
                 return
@@ -91,7 +95,8 @@ class PartyCare:
             c = CURED_BY.get(m.group(1).lower())
             who = self._member(m.group(2))
             if c and who:
-                self.cond.get(who, {}).pop(c, None)
+                if self.cond.get(who, {}).pop(c, None) and c == "held":
+                    self._freed = {**getattr(self, "_freed", {}), who: time.time()}   # (their @ok still lets go)
 
     def on_par(self):
         """A fresh 'par': poison comes and goes with the P flag."""

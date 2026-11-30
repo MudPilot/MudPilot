@@ -73,6 +73,23 @@ def split_commands(cmd: str, sp: str = ";") -> list:
 
 PERUSE_IID = "routine:peruse"       # the Peruse books row in the Loops list
 
+
+def setting_var_kind(key: str, val) -> str:
+    """Which Tk variable a setting's box uses: bool / int / float / list / str. A float setting whose value is a whole
+    number ('party_check_secs': 5) is still a float — an IntVar turned a typed 2.5 into 2 without a word
+    (bug hunt 2026-11-29)."""
+    import dataclasses
+    if isinstance(val, bool):
+        return "bool"
+    if isinstance(val, float):
+        return "float"
+    if isinstance(val, int):
+        f = next((f for f in dataclasses.fields(config.Settings) if f.name == key), None)
+        return "float" if f is not None and f.type in ("float", float) else "int"
+    if isinstance(val, list):
+        return "list"
+    return "str"
+
 class Tip:
     def __init__(self, w, text):
         self.w, self.text, self.tw = w, text, None
@@ -168,6 +185,7 @@ class App:
         self.s.on_line = self.add_line
         self.s.on_banner = lambda text, kind: self.root.after(0, self.add_banner, text, kind)
         self.s.on_partial = self.set_partial
+        self.s.user_typing = lambda: bool(getattr(self, "entry", None) and self.entry.get().strip())
         self.s.on_log = self.add_log
         _uilog.install(self)                 # buttons, shortcut keys and settings you change are logged too
         self.s.on_clear = lambda: None
@@ -641,13 +659,14 @@ class App:
         if key in self._vars:
             return self._vars[key]
         val = getattr(self.s.settings, key)
-        if isinstance(val, bool):
+        kind = setting_var_kind(key, val)
+        if kind == "bool":
             v = tk.BooleanVar(value=val)
-        elif isinstance(val, int):
+        elif kind == "int":
             v = tk.IntVar(value=val)
-        elif isinstance(val, float):
-            v = tk.DoubleVar(value=val)
-        elif isinstance(val, list):
+        elif kind == "float":
+            v = tk.DoubleVar(value=float(val))
+        elif kind == "list":
             v = tk.StringVar(value=", ".join(val))
         else:
             v = tk.StringVar(value=val)
@@ -679,7 +698,7 @@ class App:
             new = getattr(self.s.settings, k, None)
             if new != old:
                 uilog.setting_changed(k, old, new)
-        self.s.settings.save()
+        self.s.settings.save_quietly(log=self.add_log)   # (a locked/full disk: said in the log, not a Tk traceback)
 
     def _check(self, parent, key, label):
         return ttk.Checkbutton(parent, text=label, variable=self._var(key))
@@ -874,7 +893,8 @@ class App:
         there is worked out again."""
         mp = self._selected_path() if self.tree.selection() else None
         if not mp:
-            messagebox.showinfo("How?", "Pick a loop or path in the list first.")
+            if not self.tree.selection():            # (a folder row already said what to pick)
+                messagebox.showinfo("How?", "Pick a loop or path in the list first.")
             return
         w, st, cfg = self.s.world, self.s.state, self.s.settings
         d = tk.Toplevel(self.root)
@@ -1753,6 +1773,8 @@ class App:
                   hint="paste the line, e.g. Please enter your username or \"new\":  (blank = usual ones)"); r += 1
         self._row(f, r, "Password prompt", "pass_prompt", kind="entry", width=40,
                   hint="paste the line (blank = usual ones)"); r += 1
+        self._check(f, "answer_pagers", "Answer screen pauses by itself: -- More --, (N)onstop…?, Press Enter "
+                    "(Enter, or N for nonstop)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         lg = ttk.LabelFrame(f, text="Logon steps — when this text appears, type that (Enter is added for you)", padding=8)
         lg.grid(row=50, column=0, columnspan=3, sticky="we", pady=(10, 0))
         self._logon_frame_row = r + 1
@@ -1998,6 +2020,10 @@ class App:
                   style="Muted.TLabel").grid(row=5, column=0, columnspan=3, sticky="w")
         ttk.Label(rs, text="Stats → Rest log shows why each rest started and ended.", style="Muted.TLabel").grid(
             row=6, column=0, columnspan=3, sticky="w")
+        self._check(rs, "rest_on_tick", "Solo: meditate for the server's mana tick when mana's just over the rest "
+                    "line (sits ~2 s, gets up on the tick)").grid(row=7, column=0, columnspan=3, sticky="w")
+        self._check(rs, "rest_on_tick_walk", "Under the mana line: walk on till the tick's ~2 s off, then sit "
+                    "(test: a fight often catches the tick)").grid(row=8, column=0, columnspan=3, sticky="w")
         ttk.Button(rs, text="Auto-tune resting…", command=self.autotune_dialog).grid(row=5, column=0, sticky="w",
                                                                                      pady=(6, 0))
         for i, (lbl, k, hint) in enumerate((("Sneak command", "sneak_cmd", "before each step when Sneak is on"),
@@ -2257,6 +2283,17 @@ class App:
             side="left", padx=4)
         ttk.Label(t2b, text="gold for; what's worth more from chests goes on the sell trip", style="Muted.TLabel").pack(
             side="left")
+        t2j = ttk.Frame(tp)                     # (0.8.227.17, Dan: stones and chest junk dropped by default)
+        t2j.pack(fill="x", pady=(4, 0))
+        self._check(t2j, "drop_default_junk", "Drop the usual junk: every stone, crimson scale, blackwood cudgel, "
+                    "arlysian rod, chest junk").pack(side="left")
+
+        def _junk_list():
+            from . import junk
+            from tkinter import messagebox
+            messagebox.showinfo("The usual junk", "Never picked up, dropped if you have one (unless one of your Item "
+                                "rules names it, e.g. 'diamond: get'):\n\n" + ", ".join(sorted(junk.DEFAULT_DROPS)))
+        ttk.Button(t2j, text="List…", command=_junk_list).pack(side="left", padx=4)
         t2d = ttk.Frame(tp)                     # (0.8.227.11, Dan: treasure digging → Tidepool once the spades are gone)
         t2d.pack(fill="x", pady=(4, 0))
         self._check(t2d, "dig_open_chests", "Out of spades (treasure digging): open the chests, drop what's under "
@@ -3369,7 +3406,16 @@ class App:
 
     def new_profile(self, copy=False):
         name = simpledialog.askstring("New profile", "Character name:", parent=self.root)
-        if not name:
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        # (UI bug hunt 2026-11-30: a name that's taken — or one with no letters, which is saved as Default.json —
+        #  wrote fresh settings over that character's file)
+        if not any(c.isalnum() for c in name):
+            messagebox.showinfo("New profile", "Use a name with letters or numbers.", parent=self.root)
+            return
+        if os.path.exists(config.Settings.profile_path(name)):
+            messagebox.showinfo("New profile", f"There's already a character called {name}.", parent=self.root)
             return
         self.s.settings.save()
         if copy:
@@ -4915,8 +4961,12 @@ class App:
             self.s.poll()
             self._refresh_status()
             self._screen_tick()
-        except Exception as ex:  # keep the UI alive; surface the problem
-            self.add_log(f"Error: {ex!r}")
+        except Exception as ex:  # keep the UI alive; surface the problem (log file + trace + errors.log too)
+            from . import report as _rep
+            try:
+                _rep.loop_error(ex, self.s.log)
+            except Exception:
+                self.add_log(f"Error: {ex!r}")
         self.root.after(50, self._loop)
 
     SCREEN_KEYS = {"Return": b"\r", "KP_Enter": b"\r", "BackSpace": b"\x08", "Tab": b"\t", "Escape": b"\x1b",
@@ -5356,7 +5406,7 @@ class App:
         ttk.Checkbutton(fr, text="Include the MUD screen back-scroll (helps a lot — it has the game text and chat)",
                         variable=inc).pack(anchor="w")
         ttk.Label(fr, text="Also sent: MudPilot's log, any errors, and this character's settings with passwords, "
-                           "user name and other secrets removed. A copy is saved in MudPilot\\data\\reports.",
+                           f"user name and other secrets removed. A copy is saved in {R.REPORTS_DIR}.",
                   style="Muted.TLabel", wraplength=580, justify="left").pack(anchor="w", pady=(4, 0))
         res = ttk.Label(fr, text="", style="Muted.TLabel", wraplength=580)
         res.pack(anchor="w", pady=(6, 0))
@@ -5511,6 +5561,8 @@ class App:
         st.save()
         try:
             self.s.connect(host, port)
+        except ValueError as ex:                     # "No host set" (bug hunt 2026-11-29: it went to errors.log)
+            messagebox.showerror("MudPilot", f"Couldn't connect: {ex}. Type your BBS host in Connect.")
         except OSError as ex:
             if auto and st.auto_reconnect:
                 # opening by itself (a restart, auto-connect): no dialog nobody's there to click — keep trying like
@@ -5727,6 +5779,10 @@ class App:
             return None
         if sel[0] == PERUSE_IID:
             return None
+        if sel[0].startswith("folder:"):
+            # (bug hunt 2026-11-29: a folder row picked made Delete / Send / Move / Edit loop do nothing at all)
+            messagebox.showinfo("MudPilot", "That's a folder — open it and pick a loop or path in it.")
+            return None
         return next((p for p in self.s.paths if p.filename == sel[0]), None)
 
     def walk_selected(self, loop):
@@ -5741,7 +5797,7 @@ class App:
         mp = self._selected_path()
         if not mp:
             return
-        if not mp.resolved or not mp.steps[0].room:
+        if not mp.resolved or not mp.steps or not mp.steps[0].room:
             messagebox.showinfo("MudPilot", "This path isn't matched to MME rooms, so I can't route to its start.")
             return
         self.plan_route(lambda ask: self.s.bot.goto(mp.steps[0].room, then=mp, ask=ask), "to the path's start")
@@ -6069,7 +6125,8 @@ class App:
                 d.destroy()
                 here_ = s.state.room
                 if here_ and not any(x.room == here_ for x in mp.steps):
-                    s.bot.goto(mp.steps[0].room, then=mp)
+                    # (bug hunt 2026-11-29: planned on Tk's thread — froze the window, and no avoided-area question)
+                    self.plan_route(lambda ask: s.bot.goto(mp.steps[0].room, then=mp, ask=ask), "to the loop's start")
                 else:
                     s.bot.start_path(mp, loop=True)
             else:
@@ -6291,7 +6348,7 @@ class App:
                 d.destroy()
                 here = s.state.room
                 if here and not any(x.room == here for x in mp.steps):
-                    s.bot.goto(mp.steps[0].room, then=mp)
+                    self.plan_route(lambda ask: s.bot.goto(mp.steps[0].room, then=mp, ask=ask), "to the loop's start")
                 else:
                     s.bot.start_path(mp, loop=True)
             else:
@@ -6651,12 +6708,12 @@ class App:
             if err is not None:
                 import traceback
                 from . import report as _rep
-                _rep.ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"),
-                                    "".join(traceback.format_exception(type(err), err, err.__traceback__))))
+                _rep.remember("".join(traceback.format_exception(type(err), err, err.__traceback__)))
+                self.s.log(f"Go to: route planning failed — {type(err).__name__}: {err} at {_rep.error_site(err)}")
                 messagebox.showerror("Go to", f"Something went wrong planning the route: {err}\n\n"
                                               "Help → Report a problem sends me the details.", parent=self.root)
                 return
-            if ok:
+            if ok and getattr(self.s.bot.path, "steps", None):   # (an empty one crashed Save last Go-to route)
                 self._last_route = self.s.bot.path
         bgplan.plan(self.s, fn, done, ask=self.ask_route, after=self.root.after)
 
@@ -6728,7 +6785,7 @@ class App:
         if not mp:
             messagebox.showinfo("MudPilot", "Use Go to room first; the route it walks can be saved as a MegaMUD path.")
             return
-        name = simpledialog.askstring("Save path", "File name (saved in MudPilot\\data\\paths):",
+        name = simpledialog.askstring("Save path", f"File name (saved in {self.s.paths_dir}):",
                                       initialvalue=f"{mp.steps[0].hash[:4]}{mp.steps[-1].hash[:4]}.mp")
         if name:
             if not name.lower().endswith(".mp"):
@@ -6826,7 +6883,7 @@ class App:
                 info = updater.check()
             except Exception as e:
                 if not quiet:
-                    self.root.after(0, lambda: messagebox.showinfo(
+                    self.root.after(0, lambda e=e: messagebox.showinfo(
                         "Check for updates", f"Couldn't reach GitHub to check ({e.__class__.__name__}).", parent=self.root))
                 return
             if not info:
@@ -6889,7 +6946,7 @@ class App:
                     path = updater.download(info, progress=lambda g, t: self.root.after(
                         0, lambda: ub.configure(text=f"Downloading… {g * 100 // t}%" if t else "Downloading…")))
                 except Exception as e:
-                    self.root.after(0, lambda: (ub.configure(state="normal", text="Update"),
+                    self.root.after(0, lambda e=e: (ub.configure(state="normal", text="Update"),
                                                 messagebox.showerror("Update", f"The download didn't work: {e}",
                                                                      parent=self.root)))
                     return
@@ -6934,7 +6991,7 @@ class ImportCharDialog(tk.Toplevel):
     def __init__(self, master, app, path):
         from .megamud_profile import read_ini, plan_import
         super().__init__(master)
-        self.app = app
+        self.app, self.path = app, path
         self.title("Import MegaMUD character")
         self.configure(background=PANEL)
         rows = read_ini(path)
@@ -6993,11 +7050,30 @@ class ImportCharDialog(tk.Toplevel):
         new.board = cur.board
         new.profile = name
         apply_import(new, self.maps, self.extra, self.use)
+        self._save_login(new)
         new.save()
         self.destroy()
         self.app.switch_profile(name, save_current=False)
         messagebox.showinfo("MudPilot", f"Profile '{name}' created from MegaMUD settings.\n\n"
                                         "Check the Combat, Spells and Bless tabs to fine-tune it.")
+
+
+    def _save_login(self, new):
+        """The .ini's saved password goes to Credential Manager like Connect → Import from MegaMUD — never into the
+        profile JSON (bug hunt 2026-11-29). Never logged or shown."""
+        from . import megamud_import
+        try:
+            info = megamud_import.read_login(self.path)
+        except OSError:
+            return
+        user, pw = info.get("user") or "", info.get("password") or ""
+        if not (user and pw and new.host):
+            return
+        if not new.username:
+            new.username = user
+        if new.username.lower() == user.lower():
+            config.set_password(user, pw, new.host)
+            new.save_password = True
 
 
 class EventDialog(tk.Toplevel):
@@ -7402,6 +7478,7 @@ class ConnectDialog(tk.Toplevel):
     def go(self):
         host, port = self.host.get().strip(), self.port.get().strip() or "23"
         if not host:
+            messagebox.showinfo("MudPilot", "Type your BBS host first.", parent=self)
             return
         if not self.save.get():
             config.set_password(self.user.get().strip(), None, self.host.get().strip())
@@ -7433,9 +7510,14 @@ class ConnectDialog(tk.Toplevel):
             messagebox.showinfo("MudPilot", f"Imported the user name ({info['user']}). The password couldn't be "
                                 "read — type it in once and it'll be saved.", parent=self)
             return
-        if host:
-            config.set_password(info["user"], info["password"], host)      # into Credential Manager, not shown
         self.save.set(True)
+        if not host:
+            # (bug hunt 2026-11-29, new player: an empty host closed the box and nothing happened) keep it open
+            self.pw.set(info["password"])                                  # the box is masked
+            messagebox.showinfo("MudPilot", "Imported your User-ID and password — type your BBS host, then "
+                                "Connect.", parent=self)
+            return
+        config.set_password(info["user"], info["password"], host)          # into Credential Manager, not shown
         self.destroy()
         self.app._do_connect(host, int(self.port.get().strip() or "23"), info["user"], info["password"], True)
 
