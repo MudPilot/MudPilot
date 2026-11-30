@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.17
+
+- **Being stunned no longer turns off the room check for the rest of the session.** On Paradigm, MudPilot types `pro` to find out which room it's in, and it gave up on `pro` after three answers it couldn't read, counted since you logged in. Treasure digging keeps dropping you into the Dark Pit, which is a set of identical dark rooms with no exits. One "You are stunned!" answer there was the third of the day, `pro` went off, and every fall into the pit after that stopped the loop with "couldn't find the path for 60s". Now it takes three failed answers in a row, a stunned answer doesn't count, `pro` isn't sent while you're stunned, and Rego turns it back on.
+
 ## 0.8.227.16
 
 - **A new install keeps your characters in a usual folder, chosen the first time you open it.** MudPilot asks where to keep your profiles, settings, maps and logs, and offers Documents\MudPilot on Windows and Mac or ~/MudPilot on Linux. You can browse to another folder or keep them next to MudPilot. It remembers your choice, and File → Data location… changes it later; "Copy my characters there" copies them and leaves the old folder as it is. Installs that already have a data folder next to them keep using it and are never asked. Thanks to qzyphus for the request.

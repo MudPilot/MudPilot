@@ -99,7 +99,7 @@ class Pilot:
 
     def _can_ask(self) -> bool:
         a, st = self.a, self.st
-        return bool((a.cfg.locate_cmd or "").strip()) and a._locate_failed < 3 and not st.in_combat \
+        return bool((a.cfg.locate_cmd or "").strip()) and not a.locate_off() and not st.in_combat \
             and not (a.in_deadly() and st.room)      # no stopping to ask where you drown — unless truly lost
 
     def _check_before_text(self, step, here, now) -> bool:

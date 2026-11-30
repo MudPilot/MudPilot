@@ -3289,6 +3289,7 @@ class Automation:
         r = getattr(self, "resume", None)
         if not r:
             return False
+        self._locate_failed = 0                  # Rego: give 'pro' another go if it had been given up on
         leader = getattr(self.x, "_following", None) if hasattr(self, "x") else None
         if leader:
             # following someone: they walk, we follow — a Rego (ours or their @rego) mustn't send us off on our
@@ -3520,6 +3521,7 @@ class Automation:
         self.x.stat_block_tick()
         # 0. stunned: anything sent now is wasted (and a spell or flee queued now would go off late)
         if self.x.stunned():
+            self._stun_seen = now
             if self.status != "Stunned — waiting it out":
                 self.log("Stunned — holding everything until it wears off")
             self.status = "Stunned — waiting it out"
@@ -4965,12 +4967,22 @@ class Automation:
         if changed:
             self.s.on_settings_changed()
 
+    def locate_off(self) -> bool:
+        """'pro' given up on for now: 3 misses IN A ROW. Any answer it understood starts the count again (Dan,
+        2026-11-29: one 'You are stunned!' reply in the Dark Pit was the 3rd miss of the whole day, 'pro' went off for
+        the session, and every pit after that stopped the loop — 'couldn't find the path for 60s', Rego, again)."""
+        ok = self.st.locate_ok
+        if ok != getattr(self, "_locate_ok_mark", 0):
+            self._locate_ok_mark = ok
+            self._locate_failed = 0
+        return self._locate_failed >= 3
+
     def maybe_locate(self) -> bool:
         """Lost or unsure which room this is? Ask the board (`pro` on Dan's board) instead of guessing."""
         st, cfg = self.st, self.cfg
         cmd = (cfg.locate_cmd or "").strip()
         dark = time.time() - getattr(st, "dark_at", 0) < 20
-        if not cmd or self._locate_failed >= 3 or st.in_combat or st.pending or not (st.view or dark)                 or self.in_deadly():
+        if not cmd or self.locate_off() or st.in_combat or st.pending or not (st.view or dark)                 or self.in_deadly() or self.x.stunned():
             return False
         if st.room:
             self._unsure_since = 0.0
@@ -4981,8 +4993,8 @@ class Automation:
         # a couple of seconds for the normal tracker to narrow it down by itself first
         if now - self._unsure_since < 2.5 or now - self._locate_at < 15:
             return False
-        if self._locate_at and st.locate_ok == self._locate_seen:
-            self._locate_failed += 1          # the last `pro` didn't give a room we could read
+        if self._locate_at and st.locate_ok == self._locate_seen and                 now - getattr(self, "_stun_seen", 0) > 15:
+            self._locate_failed += 1          # the last `pro` didn't give a room we could read (stunned doesn't count)
             if self._locate_failed >= 3:
                 self.log(f"'{cmd}' didn't return a room number 3 times — turned it off for this session")
                 return False
