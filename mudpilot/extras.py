@@ -668,6 +668,8 @@ class Extras:
                 continue
             margin = self.b.bless_margin(b)               # (AC / DR blesses: 5% of their duration, at least)
             key = b.get("cast", "")
+            if getattr(self.b, "_st_stale", None) and self.b._st_stale(key):
+                continue                                  # cast after this 'st' went out: it's the old one's time left
             every = int(b.get("every") or 0)
             if every:
                 last = now - every + max(0, left - margin)

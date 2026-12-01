@@ -52,6 +52,12 @@ class Exit:
     door: bool          # a door/gate (affects MegaMUD hash)
     kind: str           # normal|door|key|item|toll|hidden|text|action|trap|cast|restricted|other
     actions: list = field(default_factory=list)   # what to type to open a hidden exit: [{"n", "cmds", "item"}]
+    # set on the few exits that have them (room commands, teleports, item casts, random drops); the rest read these
+    # class defaults — much cheaper in a route search than a getattr that misses (planspeed_core, 2026-12-01)
+    req = None
+    chance = False
+    item_cast = None
+    scatter = None
 
     @property
     def needs_actions(self) -> int:
@@ -2541,6 +2547,7 @@ class WorldDB:
         return g is not None and _t.time() - ok.get(g, 0) < 3 * 3600
 
     def _exit_cost(self, ex, cur=None, have=None) -> float:
+        # (never less than 1: _route skips a room already reached for one step more than here — planspeed_core)
         if ex.kind == "trap":
             m = self.TRAP_RE.search(ex.etype)
             return self.trap_cost(int(m.group(1)) if m else 30)
@@ -2726,6 +2733,56 @@ class WorldDB:
             return False                         # 0.8.222: could do your whole max HP in one go (why_no_route says so)
         return True
 
+    def _use_fn(self, passable, level, have, avoid, goal):
+        """can_use for one search, as a function of the exit. (planspeed_core, 2026-12-01: 95% of the map's exits are
+        plain 'normal' ones with no type text, no actions, no req — for those only the checks below can say no, so
+        they're done here with the per-search flags read once and the per-room answers (danger, sea, HP wall) asked
+        once a search; every other exit goes through can_use. Same answers.) 0 = no, 1 = yes (a plain exit: it costs
+        1 step unless it's a chance one), 2 = yes (cost it with _exit_cost)."""
+        passable = passable or self.PASSABLE_DEFAULT
+        can_use = self.can_use
+        if "normal" not in passable:
+            return lambda ex: 2 if can_use(ex, passable, level, have, avoid, goal) else 0
+        rooms = self.rooms
+        goals = goal if isinstance(goal, (set, frozenset)) else None
+        danger = self.danger_fn if self._no_danger else None
+        shut = self.shut_doors or ()
+        rd = self.refused_doors
+        gate_any = (self.char or {}).get("gate_any")
+        rs = self.__dict__.get("room_spells") or {}
+        sea, hp_wall, now = self._sea, self.hp_wall, _time.time
+        hc = self.__dict__.get("_hc")                # room → danger / (sea, HP wall): this search, or this route()
+        dz, rsx = (hc.setdefault("_dz", {}), hc.setdefault("_rsx", {})) if hc is not None else ({}, {})
+
+        def ok(ex):
+            if ex.kind != "normal" or ex.etype or ex.actions or getattr(ex, "req", None):
+                return 2 if can_use(ex, passable, level, have, avoid, goal) else 0
+            to = ex.to
+            if to not in rooms:
+                return False
+            in_goal = (to in goals) if goals is not None else to == goal
+            if avoid and to in avoid and not in_goal:
+                return False
+            if danger is not None and not in_goal:
+                v = dz.get(to)
+                if v is None:
+                    v = dz[to] = bool(danger(to))
+                if v:
+                    return False
+            if shut and id(ex) in shut:
+                return False
+            if rd and rd.get(id(ex), 0) > now() and not gate_any:
+                return False
+            if to in rs:
+                m = rsx.get(to)
+                if m is None:
+                    # (a plain exit's HP wall is the room's: hp_wall only looks past the room for traps)
+                    m = rsx[to] = (bool(rs[to] and sea(to)), bool(hp_wall(ex, have)))
+                if (m[0] and not in_goal) or m[1]:
+                    return False
+            return True
+        return ok
+
     MEMO_SECS = 600
 
     def forget_routes(self):
@@ -2781,12 +2838,10 @@ class WorldDB:
         return not any(g in hit[1] for g in goals)
 
     def _fail_note(self, fk, best):
-        touched = set(best)
         rooms_get = self.rooms.get
-        for cur in best:
-            r = rooms_get(cur)
-            if r:
-                touched.update(ex.to for ex in r.exits.values())
+        # (planspeed_core: one set comprehension, not an update per room)
+        touched = {ex.to for cur in best if (r := rooms_get(cur)) for ex in r.exits.values()}
+        touched.update(best)
         for d_ in (self.item_casts or {}, getattr(self, "scatter", None) or {}):
             for cur, pairs in d_.items():
                 if cur in best:
@@ -3066,8 +3121,16 @@ class WorldDB:
                 if self.scatter_ok(gate):
                     yield ex.to, ex
 
+        # (planspeed_core, 2026-12-01: the same checks, cheaper — can_use's flags read once per pass (_use_fn),
+        #  door_refused only where it can say yes, no lists built per room)
+        rooms_get, door_refused, can_use = self.rooms.get, self.door_refused, self.can_use
+        dk = ("door", "key")
+
         def run(q, base, scatter):
             n = 0
+            ok = self._use_fn(passable, level, have, avoid, start if reverse else None)
+            rd = self.refused_doors
+            ext = bool(ic) or bool(scatter and sc)
             while q and n < max_nodes:
                 d, cur = heapq.heappop(q)
                 if d > dist.get(cur, 1 << 30):
@@ -3080,16 +3143,21 @@ class WorldDB:
                 if reverse:
                     pairs = inc.get(cur, ())
                 else:
-                    r = self.rooms.get(cur)
+                    r = rooms_get(cur)
                     pairs = [(ex.to, ex) for ex in r.exits.values()] if r else ()
-                for nxt, ex in list(pairs) + list(extra(cur, scatter)):
+                if ext:
+                    pairs = list(pairs) + list(extra(cur, scatter))
+                for nxt, ex in pairs:
+                    if dist.get(nxt, 1 << 30) <= d + 1:
+                        continue                     # (planspeed_core: already as near — nothing below could change it)
                     frm = nxt if reverse else cur
-                    if (frm, ex.dir) in failed or self.door_refused(ex, have):
+                    if (failed and (frm, ex.dir) in failed) or \
+                            ((rd or ex.kind in dk) and door_refused(ex, have)):
                         continue
                     stop = False
                     is_extra = getattr(ex, "item_cast", None) is not None or getattr(ex, "scatter", None) is not None
-                    if not is_extra and not self.can_use(ex, passable, level, have, avoid, start if reverse else None):
-                        if reverse or not self.can_use(ex, passable, level, have, avoid, nxt):
+                    if not is_extra and not ok(ex):
+                        if reverse or not can_use(ex, passable, level, have, avoid, nxt):
                             continue
                         stop = True                  # only as the trip's end (route() lets the goal be one)
                     elif is_extra and avoid and nxt in avoid:
@@ -3118,11 +3186,18 @@ class WorldDB:
             # (0.8.221, bug hunt: route() takes spell-trap exits when there's no other way (0.8.201 / 0.8.213), this
             #  didn't — the Darkened Tunnels Throne Room 15/416 and 251 more rooms read as unreachable, so errand
             #  sources and the scrolls / training lists skipped them.) Last pass: only rooms not reached yet
-            def trap_side(k):
-                exs = [ex for _, ex in inc.get(k, ())] if reverse else \
-                    list(getattr(self.rooms.get(k), "exits", {}).values())
-                return any(ex.kind == "restricted" and "spell trap" in (ex.etype or "").lower() for ex in exs)
-            seeds = [(v, k) for k, v in dist.items() if k not in terminal and trap_side(k)]
+            # (planspeed_core: the rooms with a spell-trap exit — or, reverse, one into them — found once per map)
+            st_ = self.__dict__.get("_trap_sides")
+            if st_ is None or st_[0] is not self.rooms:
+                fwd, back = set(), set()
+                for k, r in self.rooms.items():
+                    for ex in r.exits.values():
+                        if ex.kind == "restricted" and "spell trap" in (ex.etype or "").lower():
+                            fwd.add(k)
+                            back.add(ex.to)
+                st_ = self._trap_sides = (self.rooms, fwd, back)
+            side = st_[2] if reverse else st_[1]
+            seeds = [(v, k) for k, v in dist.items() if k not in terminal and k in side]
             heapq.heapify(seeds)
             self._trap_ok = True
             try:
@@ -3159,18 +3234,20 @@ class WorldDB:
         # cheapest path (traps, tolls and spell traps cost extra), ties broken by fewer steps
         prev: dict[Room, tuple] = {start: None}
         best = {start: 0.0}
-        q = [(0.0, tuple(start), start)]   # (0.8.225: the tie is a room, like the rest)
+        q = [(0.0, start)]               # (ties by room — planspeed_core: the room itself, not a copy of it)
         n = 0
         bg = threading.current_thread() is not threading.main_thread()
         rs_ = self.__dict__.get("room_spells") or ()
         # (0.8.225 speed: the per-search lookups read once, not once per room or exit)
-        can_use, exit_cost, push, pop, best_get = self.can_use, self._exit_cost, heapq.heappush, heapq.heappop, best.get
+        exit_cost, push, pop, best_get = self._exit_cost, heapq.heappush, heapq.heappop, best.get
+        ok = self._use_fn(passable, level, have, avoid, goals)       # (planspeed_core: can_use, flags read once)
+        hurt_cost, hurt = self.hurt_cost, {}
         rooms_get = self.rooms.get
         casts = (self.item_casts or {}) if have else None
         party_carry = self._party_carry
         scatter = (self.scatter or {}) if self._use_scatter else None
         while q and n < max_nodes:
-            cost, _tie, cur = pop(q)
+            cost, cur = pop(q)
             if cost > best_get(cur, 1e18):
                 continue
             n += 1
@@ -3186,19 +3263,31 @@ class WorldDB:
             r = rooms_get(cur)
             if not r:
                 continue
+            lo = cost + 1
             for ex in r.exits.values():
-                if not can_use(ex, passable, level, have, avoid, goals):
+                if best_get(ex.to, 1e18) <= lo:
+                    continue                         # (planspeed_core: every exit costs 1 step or more — _exit_cost —
+                                                     #  so a room already reached that cheaply can't be bettered from
+                                                     #  here: no need to ask can_use about the way back, etc.)
+                u = ok(ex)
+                if not u:
                     continue
                 if failed and (cur, ex.dir) in failed:
                     continue                         # this exit just failed us (locked, search missed…)
                 to = ex.to
-                c2 = cost + exit_cost(ex, cur, have)   # (exit_cost, inlined for speed — 0.8.223)
+                if u == 1 and not getattr(ex, "chance", False):
+                    c2 = cost + 1                    # (_exit_cost of a plain exit — planspeed_core)
+                else:
+                    c2 = cost + exit_cost(ex, cur, have)   # (exit_cost, inlined for speed — 0.8.223)
                 if to in rs_:
-                    c2 += self.hurt_cost(to, have)
+                    h = hurt.get(to)
+                    if h is None:
+                        h = hurt[to] = hurt_cost(to, have)
+                    c2 += h
                 if c2 < best_get(to, 1e18):
                     best[to] = c2
                     prev[to] = (cur, ex)
-                    push(q, (c2, to, to))            # (0.8.225: ties by room number — the same route every run)
+                    push(q, (c2, to))            # (0.8.225: ties by room number — the same route every run)
             for ex, items in (casts.get(cur, ()) if casts is not None else ()):
                 # a teleport that only goes there if you carry the item (the golden idol): you do — and leading a
                 # party, every follower too (0.8.190, Dan: or the idol-less ones land in 16/2228)
@@ -3212,7 +3301,7 @@ class WorldDB:
                 if c2 < best_get(ex.to, 1e18):
                     best[ex.to] = c2
                     prev[ex.to] = (cur, ex)
-                    push(q, (c2, ex.to, ex.to))
+                    push(q, (c2, ex.to))
             for ex, gate in (scatter.get(cur, ()) if scatter is not None else ()):
                 # a random drop (the asylum, the uninvited portal): planned as if it lands where it suits;
                 # the walk finds out where it really did and plans again
@@ -3223,7 +3312,7 @@ class WorldDB:
                 if c2 < best_get(ex.to, 1e18):
                     best[ex.to] = c2
                     prev[ex.to] = (cur, ex)
-                    push(q, (c2, ex.to, ex.to))
+                    push(q, (c2, ex.to))
         if not q and fk is not None:                 # (every room it can reach, not cut short by max_nodes)
             self._fail_note(fk, best)
         return None

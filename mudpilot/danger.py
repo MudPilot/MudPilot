@@ -59,7 +59,7 @@ class Danger:
             # going back on changes AC by a few points, and re-simulating every lair on a 784-step Go to on the
             # window's thread froze Miserable PVE until it was closed (2026-11-12)
             for (ac, dr, v) in self.__dict__.setdefault("_hit_by_mon", {}).get(mon["num"], ()):
-                if abs((ac or 0) - (st.ac or 0)) <= 10 and abs((dr or 0) - (st.dr or 0)) <= 3:
+                if abs((ac or 0) - (st.ac or 0)) <= self.AC_NEAR and abs((dr or 0) - (st.dr or 0)) <= self.DR_NEAR:
                     return v
             avg = 0.0
             try:
@@ -75,6 +75,44 @@ class Danger:
             self._hit_cache[key] = avg
             self.__dict__.setdefault("_hit_by_mon", {}).setdefault(mon["num"], []).append((st.ac, st.dr, avg))
         return self._hit_cache[key]
+
+    AC_NEAR, DR_NEAR = 10, 3            # mob_dpr's "about the same AC/DR"
+
+    def warm(self, pause=0.002) -> bool:
+        """planspeed_calls (2026-12-01, Dan: "any way we can get rid of the lag when we select a goto location?"): the
+        first Go to after logging in simulated every lair monster on the map (537-874 of them, 3-5 s here, ~3x that on
+        the mini PC) to weigh dangerous lairs. Worked out once in the background instead, at your AC/DR now — the same
+        numbers mob_dpr would give (its about-the-same-AC/DR rule). Again only when AC/DR move further than that.
+        True = started."""
+        st = self.s.state
+        ac, dr = st.ac or 0, st.dr or 0
+        if getattr(self, "_warming", False) or any(abs(a - ac) <= self.AC_NEAR and abs(d - dr) <= self.DR_NEAR
+                                                   for a, d in self.__dict__.get("_warmed", ())):
+            return False
+        self._warming = True
+        self.__dict__.setdefault("_warmed", []).append((ac, dr))
+
+        def run():
+            import time as _t
+            try:
+                w = self.s.world
+                nums = set()
+                for r in list(getattr(w, "rooms", {}).values()):
+                    m = LAIR_RE.match(getattr(r, "lair", None) or "")
+                    if m:
+                        nums.update(int(x) for x in m.group(2).split(",") if x.strip().isdigit())
+                for n in sorted(nums):
+                    mon = w.monsters.get(n)
+                    if mon and mon.get("in_game", 1):
+                        self.mob_dpr(mon)
+                        _t.sleep(pause)          # (let the window and the game's thread in)
+            except Exception:
+                pass
+            finally:
+                self._warming = False
+        import threading
+        threading.Thread(target=run, name="danger-warm", daemon=True).start()
+        return True
 
     def my_dpr(self, mon) -> float:
         """What we do to it per round: the best attack spell we'd pick, else a modest melee guess."""

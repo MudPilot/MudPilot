@@ -280,17 +280,33 @@ class Comeback:
             f["back"] = (b.path, True)
         f.setdefault("resume_before", getattr(b, "resume", None))   # what Rego carried on with before this trip
         self.s.log(f"Comeback: {f['name']} is at {room[0]}/{room[1]} — going to get them")
-        if self.meet_outside_toll(f, room):
-            return True
         if self.s.state.room == room:
             f["phase"] = "invite" if not f.get("no_invite") else "going"
-        else:
+            return True
+
+        def go(ts, f=f):
+            if self.fetch is not f or f.get("phase") != "going":
+                return                               # (called off while the toll check was worked out)
+            if self.meet_outside_toll(f, room, ts=ts):
+                return
+
             def done(ok, f=f):
                 if not ok and self.fetch is f:
                     self.s.log(f"Comeback: no route to {f['name']} — carrying on")
                     self._finish()
             b.goto_bg(room, done=done)               # (off the window's thread — HUNT_1123 #24)
+        self._toll_check(room, go)
         return True
+
+    def _toll_check(self, room, then):
+        """then(toll_stop(room)), the toll check's route worked out on the route planner's thread (bgplan) when
+        there's a window: on the window's thread every @where answer froze it for ~2 s (ui_freeze.log 11-19 → 11-30,
+        party Miserable / PVE / Revolution's PVE: 13 stalls). Headless (tests) it's right here, as before."""
+        after = getattr(self.s, "tk_after", None)
+        if after is None or getattr(self.s.bot, "_planning", False):
+            return then(self.toll_stop(room))
+        from . import bgplan
+        bgplan.plan(self.s, lambda _a: self.toll_stop(room), lambda res, err: then(None if err else res), after=after)
 
     MM_WHERE_RE = re.compile(r"^\{?\s*(.+?)\s*\(Exits?:\s*([A-Z, ]*)\)", re.I)
 
@@ -337,11 +353,12 @@ class Comeback:
             prev = tuple(ex.to)
         return None
 
-    def meet_outside_toll(self, f, room) -> bool:
+    def meet_outside_toll(self, f, room, ts=False) -> bool:
         """Dan, 2026-11-17: Revolution walked into Rodolfo's Training Hall (80,000-copper toll each way in) four times
         to regroup with Miserable, who was training there. Don't pay to fetch someone: stop before the toll and
         @summon them out to us. True = doing that (the walk / the wait is under way)."""
-        ts = self.toll_stop(room)
+        if ts is False:
+            ts = self.toll_stop(room)                 # (ts: worked out already — _toll_check)
         if not ts or ts[1] < self.MEET_TOLL:
             return False                          # (a few copper at a town gate: just pay it)
         stop, toll = ts
@@ -618,9 +635,12 @@ class Comeback:
                       "last saw them")
                 f.update(phase="going", room=room, t=now, searched=1, trail=self._trail_back(room))
                 f.setdefault("resume_before", getattr(b, "resume", None))
-                if not b.goto(room):
-                    s.log(f"Comeback: no route back to {room[0]}/{room[1]} — carrying on")
-                    return self._finish()
+
+                def went(ok, f=f, room=room):        # (off the window's thread — freeze hunt 12-01)
+                    if not ok and self.fetch is f:
+                        s.log(f"Comeback: no route back to {room[0]}/{room[1]} — carrying on")
+                        self._finish()
+                b.goto_bg(room, done=went)
                 return
         if f["phase"] == "asked" and now - f["t"] > 30:
             s.log(f"Comeback: {f['name']} didn't say where they are — carrying on")
@@ -640,8 +660,13 @@ class Comeback:
                     f["trail"] = f["trail"][1:]
                     f.update(room=nxt, t=now, searched=f["searched"] + 1)
                     s.log(f"Comeback: {f['name']} isn't here — trying {nxt[0]}/{nxt[1]}")
-                    if b.goto(nxt):
-                        return
+
+                    def went(ok, f=f):               # (off the window's thread — freeze hunt 12-01)
+                        if not ok and self.fetch is f:
+                            s.log(f"Comeback: couldn't find {f['name']} along our way back — carrying on")
+                            self._finish(lost=True)
+                    b.goto_bg(nxt, done=went)
+                    return
                 s.log(f"Comeback: couldn't find {f['name']} along our way back — carrying on")
                 return self._finish(lost=True)
             if st.room == f["room"] and not b.walking:

@@ -621,6 +621,11 @@ class Pilot:
             unexpected = False
         return self._replan(here, unexpected)
 
+    def _no_route(self, here, target, ts_):
+        past = self.a.too_strong_note() if ts_ else ""
+        self.a.stop(f"Stopped: no route from {here[0]}/{here[1]} to {target[0]}/{target[1]}"
+                    + (f" that keeps clear of {past}" if past else ""))
+
     def _go(self, i) -> bool:
         self.given = i
         self.need_plan = False
@@ -683,7 +688,46 @@ class Pilot:
             a.stop(f"Stopped: not going back to {a.too_strong_note([tuple(self.target)])} — Go to it yourself to try "
                    "again")
             return True
-        plan = self._build(here)
+        after = getattr(a.s, "tk_after", None)
+        if after is not None and not getattr(a, "_planning", False):
+            return self._replan_bg(here, ts_, after)
+        return self._use(here, self._build(here), ts_)
+
+    def _replan_bg(self, here, ts_, after) -> bool:
+        """The re-plan worked out on the route planner's thread (bgplan). Freeze hunt 12-01: every unexpected room / no
+        step re-planned on the window's thread — 108 s of 'window not answering' in two weeks (Buddy, PVE, Evolution).
+        The walk waits for it (walk() sits out while _planning), fighting and healing carry on; the plan is used if
+        we're still in the room it was made from, on the same trip, with no Stop meanwhile — else the next tick
+        plans again from where we are now."""
+        from . import bgplan
+        a, mp, seq0 = self.a, self.mp, getattr(self.a, "_stop_seq", 0)
+        a.status = "Calculating route — one moment please…"
+
+        def done(plan, err):
+            a._pilot_plan = False
+            if getattr(a, "_stop_seq", 0) != seq0 or self.mp is not mp or not self.on():
+                return                                # stopped, or another walk since: this plan's for nothing
+            if err is not None:
+                a.log(f"Go to: working out the route failed ({type(err).__name__}: {err})")
+                try:
+                    import traceback
+                    from .report import remember
+                    remember("".join(traceback.format_exception(type(err), err, err.__traceback__)))
+                except Exception:
+                    pass
+                a.stop(f"Stopped: working out the route from {here[0]}/{here[1]} failed")
+                return
+            if self.st.room != here:
+                self.need_plan, self.given = True, None
+                return                                # knocked on (fled, a drop) meanwhile: plan again from there
+            self._use(here, plan, ts_)
+        a._pilot_plan = True                          # (goto_bg: a Go to started meanwhile waits for it)
+        bgplan.plan(a.s, lambda _a: self._build(here), done, after=after)
+        return True
+
+    def _use(self, here, plan, ts_) -> bool:
+        """Take the plan _build made from here (None: no way on)."""
+        a = self.a
         if plan is None and a.parked():
             return True                               # goto() is waiting on 'i' / 'abil' / 'who': it carries on then
         if plan is None and getattr(self, "_untourable", None):
@@ -697,12 +741,16 @@ class Pilot:
                 self._fallback_at = time.time()
                 a.log(f"Go to: no way on from {here[0]}/{here[1]} — planning the trip again")
                 fb = self._fallback_at
-                if a.goto(self.target, then=a.after_goto):
-                    self._fallback_at = fb
-                    return True
-            past = a.too_strong_note() if ts_ else ""
-            a.stop(f"Stopped: no route from {here[0]}/{here[1]} to {self.target[0]}/{self.target[1]}"
-                   + (f" that keeps clear of {past}" if past else ""))
+                tgt = self.target
+
+                def went(ok):                         # (goto_bg: on the planner's thread when there's a window)
+                    if ok:
+                        self._fallback_at = fb
+                    else:
+                        self._no_route(here, tgt, ts_)
+                a.goto_bg(tgt, then=a.after_goto, done=went)
+                return True
+            self._no_route(here, self.target, ts_)
             return True
         self.mp.steps[:] = plan
         self.mp.rush = self._rush                     # (the old plan's step numbers would point anywhere)

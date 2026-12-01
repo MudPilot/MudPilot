@@ -27,6 +27,8 @@ from . import gearcalc as G
 ROUND_SECS = 5.0            # a combat round
 STEP_SECS = 6.0             # a step out and back in between clears (camping one room)
 SAMPLES = 300               # full spawns drawn for the room numbers
+ROW_SAMPLES = 200           # rolled fights per monster for its row
+TICK_SECS = 30.0            # the server's mana tick when MudPilot hasn't timed it yet (Paradigm: 29.99 s)
 FISTS = {"name": "fists", "abils": {}, "Speed": 1000, "Min": 1, "Max": 4, "StrReq": 0, "Accy": 0}
 
 
@@ -49,8 +51,46 @@ def defaults(session) -> dict:
             "area": cfg.multi_spell or "", "area_min": int(cfg.multi_min_mobs or 3) if cfg.use_area_min else 0,
             "party": 1, "mobs": 0,              # 0 = the lair's own Max
             "rest_below": int(cfg.rest_below_hp or 0),
+            "dodge": your_dodge(session), "prot_evil": _abil_total(st, 24),
             "agility": int(st.agility or 50), "strength": int(st.strength or 50),
             "encum": int(st.enc[3]) if getattr(st, "enc", None) else 33}
+
+
+def _abil_total(st, aid) -> int:
+    """What 'abil' last showed for this ability, gear + spells + granted (0 = not read)."""
+    try:
+        v = st.abil_value(aid, "total")
+        return int(v[0]) if v else 0
+    except Exception:
+        return 0
+
+
+def your_dodge(session) -> int:
+    """Your dodge, added up the way the game does (rough): Level / 5, (AGI - 50) / 3, (CHA - 50) / 5, plus Dodge(34)
+    from gear, spells and granted as 'abil' last showed it (or your worn gear's, if it hasn't been read).
+    (sim_calibrate 2026-12-01: with dodge 0 the crabs at Tidepool were predicted to hit Miserable PVE on 42% of
+    swings; the traces showed 15% hits and 27% dodges, which this sum — about 96 with blur and manashield up —
+    reproduces.)"""
+    st = session.state
+    lvl = int(st.level or session.settings.char_level or 0)
+    agi, cha = int(st.agility or 0), int(st.charm or 0)
+
+    def tz(a, b):                                   # the game truncates toward zero
+        return a // b if a >= 0 else -((-a) // b)
+    d = lvl // 5 + (tz(agi - 50, 3) if agi else 0) + (tz(cha - 50, 5) if cha else 0)
+    try:
+        v = st.abil_value(34, "total")
+    except Exception:
+        v = None
+    if v:
+        d += int(v[0])
+    else:
+        try:
+            d += sum(int((g.get("abils") or {}).get(34, 0) or 0)
+                     for g in G.worn_items(session.world, getattr(st, "carrying", "") or "").values())
+        except Exception:
+            pass
+    return max(0, d)
 
 
 class _Model:
@@ -63,7 +103,11 @@ class _Model:
         self.bonus = cfg.spell_dmg_bonus or 0
         self.book = session.spellbook
         try:
-            self.cands = list(session.spell_candidates())
+            # the spells the bot would pick from: every attack spell you know only with 'Choose spells
+            # automatically' on, else just the Spells tab's list (sim_calibrate 2026-12-01: Buddy has it off and
+            # only smashes, but Simulate had him casting godstrike)
+            self.cands = list(session.spell_candidates()) if cfg.auto_spells else \
+                [sp for sp in (self.book.find(x) for x in cfg.attack_spells or []) if sp]
         except Exception:
             self.cands = []
         cname = (o.get("class") or "").lower()
@@ -77,6 +121,7 @@ class _Model:
         self.forced = self._find(o.get("spell"))
         self.area = self._find(o.get("area"))
         self._hit, self._melee, self._pick = {}, {}, {}
+        self._swings = None
 
     def _find(self, short):
         short = (short or "").strip()
@@ -93,8 +138,9 @@ class _Model:
             try:
                 from . import monattack
                 o = self.o
-                user = {"ac": o["ac"], "dr": o["dr"], "dodge": 0, "mr": o["mr"], "rfir": 0, "rcol": 0, "rlit": 0,
-                        "rsto": 0, "rwat": 0, "antimagic": False, "prot_evil": 0}
+                user = {"ac": o["ac"], "dr": o["dr"], "dodge": o.get("dodge", 0), "mr": o["mr"], "rfir": 0,
+                        "rcol": 0, "rlit": 0, "rsto": 0, "rwat": 0, "antimagic": False,
+                        "prot_evil": o.get("prot_evil", 0)}
                 r = monattack.simulate(self.w, n, user, rounds=400, seed=1,
                                        greatermud=(self.s.settings.exp_formula == "greatermud"))
                 avg = r["avg"] if r else None
@@ -106,6 +152,22 @@ class _Model:
         return self._hit[n]
 
     # ---- you -> it
+    def melee_roll(self, mon, rng, party=1) -> float:
+        """A round of your weapon, rolled: each swing min..max around melee()'s average (the maul's 20-70 came out
+        150-540 on Buddy's smashes, 0.44-1.56 x its average). party: copies of you, each swinging."""
+        avg = self.melee(mon)
+        lo, hi = int(self.weapon.get("Min") or 0), int(self.weapon.get("Max") or 0)
+        if not avg or hi <= 0 or lo > hi:
+            return avg
+        mid = (lo + hi) / 2
+        if self._swings is None:
+            try:
+                self._swings = G.weapon_round(self.weapon, self.fighter, mon, self.kind).swings or 1
+            except Exception:
+                self._swings = 1
+        n = max(1, party) * max(1, round(self._swings))
+        return avg * sum(rng.uniform(lo / mid, hi / mid) for _ in range(n)) / n
+
     def melee(self, mon) -> int:
         n = mon["num"]
         if n not in self._melee:
@@ -159,10 +221,34 @@ class _Model:
         self._pick[key] = out
         return out
 
+    def roll(self, sp, alive: list, rng) -> dict:
+        """This round's damage from sp, rolled the way the game does: each cast lands at your cast chance and rolls
+        min..max (an area spell's one roll hits every one standing, then each one's resists). Averages pick()'s
+        numbers, but a spell whose average just kills a monster leaves it standing on a low roll.
+        (sim_calibrate 2026-12-01: chai averages 609 on 540-HP crabs, so the average said one round a room; the
+        game rolled 400-868 and the traces showed 1.44 rounds a room.)"""
+        from .spells import calc, spell_kind
+        o = self.o
+        kind = spell_kind(sp) or "single"
+        tgts = alive if kind != "single" else alive[:1]
+        c0 = calc(sp, o["level"], tgts[0], o["spc"], self.bonus)
+        mult = 1 + round(self.bonus / 100, 2) if self.bonus > 0 else 1
+        lo, hi = c0.min * mult, c0.max * mult
+        rolls = [rng.uniform(lo, hi) if rng.random() * 100 < c0.cast_chance else 0.0 for _ in range(max(1, c0.casts))]
+        mid = (lo + hi) / 2 or 1
+        out = {}
+        for m in tgts:
+            c = calc(sp, o["level"], m, o["spc"], self.bonus)
+            keep = (c.per_cast / mid) * (1 - c.full_resist / 100) if c.per_cast else 0.0
+            d = sum(rolls) * keep
+            out[m["num"]] = d / len(tgts) if kind == "divided" else d
+        return out
 
-def _fight(model: _Model, mobs: list, mana_left: float, party: int, hp_max: float = 0):
+
+def _fight(model: _Model, mobs: list, mana_left: float, party: int, hp_max: float = 0, rng=None):
     """One fight, round by round: (rounds, HP you lost, mana spent, won). Party members are copies of you.
-    Ends when they're all down, you're dead (lost >= hp_max) or nothing you have hurts what's left."""
+    Ends when they're all down, you're dead (lost >= hp_max) or nothing you have hurts what's left.
+    rng: roll each cast's damage (_Model.roll) instead of using the average."""
     from .spells import spell_kind
     hp = [float(m.get("hp") or 0) for m in mobs]
     rounds, lost, spent = 0, 0.0, 0.0
@@ -171,21 +257,45 @@ def _fight(model: _Model, mobs: list, mana_left: float, party: int, hp_max: floa
         alive_i = [i for i, v in enumerate(hp) if v > 0]
         alive = [mobs[i] for i in alive_i]
         sp, dmg, mana = model.pick(alive)
+        can = dmg                                   # what it does on average (a missed cast isn't "can't hurt it")
         if sp is not None and mana > mana_left:
             sp, dmg, mana = None, {alive[0]["num"]: model.melee(alive[0])}, 0     # out of mana: the weapon
+            can = dmg
+            if rng is not None:
+                dmg = {alive[0]["num"]: model.melee_roll(alive[0], rng, party)}
+        elif sp is not None and rng is not None:
+            rolled = [model.roll(sp, alive, rng) for _p in range(party)]   # each copy of you rolls its own
+            dmg = {k: sum(r.get(k, 0) for r in rolled) / party for k in rolled[0]}   # (x party below)
+        elif rng is not None:
+            dmg = {alive[0]["num"]: model.melee_roll(alive[0], rng, party)}
         mana_left -= mana
         spent += mana
-        lost += sum(model.hit(m) for m in alive) / party            # they all swing while standing
+        # about half their swings in a round come before yours: what you kill this round only gets that half in
+        # (sim_calibrate 2026-12-01: Tidepool crabs got ~0.8 swings each before Miserable PVE's first cast and
+        #  ~1.6 a full round after; counting a whole round for crabs killed by the first cast doubled the damage)
+        lost += sum(model.hit(m) for m in alive) / party / 2
         area = sp is not None and spell_kind(sp) in ("full", "divided")
         hits = alive_i if area else alive_i[:1]
-        done = 0.0
         for i in hits:
-            d = dmg.get(mobs[i]["num"], 0) * party
-            hp[i] -= d
-            done += d
-        if done <= 0 or (hp_max and lost >= hp_max):
+            hp[i] -= dmg.get(mobs[i]["num"], 0) * party
+        lost += sum(model.hit(mobs[i]) for i in alive_i if hp[i] > 0) / party / 2   # the rest, from those left
+        if sum(can.get(mobs[i]["num"], 0) for i in hits) <= 0 or (hp_max and lost >= hp_max):
             break                                                     # can't hurt it / you're dead
     return rounds, lost, spent, all(v <= 0 for v in hp) and not (hp_max and lost >= hp_max)
+
+
+def _tick_up(session, o) -> float:
+    """Mana a server tick gives you up and about (statbreaks.mana_tick: level, your casting stat, ManaRgn%)."""
+    try:
+        from .statbreaks import mana_tick
+        st, w = session.state, session.world
+        cname = (o.get("class") or "").lower()
+        c = next((c for c in w.classes.values() if (c.get("Name") or "").lower() == cname), {})
+        return float(mana_tick(o["level"], int(st.intellect or 0), int(st.willpower or 0), int(st.charm or 0),
+                               int(c.get("MageryType") or 0), int(c.get("MageryLVL") or 0), int(o.get("mreg") or 0),
+                               para="para" in (session.settings.board or "").lower()))
+    except Exception:
+        return 0.0
 
 
 def run(session, room, opts: dict | None = None) -> dict:
@@ -213,12 +323,19 @@ def run(session, room, opts: dict | None = None) -> dict:
         d = dmg.get(mon["num"], 0) * o["party"]
         hit = model.hit(mon) / o["party"]
         rounds = math.ceil(mon["hp"] / d) if d > 0 else None
+        hp_kill = round(hit * rounds) if rounds else None
+        if rounds:
+            # rolled, not the average: a spell that kills it on an average roll doesn't on a low one
+            rr = random.Random(2)
+            fs = [_fight(model, [mon], 10 ** 9, o["party"], 0, rng=rr) for _ in range(ROW_SAMPLES)]
+            rounds = round(sum(f[0] for f in fs) / ROW_SAMPLES, 1)
+            hp_kill = round(sum(f[1] for f in fs) / ROW_SAMPLES)
         rows.append({"num": mon["num"], "name": mon["name"], "how": how, "hp": int(mon["hp"]),
                      "exp": float(mon.get("exp") or 0),
                      "with": (sp.get("Short") or sp.get("Name")) if sp else "melee",
                      "dealt": d, "taken": round(hit, 1), "rounds": rounds,
-                     "mana_kill": mana * rounds if rounds else None,
-                     "hp_kill": round(hit * rounds) if rounds else None,
+                     "mana_kill": round(mana * rounds) if rounds else None,
+                     "hp_kill": hp_kill,
                      "regen_h": float(mon.get("regen_h") or 0)})
     # ---- the room: full spawns from the lair list, fought the way the bot fights
     n_max, lair = lair_spawn(w, room)
@@ -236,7 +353,7 @@ def run(session, room, opts: dict | None = None) -> dict:
     for _ in range(samples):
         mobs = [rng.choice(pool) for _i in range(n)]
         rounds, lost, spent, won = _fight(model, mobs, float(o["ma"]) if o["ma"] else 0.0, o["party"],
-                                          float(o["hp"] or 0))
+                                          float(o["hp"] or 0), rng=rng)
         tot["rounds"] += rounds
         tot["lost"] += lost
         tot["mana"] += spent
@@ -248,11 +365,29 @@ def run(session, room, opts: dict | None = None) -> dict:
     k = float(samples)
     fight = {x: v / k for x, v in tot.items()}
     hp_max, ma_max = max(1, o["hp"]), o["ma"]
-    # rest: Best case's rough rates (bestcase.exp_hr)
+    # rest: Best case's rough rates (bestcase.exp_hr), or the mana tick MudPilot has timed; mana also comes back
+    # while you fight and walk, so only what that doesn't cover needs a rest. The first round lands about half a
+    # round after you attack. (sim_calibrate 2026-12-01, Miserable PVE at Tidepool: rest was predicted at ~14 s a
+    # lair and fights at 7.4 s; the logs showed ~5 s of rest and ~5 s of fighting a lair, ~4.8 mana/s coming back
+    # while up.)
     hreg = max(0.2, hp_max * 0.004 + o.get("hreg", 0) / 50)
     mreg = max(0.05, max(ma_max, 1) * 0.004 + o.get("mreg", 0) / 50)
-    rest = max(fight["lost"] / hreg, (fight["mana"] / mreg) if ma_max else 0)
-    busy = fight["rounds"] * ROUND_SECS + rest + STEP_SECS
+    up = 0.0
+    if ma_max:
+        rc = getattr(getattr(session, "bot", None), "regen", None)
+        try:
+            per = float(rc.srv_period or 0) if rc else 0.0
+            if per and rc.srv_tick_gain("rest"):
+                mreg = rc.srv_tick_gain("rest") / per
+            up = (rc.srv_tick_gain("walk") / per) if per else 0.0
+        except Exception:
+            up = 0.0
+        if not up:
+            up = _tick_up(session, o) / TICK_SECS
+    fight_secs = max(fight["rounds"] - 0.5, 0.5) * ROUND_SECS if fight["rounds"] else 0.0
+    rest = max(fight["lost"] / hreg,
+               (max(0.0, fight["mana"] - up * (fight_secs + STEP_SECS)) / mreg) if ma_max else 0)
+    busy = fight_secs + rest + STEP_SECS
     resp = respawn_secs(getattr(r, "delay", 0), realm_of(session)) if n_max else None
     if not n_max:
         boss_h = max((float(m.get("regen_h") or 0) for m in pool), default=0)
@@ -269,8 +404,9 @@ def run(session, room, opts: dict | None = None) -> dict:
                cycle_secs=cycle,
                exp_hr=(fight["exp"] * 3600 / cycle) if (resp and cycle) else None,
                exp_hr_you=(fight["exp"] * 3600 / cycle / o["party"]) if (resp and cycle) else None,
-               # a loop of rooms like this one, each full when you walk in: the fight and rest are the limit
-               exp_hr_loop=fight["exp"] * 3600 / busy if busy else None)
+               # a loop of rooms like this one, each full when you walk in: the fight and rest are the limit (the
+               # step out and back is camping's; the summary says walking isn't counted)
+               exp_hr_loop=fight["exp"] * 3600 / (busy - STEP_SECS) if busy > STEP_SECS else None)
     return out
 
 
@@ -326,7 +462,8 @@ def _window_cls():
         """You vs this room. Change anything on the left; nothing is saved."""
 
         FIELDS = (("level", "Level"), ("hp", "Max HP"), ("ma", "Max mana"), ("spc", "Spellcasting"),
-                  ("ac", "Armour class"), ("dr", "Damage resist"), ("mr", "Magic resist"),
+                  ("ac", "Armour class"), ("dr", "Damage resist"), ("dodge", "Dodge"),
+                  ("prot_evil", "Prot. from evil"), ("mr", "Magic resist"),
                   ("party", "Party members"), ("mobs", "Monsters at once (0 = lair max)"),
                   ("area_min", "Area spell at"), ("rest_below", "Rest below HP %"))
 
@@ -336,7 +473,7 @@ def _window_cls():
             r = self.s.world.room(self.room)
             self.title(f"Simulate {room[0]}/{room[1]} {r.name if r else ''} — MudPilot")
             self.configure(background="#161b22")
-            self.geometry("900x520")
+            self.geometry("900x570")
             d = defaults(self.s)
             self.v = {}
             fr = ttk.Frame(self, padding=10)

@@ -17,9 +17,12 @@ from dataclasses import dataclass, field
 from .ansi import plain
 from .worlddb import WorldDB, norm_dir, DIRS
 
-PROMPT_RE = re.compile(r"\[HP=(-?\d+)(?:/(MA|KAI)=(-?\d+))?\s*(?P<rin>\((?:Resting|Meditating)\))?\s*\]:?\s*"
+PROMPT_RE = re.compile(r"\[HP=(-?\d+)(?:/\d+)?(?:[/,]\s*(MA|KAI)=(-?\d+)(?:/\d+)?)?\s*(?P<rin>\((?:Resting|Meditating)\))?\s*\]:?\s*"
                        r"(?P<rest>\((?:Resting|Meditating)\))?", re.I)
 # (0.8.200: a class with no mana prints its rest inside the brackets — '[HP=91 (Resting) ]:' — MudPlay's notes)
+# (0.8.227.20: the long statline '[HP=448/448,MA=190/190]:' too — Qzyphus's report: none of his prompts were read, so
+#  a death never cleared and every Go to / Rego after it stopped at once with 'Stopped: character died')
+PROMPT_MAX_RE = re.compile(r"HP=-?\d+/(\d+)(?:[/,]\s*(?:MA|KAI)=-?\d+/(\d+))?", re.I)
 
 
 def leading_prompts(text: str) -> list:
@@ -554,6 +557,11 @@ class GameState:
             # a board can drop '/KAI=' from the prompt at 0 kai (as 'par' drops [K:]): no pool shown is 0, not
             # the last value (0.8.201, bug hunt: stale kai)
             self.ma = 0
+        mx = PROMPT_MAX_RE.search(m.group(0))
+        if mx:                                       # the long statline says the maxes outright
+            self.max_hp = int(mx.group(1))
+            if mx.group(2) and m.group(3):
+                self.max_ma = int(mx.group(2))
         rest_ = m.group("rest") or m.group("rin")
         self.resting = bool(rest_)
         self.meditating = bool(rest_) and "medit" in rest_.lower()

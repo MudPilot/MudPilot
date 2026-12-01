@@ -123,15 +123,9 @@ class BossHunt:
             return
         here = st.room
         # nearest due boss first
-        ranked = []
-        for mon, rec, room in due:
-            lairs = self.lairs(mon)
-            sweep = self._tour(here, lairs, first=room if room in lairs else None) if len(lairs) > 1 else []
-            if sweep:
-                room = sweep[0]
-            route = self._route(here, room) if here else None
-            ranked.append((len(route) if route is not None else 10 ** 6, mon, rec, room, route, sweep))
-        ranked.sort(key=lambda x: x[0])
+        ranked = self._ranked_for(due, here)
+        if ranked is None:
+            return                                     # being worked out off the window's thread: a later tick
         for _n, mon, rec, room, route, sweep in ranked:
             rec["hunt_tried"] = rec.get("dead_since")
             if rec.get("check_at"):
@@ -156,6 +150,57 @@ class BossHunt:
             self._start(mon, rec, room, route, sweep, back, origin, "should be up")
             return
 
+    def _rank(self, due, here) -> list:
+        """[(steps, mon, rec, room, route, sweep)] for the due bosses, nearest first (the slow part: a Go to's route
+        to each)."""
+        ranked = []
+        for mon, rec, room in due:
+            lairs = self.lairs(mon)
+            sweep = self._tour(here, lairs, first=room if room in lairs else None) if len(lairs) > 1 else []
+            if sweep:
+                room = sweep[0]
+            route = self._route(here, room) if here else None
+            ranked.append((len(route) if route is not None else 10 ** 6, mon, rec, room, route, sweep))
+        ranked.sort(key=lambda x: x[0])
+        return ranked
+
+    RANK_KEEP = 60          # s: a ranking worked out off the window's thread is used by a tick this soon after
+
+    def _ranked_for(self, due, here):
+        """_rank, worked out on the route planner's thread (bgplan) when there's a window: on the window's thread it
+        froze Evolution for 2-8 s at a time (ui_freeze.log 11-18 → 12-01: ~80 s, 'stuck 15 s in the game' twice).
+        None = not ready yet — a later tick picks it up (the same bosses still due: checked again then).
+        Headless (tests) it's worked out right here, as before."""
+        after = getattr(self.s, "tk_after", None)
+        if after is None:
+            return self._rank(due, here)
+        now = time.time()
+        key = tuple(sorted(int(m["num"]) for m, _r, _room in due))
+        got = getattr(self, "_ranked", None)
+        if got and got[0] == key and now - got[1] < self.RANK_KEEP:
+            self._ranked = None
+            cur = {int(m["num"]): (m, r) for m, r, _room in due}
+            return [(n, cur[num][0], cur[num][1], room, route, sweep) for n, num, room, route, sweep in got[2]]
+        if getattr(self, "_ranking", False) or getattr(self.s.bot, "_planning", False) \
+                or now - getattr(self, "_rank_failed", 0) < self.RANK_KEEP:
+            return None                                # (one at a time; another route being worked out goes first)
+        from . import bgplan
+        self._ranking = True
+
+        def done(res, err):
+            self._ranking = False
+            if err is not None:
+                self._rank_failed = time.time()
+                self.s.log(f"Boss hunt: working out the routes failed ({type(err).__name__}: {err})")
+                return
+            self._ranked = (key, time.time(), [(n, int(m["num"]), room, route, sweep)
+                                               for n, m, _r, room, route, sweep in res or []])
+        try:
+            bgplan.plan(self.s, lambda _a: self._rank(due, here), done, after=after)
+        except Exception as ex:
+            done(None, ex)
+        return None
+
     def _start(self, mon, rec, room, route, sweep, back, origin, why) -> bool:
         s, b = self.s, self.s.bot
         self.active = {"num": mon["num"], "name": mon["name"], "room": room, "dead_since": rec.get("dead_since") or 0,
@@ -168,11 +213,15 @@ class BossHunt:
               + f" ({len(route)} steps to {room[0]}/{room[1]})"
               + (f" — it can be in any of {len(sweep)} lairs: checking them all, nearest next" if sweep else ""))
         s.notify.send("track", f"Boss hunt: going for {mon['name']}")
-        if not b.goto(room):
-            s.log("Boss hunt: couldn't start the walk" + (" — staying on the loop" if back else ""))
-            self.active = None
-            return False
-        return True
+        a = self.active
+
+        def went(ok):
+            if not ok and self.active is a:
+                s.log("Boss hunt: couldn't start the walk" + (" — staying on the loop" if back else ""))
+                self.active = None
+        # (off the window's thread, like the bot's other Go tos — goto_bg; headless it's goto() right here)
+        r = b.goto_bg(room, done=went)
+        return self.active is a if r is None else bool(r)    # (None: still being worked out)
 
     def named(self, q):
         """The monster a name means, for hunting: of the same-named ones the one with a respawn time, then the most
@@ -268,14 +317,15 @@ class BossHunt:
                 b._boss_ok = nxt
                 done_n = a["lairs"] - len(a["sweep"])
                 s.log(f"Boss hunt: no {a['name']} here — lair {done_n} of {a['lairs']}: {nxt[0]}/{nxt[1]}")
-                if not b.goto(nxt):
-                    return self._done(f"no way on to {nxt[0]}/{nxt[1]}")
+                b.goto_bg(nxt, done=lambda ok, a=a, nxt=nxt: ok or self.active is not a
+                          or self._done(f"no way on to {nxt[0]}/{nxt[1]}"))
                 return
             if not present and now - a["arrived"] > (SWEEP_LOOK if a.get("lairs") else WAIT_THERE):
                 return self._done(f"{a['name']} wasn't in any of its {a['lairs']} lairs (someone got it first?)"
                                   if a.get("lairs") else f"{a['name']} wasn't there (someone got it first?)")
-        elif b.walking:
+        elif b.walking or getattr(b, "_planning", False):
             a["leg_t"] = now                           # 'stopped' = stood still 20 s, not 20 s since the hunt began
+            #                                            (its route still being worked out — bgplan — isn't stopped)
         elif not a["arrived"] and (b.errands.active or b.errands.asking or s.trips.trip):
             a["leg_t"] = now                           # fetching what the way needs (a raft at the Pier, the bank), or
             return                                     # asking the party who has one: the walk goes on after — not
@@ -394,8 +444,9 @@ class BossHunt:
             # far off it: a Go to its start, then the loop — the way back can be through doors you pick (Evolution,
             # 2026-11-03: back from the guardian golem's room, 154 steps, the loop's own way back had no route
             # through the locked doors — 'lost and no route back to the path', sitting there)
-            if b.goto(mp.steps[0].room, then=mp):
-                return
+            # (off the window's thread — goto_bg; no way there → the loop's own way back, as before)
+            b.goto_bg(mp.steps[0].room, then=mp, done=lambda ok: ok or b.start_path(mp, loop=loop, checked=True))
+            return
         b.start_path(mp, loop=loop, checked=True)
 
     def next_due(self):

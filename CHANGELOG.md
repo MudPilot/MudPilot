@@ -2,6 +2,21 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.20
+
+- **Go to plans faster.** Choosing a Go to location starts walking sooner: the map search is about twice as fast with exactly the same routes, the raft-shop check only runs when it can matter, and the first Go to after logging in no longer works out every lair's danger first (that's done in the background once your armour is read).
+- **Fewer window freezes.** Re-planning a Go to while walking, Rego, @loop, boss hunts and party regroups now work their routes out in the background instead of freezing the window.
+- **Stuck in a pit or pocket:** rooms whose only way out is a command (the grottos under 'dig grave', Flame Pit, trap pockets) are never planned round, and a loop knocked into one forgets failed exits before giving up. A way out that keeps failing now stops after 20 tries with an alert instead of trying forever.
+- **Gear:** casting your own spell mid-rest no longer swaps the whole regen set off and back on, and taking off +HP gear no longer counts as being hit (it started fights with a lone monster).
+- **Shop errands:** the bank trip before a shop errand no longer gets cancelled the moment it starts (it walked to the shop with no money).
+- **Blesses:** a bless cast right after `st` no longer learns the old bless's time left as its length.
+- **Simulate** now matches real fights much more closely: it uses your dodge and protection from evil, rolls damage, and uses the same spells MudPilot would.
+- **The long HP prompt is read.** With the long statline (`[HP=448/448,MA=190/190]:`) MudPilot read none of your prompts: HP and mana never updated, and after a death every Go to and Rego stopped the same second with "Stopped: character died". Both prompt styles work now, and the long one's max HP / mana are used. Thanks to Qzyphus.
+
+## 0.8.227.19
+
+- **Treasure digging / the Dark Pit:** after digging too deep, "climb out" refused with "You cannot do that right now!" (a monster in the pit) no longer counts as the way out failing. Before, two refusals made MudPilot plan round the pit's only exit and stand there "lost and no route back to the path". Now it fights, then climbs. A room's only way out is never planned round: it's tried again after a moment.
+
 ## 0.8.227.18
 
 - **Update now actually updates (compiled builds: Windows, Mac and Linux).** The Update button saved the new version in a folder the launcher never looks in, so MudPilot restarted on the old version. **If you're on 0.8.227.17 or older, download this one by hand once** (GitHub Releases or the Discord); after that, Update works. Thanks to arcadeshopper.

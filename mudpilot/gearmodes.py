@@ -173,6 +173,7 @@ class GearModes:
         if not cmds:
             return
         s.log(f"Gear modes: {LABEL.get(mode, mode)} gear — " + "; ".join(cmds))
+        s.bot._gear_cmd_at = time.time()             # (its HP drop isn't a hit: automation tick, hunt 12-01)
         for c in cmds:
             s.send(c, from_bot=True)
             verb, _, item = c.partition(" ")

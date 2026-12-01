@@ -1687,7 +1687,7 @@ class RemoteControl:
         self._go_on("@loop / @rego")
         if mp.resolved and mp.steps and mp.steps[0].room and self.s.state.room and \
                 not any(st_.room == self.s.state.room for st_ in mp.steps):
-            b.goto(mp.steps[0].room, then=mp)
+            b.goto_bg(mp.steps[0].room, then=mp)     # (off the window's thread — freeze hunt 12-01, party 3× 11-28)
             return f"walking to the start of '{mp.title}', then looping"
         b.start_path(mp, loop=True)
         return f"looping '{mp.title}'"

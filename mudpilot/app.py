@@ -6666,6 +6666,9 @@ class App:
         """Work a route out without freezing the window (Dan, 2026-10-30: Goto went white — 'Not Responding' —
         for 15 s while it thought): 'Calculating route — one moment please…' until it's done."""
         from . import bgplan
+        if getattr(self.s.bot, "_planning", False) and getattr(self.s.bot, "_pilot_plan", False):
+            self.root.after(100, lambda: self.plan_route(fn, where))   # (the walk's own re-plan: yours after it)
+            return
         if getattr(self.s.bot, "_planning", False):
             self.add_log("Still working out the last route — one moment")
             return

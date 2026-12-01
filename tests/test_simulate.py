@@ -29,15 +29,18 @@ row = next((x for x in r["rows"] if x["name"] == "nightshade"), None)
 check("nightshade is listed (lair)", row and row["how"] == "lair")
 dfir = s.spellbook.find("dfir")
 c = calc(dfir, 55, night, 276, 0)
-sim = monattack.simulate(w, night["num"], {"ac": 74, "dr": 8, "dodge": 0, "mr": 95, "rfir": 0, "rcol": 0, "rlit": 0,
+sim = monattack.simulate(w, night["num"], {"ac": 74, "dr": 8, "dodge": r["inputs"]["dodge"], "mr": 95, "rfir": 0, "rcol": 0, "rlit": 0,
                                            "rsto": 0, "rwat": 0, "antimagic": False, "prot_evil": 0},
                          rounds=400, seed=1)
 check(f"dealt = dfir's round damage on it ({row['dealt']} vs {c.round_dmg})", row["dealt"] == c.round_dmg > 0)
-check(f"rounds to kill = ceil(400 / dealt) ({row['rounds']})", row["rounds"] == math.ceil(400 / c.round_dmg))
-check(f"mana per kill = mana a round x rounds ({row['mana_kill']})", row["mana_kill"] == c.mana * row["rounds"])
-check(f"taken = MME sim at AC 74 / DR 8 / MR 95 ({row['taken']} vs {sim['avg']:.1f})",
+# (rolled since sim_calibrate 2026-12-01: low rolls and missed casts leave it standing now and then)
+check(f"rounds to kill, rolled: at least the average's ceil(400 / dealt), under one more ({row['rounds']})",
+      math.ceil(400 / c.round_dmg) <= row["rounds"] < math.ceil(400 / c.round_dmg) + 1)
+check(f"mana per kill = mana a round x rounds ({row['mana_kill']})", row["mana_kill"] == round(c.mana * row["rounds"]))
+check(f"taken = MME sim at AC 74 / DR 8 / MR 95 / your dodge {r['inputs']['dodge']} ({row['taken']} vs {sim['avg']:.1f})",
       abs(row["taken"] - sim["avg"]) < 0.06 and row["taken"] > 0)
-check(f"HP per kill = taken x rounds ({row['hp_kill']})", row["hp_kill"] == round(sim["avg"] * row["rounds"]))
+check(f"HP per kill = taken x (rounds - half the last round) ({row['hp_kill']})",
+      abs(row["hp_kill"] - sim["avg"] * (row["rounds"] - 0.5)) <= sim["avg"] * 0.06 + 1)
 
 # ---- MudPilot's own pick, the whole room
 r = S.run(s, ROOM)
