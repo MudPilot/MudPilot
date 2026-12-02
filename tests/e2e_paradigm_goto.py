@@ -6,7 +6,7 @@ from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 world = WorldDB(os.path.join(here, "mudpilot", "bundled", "Paradigm.db"))
-PORT = 2421
+PORT = int(os.environ.get("PORT", 2421))   # (runall.py hands each test its own)
 # gates on: since 0.8.201 a small toll before the cash is read is walkable, so the route now takes the 5-copper toll
 # W of 1/1382 — the plain sim answers "Your path is blocked." to every toll; the gated one charges it
 sim = simserver.Sim(world, seed=3, mob_rate=0, start=(17, 1637), gates={"level": 30, "cash": 5000})

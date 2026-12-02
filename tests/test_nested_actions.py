@@ -38,7 +38,7 @@ check(f"…through 16/568 NW once it's open, and north from 16/551 last (steps {
       north is not None and via_569 is not None and via_569 < north and north == len(steps) - 1)
 
 # ---- walked, on the practice server with honest gates (its own copy of the map)
-PORT = 2491
+PORT = int(os.environ.get("PORT", 2491))   # (runall.py hands each test its own)
 real = WorldDB(DB)
 sim = simserver.Sim(real, seed=3, mob_rate=0, start=(16, 550), gates={"kit": [1281], "level": 55})
 def run_server():

@@ -362,6 +362,9 @@ class ChatPane(ttk.Frame):
             stamp = time.strftime("[%I:%M %p] ", time.localtime(t)).replace("[0", "[")
             self.box.insert("end", stamp, ("time",))
         self.box.insert("end", self.megamud_line(ch, who, msg) + "\n", (ch,))
+        if not redraw:
+            from .app import trim_lines, LOG_PANE_KEEP     # (soak hunt 12-01: the docked pane only ever grew)
+            trim_lines(self.box, LOG_PANE_KEEP)       # (it always jumps to the end, below)
         self.box.configure(state="disabled")
         if not redraw:
             self.box.see("end")

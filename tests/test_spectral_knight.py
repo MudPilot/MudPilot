@@ -59,7 +59,7 @@ w.walls = {}
 w.forget_routes()
 
 # ---- walked on the practice server (gates on), after twenty missed bashes 'went round' the iron door
-PORT = 2494
+PORT = int(os.environ.get("PORT", 2494))   # (runall.py hands each test its own)
 real = WorldDB(DB)
 sim = simserver.Sim(real, seed=8, mob_rate=0, start=(6, 835), gates={"kit": [1281], "level": 55, "strength": 75})
 def run_server():

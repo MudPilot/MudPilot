@@ -122,6 +122,20 @@ def worn_list_of(carrying):
     return worn_list(carrying)
 
 
+LOG_PANE_KEEP = 10000     # lines the Log pane (and a Conversations pane) keeps; the log file has the rest
+
+
+def trim_lines(txt, keep, follow=True) -> int:
+    """(soak hunt 2026-12-01) Text panes that only ever grew: the Log pane got every log line for as long as MudPilot
+    ran (PVE ~10k a day, runs of up to 44 h; ~0.4 MB a 1,000 lines). Drop the oldest once it's 20% over `keep`; while
+    you're scrolled back, not until 3x (so the view doesn't move under you) — as the MUD screen does. Lines dropped."""
+    lines = int(txt.index("end-1c").split(".")[0])
+    if lines > keep + keep // 5 and (follow or lines > keep * 3):
+        txt.delete("1.0", f"{lines - keep}.0")
+        return lines - keep
+    return 0
+
+
 class FlowRow(ttk.Frame):
     """Buttons that wrap onto another line when the panel is too narrow, instead of running off its edge (Dan,
     2026-11-03: on Revolution's screen the Bosses tab lost its buttons and the Track box off the side/bottom)."""
@@ -4560,6 +4574,7 @@ class App:
         at_bottom = getattr(self, "_log_follow", True)     # only your scrolling changes it (yview lags a redraw)
         self.logbox.configure(state="normal")
         self.logbox.insert("end", msg + "\n", ("chatkw",) if "★ Chat keyword" in msg else ())
+        trim_lines(self.logbox, LOG_PANE_KEEP, at_bottom)
         if at_bottom:
             self.logbox.see("end")
         self.logbox.configure(state="disabled")

@@ -70,7 +70,7 @@ def scenario(port, A, B, knock_to, secs):
     return sim, b, logs, back, laps_ok, p
 
 
-sim, b, logs, back, laps_ok, p = scenario(2496, (16, 800), (16, 801), (16, 550), 240)
+sim, b, logs, back, laps_ok, p = scenario(int(os.environ.get("PORT", 2496)), (16, 800), (16, 801), (16, 550), 240)
 stops = [m for _t, m in logs if "Stopped" in m]
 check(f"bark: back on the loop ({p.room}; {stops[:1]})", back)
 check(f"bark: torn in 16/569 ({[e for e in sim.gates.events if 'bark' in str(e)][:1]})",
@@ -79,7 +79,7 @@ check(f"bark: never walled 16/551 N ({[m for _t, m in logs if 'the game says so'
       not any("the game says so" in m for _t, m in logs))
 check(f"bark: the loop goes on ({b.status})", laps_ok)
 
-sim, b, logs, back, laps_ok, p = scenario(2495, (13, 503), (13, 502), (1, 1), 300)
+sim, b, logs, back, laps_ok, p = scenario(int(os.environ.get("PORT", 2496)) - 1, (13, 503), (13, 502), (1, 1), 300)
 stops = [m for _t, m in logs if "Stopped" in m]
 check(f"boat: back on the loop ({p.room}; {stops[:1]})", back)
 check(f"boat: crossed by boat ({[m for _t, m in logs if 'Boarding' in m or 'Landed' in m][:2]})",

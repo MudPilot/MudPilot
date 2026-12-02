@@ -278,7 +278,14 @@ class Extras:
             self._behind_since = 0
             if self._left_behind:
                 self.b.log(f"Back with {fl}")
+                if getattr(self, "_behind_waited", None) == fl and not self._sent_wait and \
+                        not self.__dict__.get("_hold_reasons") and (cfg.party_resume_msg or "").strip():
+                    # the left-behind '@wait' below has its @ok too (party sim 2026-12-01: the leader came and got us,
+                    # then stood with us 45 s - "they look ready but never sent @ok"; party 11-28 09:41, 11-30 20:51)
+                    self.send(f"/{fl} {cfg.party_resume_msg.strip()}")
+                    self.b.log(f"Told {fl} @ok — ready to go")
             self._left_behind = None
+            self._behind_waited = None
             return
         now = time.time()
         if not getattr(self, "_behind_since", 0):
@@ -289,6 +296,7 @@ class Extras:
             self.b.s.notify.send("leader", f"Left behind: {fl} hasn't been in the room for {self.BEHIND_SECS} s")
             if cfg.leader_gone_wait_cmd:
                 self.send(cfg.leader_gone_wait_cmd.replace("{name}", fl))
+                self._behind_waited = fl if "@wait" in cfg.leader_gone_wait_cmd.lower() else None
 
     def say_party(self, msg):
         self.send(f"bg {msg}")

@@ -4,7 +4,7 @@ from mudpilot import simserver, config
 from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
 from mudpilot.ansi import Style
-PORT = 2470
+PORT = int(os.environ.get("PORT", 2470))   # (runall.py hands each test its own)
 world = WorldDB(config.WORLD_DB); sim = simserver.Sim(world, seed=3, mob_rate=0)
 def run_server():
     async def go():

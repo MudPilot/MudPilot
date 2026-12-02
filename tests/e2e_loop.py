@@ -129,7 +129,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", default="all", choices=["laps", "lost", "fail", "all"])
     ap.add_argument("--secs", type=int, default=90)
-    ap.add_argument("--port", type=int, default=2560)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 2560)))
     ap.add_argument("--seed", type=int, default=11)
     a = ap.parse_args()
     cases = ["laps", "lost", "fail"] if a.case == "all" else [a.case]

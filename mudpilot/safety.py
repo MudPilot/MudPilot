@@ -24,6 +24,12 @@ ATTACK_VERBS = (r"(?:swings?|attacks?|hits?|slashes|smashes|stabs|bashes|punches
                 r"casts?|fires?|shoots?|backstabs?|crushes|cuts|pierces|whips|clubs|jumpkicks?|sneaks? up)")
 PVP_RE = re.compile(rf"^([A-Z][a-z]+)\s+{ATTACK_VERBS}\b.*\byou\b")
 PVP_ANY_RE = re.compile(rf"^([A-Z][a-z]+)\s+{ATTACK_VERBS}\b(.*)$")
+# a player's hit with a verb the list above doesn't have: 'Vendor whaps basilisk for 110 damage!' (a real player,
+# party Miserable's traces 11-30), 'Bob critically slashes you…', 'Bob surprise stabs you…'. Name, one -s verb, then
+# you / a name, for N damage — the same hit on you went by with no hang-up (bug hunt 12-01, pvp_safety)
+HIT_YOU_RE = re.compile(r"^([A-Z][a-z]+) (?:critically |surprise )?[a-z]+s (?:at )?you(?: with [^!]*?)? for \d+ damage!")
+HIT_ANY_RE = re.compile(r"^([A-Z][a-z]+) (?:critically |surprise )?[a-z]+s (?:at )?([A-Z][a-z]+)(?: with [^!]*?)? "
+                        r"for \d+ damage!")
 # a trap going off: "Spikes shoot out and stab Revolution viciously!" (the trap below the docks, 9/150 — Evolution
 # hung up on 'Spikes', 2026-10-30). A plural verb plus out/up/down/from is never a player's attack line
 TRAP_RE = re.compile(r"^[A-Z][a-z]+\s+(?:shoot|jut|spring|burst|fly|swing|drop|slam|fall|rain)\s+(?:out|up|down|from|in)\b")
@@ -161,7 +167,7 @@ class Safety:
                 and mm.group(1).lower() not in party:
             attacker, victim = f"{mm.group(1)} moves to attack {mm.group(2)}", "you"
         else:
-            m = PVP_RE.match(t)
+            m = PVP_RE.match(t) or HIT_YOU_RE.match(t)
             sneak = bool(re.search(r"\b(?:backstabs?|sneaks? up)\b", t, re.I))     # a hidden player: never a spell
             if m and not self._benign(t) and self.is_player(m.group(1), sneak) and m.group(1).lower() not in self.friends() \
                     and not re.search(r"\byou (?:hit|attack|swing|cast)", t, re.I):
@@ -179,6 +185,9 @@ class Safety:
                 self.s.notify.send("pvp", f"Looks like PvP on a PVE realm: {attacker} — not hanging up")
             elif cfg.hangup_on_pvp:
                 return self.pvp_hangup("PvP: " + attacker, victim)
+            if cfg.pvp_realm and time.time() - getattr(self, "_pvp_said", 0) > 30:
+                self._pvp_said = time.time()        # (bug hunt 12-01: this went to the phone only, never the log)
+                self.s.log(f"PvP: {attacker} — not hanging up (Hang up on PvP is off)")
             self.s.notify.send("pvp", f"PvP: {attacker} (not hanging up — @pvp on / PvP tab)")
         m = ARRIVE_RE.match(t) or HIDDEN_REVEAL_RE.match(t)
         if m and HIDDEN_REVEAL_RE.match(t) and self.is_player(m.group(1)):
@@ -218,7 +227,7 @@ class Safety:
     # ------------------------------------------------------------ PvP on the party
     def _party_victim(self, t):
         """'Bob backstabs Revolution for 400 damage!' — a player (not a friend) attacking someone in your party."""
-        m = PVP_ANY_RE.match(t)
+        m = PVP_ANY_RE.match(t) or HIT_ANY_RE.match(t)
         if not m:
             return None
         att = m.group(1)

@@ -6,7 +6,7 @@ from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 world = WorldDB(os.path.join(here, "mudpilot", "bundled", "Paradigm.db"))
-PORT = 2423
+PORT = int(os.environ.get("PORT", 2423))   # (runall.py hands each test its own)
 sim = simserver.Sim(world, seed=3, mob_rate=0, start=(1, 1694))
 sim.text_delay = 1.5 if os.environ.get("LAGGY") else 0
 def run_server():

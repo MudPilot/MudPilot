@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mudpilot import simserver, config
 from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
-PORT = 2450
+PORT = int(os.environ.get("PORT", 2450))   # (runall.py hands each test its own)
 world = WorldDB(config.world_path("Main"))
 sim = simserver.Sim(world, seed=5, mob_rate=0.2)
 def run_server():

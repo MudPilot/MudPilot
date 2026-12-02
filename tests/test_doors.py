@@ -96,7 +96,7 @@ check("a step listed twice for a 1-action exit is still one step",
       len(w.rooms[(10, 42)].exits["W"].steps_needed()) == 1 and len(w.rooms[(17, 248)].exits["S"].steps_needed()) == 1)
 
 # ---- 12/2169 N walked on the practice server with honest gates
-PORT = 2493
+PORT = int(os.environ.get("PORT", 2493))   # (runall.py hands each test its own)
 real = WorldDB(DB)
 sim = simserver.Sim(real, seed=5, mob_rate=0, start=(12, 2169), gates={"level": 55, "search_rate": 1.0})
 

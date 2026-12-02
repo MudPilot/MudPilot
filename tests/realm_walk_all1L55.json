@@ -15,10 +15,10 @@
 "sim: bash failed 14/9 S; bash failed 14/9 S; bash failed 14/9 S; bash failed 14/164 S; bash failed 14/164 S"
 ],
 "ok": true,
-"plan_secs": 3.3,
+"plan_secs": 2.7,
 "planned": 287,
-"secs": 49.3,
-"walked": 283,
+"secs": 48.3,
+"walked": 281,
 "trail": [
 [
 6,
@@ -78,6 +78,10 @@
 ],
 [
 6,
+1285
+],
+[
+6,
 1286
 ],
 [
@@ -134,6 +138,10 @@
 ],
 [
 6,
+1405
+],
+[
+6,
 1406
 ],
 [
@@ -151,10 +159,6 @@
 [
 6,
 1443
-],
-[
-6,
-1444
 ],
 [
 6,
@@ -226,10 +230,6 @@
 ],
 [
 2,
-10561
-],
-[
-2,
 10560
 ],
 [
@@ -286,10 +286,6 @@
 ],
 [
 2,
-10619
-],
-[
-2,
 10620
 ],
 [
@@ -311,10 +307,6 @@
 [
 2,
 10959
-],
-[
-2,
-10226
 ],
 [
 2,
@@ -438,6 +430,10 @@
 ],
 [
 2,
+10257
+],
+[
+2,
 10258
 ],
 [
@@ -458,10 +454,6 @@
 ],
 [
 2,
-10263
-],
-[
-2,
 10264
 ],
 [
@@ -471,6 +463,10 @@
 [
 2,
 10266
+],
+[
+2,
+10269
 ],
 [
 2,
@@ -499,10 +495,6 @@
 [
 2,
 10276
-],
-[
-2,
-10277
 ],
 [
 2,
@@ -938,10 +930,6 @@
 ],
 [
 13,
-248
-],
-[
-13,
 249
 ],
 [
@@ -1134,6 +1122,10 @@
 ],
 [
 13,
+363
+],
+[
+13,
 364
 ],
 [
@@ -1162,20 +1154,20 @@
 503
 ],
 "log": [
-"11:34:21  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:34:27  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:34:27  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:34:33  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
-"11:34:33  Location confirmed by 'pro': 8/1296 Negative Power Plane",
-"11:34:33  Read your quest flags (1) \u2014 routing knows which quest gates you've opened",
-"11:34:39  Go to: about to 'secure passage to terra fuego' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
-"11:34:39  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
-"11:34:39  Boarding \u2014 about 8 min at sea to 14/1812",
-"11:34:59  Landed",
-"11:34:59  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
-"11:34:59  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
-"11:35:01  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
-"11:35:01  Arrived \u2014 turned on combat"
+"13:09:04  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:09:10  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:09:10  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:09:16  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
+"13:09:16  Location confirmed by 'pro': 8/1296 Negative Power Plane",
+"13:09:17  Read your quest flags (1) \u2014 routing knows which quest gates you've opened",
+"13:09:22  Go to: about to 'secure passage to terra fuego' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
+"13:09:22  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
+"13:09:22  Boarding \u2014 about 8 min at sea to 14/1812",
+"13:09:42  Landed",
+"13:09:42  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
+"13:09:42  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
+"13:09:44  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
+"13:09:44  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 287,
@@ -1318,14 +1310,14 @@
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 4.8,
+"plan_secs": 4.4,
 "planned": null,
 "secs": 0,
 "log": [
-"11:35:03  Go to 8/560 \u2014 started by e2e_realm_walk.walk_one",
-"11:35:07  Going round dark-elf archmage's room (43 more rooms, 279 steps)",
-"11:35:07  No rusty iron key \u2014 will try picking/bashing that door",
-"11:35:08  Not walking 'Go to 8/560 Dark-Elf Castle, Gatehouse': you need amber talisman, bloodstone orb, gate key, moldy key \u2014 'ask shopkeeper orb' at 8/486 gives the moldy key, but needs dark blue orb (the sleazy shopkeeper (8/486) has it \u2014 MudPilot won't kill an NPC for it); can't fetch amber talisman automatically (quest item, or no known source you can walk to)"
+"13:09:46  Go to 8/560 \u2014 started by e2e_realm_walk.walk_one",
+"13:09:49  Going round dark-elf archmage's room (43 more rooms, 279 steps)",
+"13:09:49  No rusty iron key \u2014 will try picking/bashing that door",
+"13:09:51  Not walking 'Go to 8/560 Dark-Elf Castle, Gatehouse': you need amber talisman, bloodstone orb, gate key, moldy key \u2014 'ask shopkeeper orb' at 8/486 gives the moldy key, but needs dark blue orb (the sleazy shopkeeper (8/486) has it \u2014 MudPilot won't kill an NPC for it); can't fetch amber talisman automatically (quest item, or no known source you can walk to)"
 ],
 "level": 55,
 "tag": "all1L55"
@@ -1348,12 +1340,16 @@
 "ok": true,
 "plan_secs": 0.7,
 "planned": 427,
-"secs": 47.4,
-"walked": 414,
+"secs": 47.0,
+"walked": 424,
 "trail": [
 [
 1,
 1
+],
+[
+1,
+1381
 ],
 [
 1,
@@ -1437,11 +1433,19 @@
 ],
 [
 1,
+1682
+],
+[
+1,
 1683
 ],
 [
 1,
 1684
+],
+[
+1,
+1685
 ],
 [
 1,
@@ -1597,6 +1601,10 @@
 ],
 [
 9,
+746
+],
+[
+9,
 747
 ],
 [
@@ -1701,7 +1709,15 @@
 ],
 [
 6,
+3281
+],
+[
+6,
 193
+],
+[
+6,
+192
 ],
 [
 6,
@@ -1766,6 +1782,10 @@
 [
 6,
 540
+],
+[
+6,
+541
 ],
 [
 6,
@@ -1846,6 +1866,10 @@
 [
 6,
 559
+],
+[
+6,
+560
 ],
 [
 6,
@@ -2097,6 +2121,10 @@
 ],
 [
 2,
+10559
+],
+[
+2,
 10558
 ],
 [
@@ -2201,10 +2229,6 @@
 ],
 [
 2,
-10222
-],
-[
-2,
 10232
 ],
 [
@@ -2226,10 +2250,6 @@
 [
 2,
 10237
-],
-[
-2,
-10238
 ],
 [
 2,
@@ -2274,6 +2294,10 @@
 [
 2,
 10251
+],
+[
+2,
+10252
 ],
 [
 2,
@@ -2322,6 +2346,10 @@
 [
 2,
 10264
+],
+[
+2,
+10265
 ],
 [
 2,
@@ -2398,6 +2426,10 @@
 [
 2,
 10286
+],
+[
+2,
+10287
 ],
 [
 2,
@@ -2553,10 +2585,6 @@
 ],
 [
 2,
-10326
-],
-[
-2,
 10327
 ],
 [
@@ -2614,6 +2642,10 @@
 [
 14,
 10
+],
+[
+14,
+131
 ],
 [
 14,
@@ -3017,20 +3049,20 @@
 503
 ],
 "log": [
-"11:35:18  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
-"11:35:18  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:35:24  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:35:24  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:35:30  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
-"11:35:30  Location confirmed by 'pro': 8/1296 Negative Power Plane",
-"11:35:36  Go to: about to 'secure passage to terra fuego' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
-"11:35:36  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
-"11:35:36  Boarding \u2014 about 8 min at sea to 14/1812",
-"11:35:56  Landed",
-"11:35:56  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
-"11:35:56  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
-"11:35:58  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
-"11:35:58  Arrived \u2014 turned on combat"
+"13:10:01  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
+"13:10:01  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:10:07  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:10:07  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:10:13  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
+"13:10:13  Location confirmed by 'pro': 8/1296 Negative Power Plane",
+"13:10:19  Go to: about to 'secure passage to terra fuego' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
+"13:10:19  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
+"13:10:19  Boarding \u2014 about 8 min at sea to 14/1812",
+"13:10:39  Landed",
+"13:10:39  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
+"13:10:39  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
+"13:10:40  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
+"13:10:40  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 427,
@@ -3186,14 +3218,14 @@
 "issues": [
 [
 "stopped short",
-"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 11:36:06  No walkable route from 5/245 to 14/1 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
+"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 13:10:48  No walkable route from 5/245 to 14/1 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
 ]
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 1.0,
+"plan_secs": 0.9,
 "planned": null,
-"secs": 5.5,
+"secs": 5.3,
 "walked": 0,
 "trail": [
 [
@@ -3206,10 +3238,10 @@
 245
 ],
 "log": [
-"11:36:01  Go to 14/1 \u2014 started by e2e_realm_walk.walk_one",
-"11:36:02  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
-"11:36:06  Go to 14/1 \u2014 started by automation.<lambda>",
-"11:36:06  No walkable route from 5/245 to 14/1 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
+"13:10:43  Go to 14/1 \u2014 started by e2e_realm_walk.walk_one",
+"13:10:44  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
+"13:10:48  Go to 14/1 \u2014 started by automation.<lambda>",
+"13:10:48  No walkable route from 5/245 to 14/1 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
 ],
 "errand_legs": 0,
 "planned_total": null,
@@ -3235,10 +3267,10 @@
 "sim: bash failed 16/1410 S; bash failed 16/1410 S; bash failed 16/1410 S; bash failed 16/1410 S; bash failed 16/1410 S"
 ],
 "ok": true,
-"plan_secs": 1.2,
+"plan_secs": 1.1,
 "planned": 290,
-"secs": 32.9,
-"walked": 285,
+"secs": 32.8,
+"walked": 284,
 "trail": [
 [
 1,
@@ -3339,10 +3371,6 @@
 [
 1,
 1684
-],
-[
-1,
-1685
 ],
 [
 1,
@@ -3538,6 +3566,10 @@
 ],
 [
 6,
+209
+],
+[
+6,
 208
 ],
 [
@@ -3635,10 +3667,6 @@
 [
 6,
 188
-],
-[
-6,
-187
 ],
 [
 6,
@@ -3771,10 +3799,6 @@
 [
 6,
 561
-],
-[
-6,
-562
 ],
 [
 6,
@@ -3971,6 +3995,10 @@
 [
 8,
 1153
+],
+[
+8,
+1152
 ],
 [
 8,
@@ -4186,10 +4214,6 @@
 ],
 [
 16,
-2263
-],
-[
-16,
 2264
 ],
 [
@@ -4242,6 +4266,10 @@
 ],
 [
 16,
+2425
+],
+[
+16,
 2424
 ],
 [
@@ -4266,6 +4294,10 @@
 ],
 [
 16,
+2360
+],
+[
+16,
 2359
 ],
 [
@@ -4274,7 +4306,7 @@
 ],
 [
 16,
-2356
+2357
 ],
 [
 16,
@@ -4283,10 +4315,6 @@
 [
 16,
 2354
-],
-[
-16,
-2353
 ],
 [
 16,
@@ -4390,20 +4418,20 @@
 356
 ],
 "log": [
-"11:36:10  Location confirmed by 'pro': 1/1403 Darkwood Forest, Main Road",
-"11:36:16  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
-"11:36:16  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:36:22  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:36:22  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:36:28  Go to: about to 'go portal' in 8/1151, which looks like other rooms \u2014 asking the board (pro)",
-"11:36:28  Location confirmed by 'pro': 8/1151 Negative Power Plane",
-"11:36:34  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
-"11:36:34  Location confirmed by 'pro': 1/2685 Dark Cave",
-"11:36:40  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
-"11:36:40  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
-"11:36:41  gibbering mage's room (16/355) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
-"11:36:41  Arrived: Go to 16/356 Guarded Hut",
-"11:36:41  Arrived \u2014 turned on combat"
+"13:10:52  Location confirmed by 'pro': 1/1403 Darkwood Forest, Main Road",
+"13:10:58  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
+"13:10:58  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:11:04  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:11:04  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:11:10  Go to: about to 'go portal' in 8/1151, which looks like other rooms \u2014 asking the board (pro)",
+"13:11:10  Location confirmed by 'pro': 8/1151 Negative Power Plane",
+"13:11:16  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
+"13:11:16  Location confirmed by 'pro': 1/2685 Dark Cave",
+"13:11:22  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
+"13:11:22  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
+"13:11:23  gibbering mage's room (16/355) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
+"13:11:23  Arrived: Go to 16/356 Guarded Hut",
+"13:11:23  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 290,
@@ -4676,9 +4704,9 @@
 "sim: bash failed 14/9 S; bash failed 14/9 S; bash failed 14/9 S; bash failed 14/164 S; bash failed 14/164 S"
 ],
 "ok": true,
-"plan_secs": 0.8,
+"plan_secs": 0.7,
 "planned": 396,
-"secs": 47.7,
+"secs": 48.0,
 "walked": 387,
 "trail": [
 [
@@ -4827,10 +4855,6 @@
 ],
 [
 1,
-1684
-],
-[
-1,
 1685
 ],
 [
@@ -4940,6 +4964,10 @@
 [
 9,
 734
+],
+[
+9,
+735
 ],
 [
 9,
@@ -5075,10 +5103,6 @@
 ],
 [
 6,
-198
-],
-[
-6,
 197
 ],
 [
@@ -5143,6 +5167,10 @@
 ],
 [
 6,
+183
+],
+[
+6,
 182
 ],
 [
@@ -5156,6 +5184,10 @@
 [
 6,
 179
+],
+[
+6,
+178
 ],
 [
 6,
@@ -5207,15 +5239,7 @@
 ],
 [
 6,
-550
-],
-[
-6,
 551
-],
-[
-6,
-552
 ],
 [
 6,
@@ -5251,10 +5275,6 @@
 ],
 [
 6,
-561
-],
-[
-6,
 562
 ],
 [
@@ -5268,6 +5288,10 @@
 [
 6,
 1246
+],
+[
+6,
+1249
 ],
 [
 6,
@@ -5587,11 +5611,11 @@
 ],
 [
 2,
-10219
+10223
 ],
 [
 2,
-10220
+10219
 ],
 [
 2,
@@ -5628,6 +5652,10 @@
 [
 2,
 10238
+],
+[
+2,
+10239
 ],
 [
 2,
@@ -5679,10 +5707,6 @@
 ],
 [
 2,
-10254
-],
-[
-2,
 10255
 ],
 [
@@ -5707,10 +5731,6 @@
 ],
 [
 2,
-10261
-],
-[
-2,
 10262
 ],
 [
@@ -5728,6 +5748,10 @@
 [
 2,
 10266
+],
+[
+2,
+10269
 ],
 [
 2,
@@ -5931,10 +5955,6 @@
 ],
 [
 2,
-10320
-],
-[
-2,
 10321
 ],
 [
@@ -5980,6 +6000,10 @@
 [
 2,
 11954
+],
+[
+2,
+11955
 ],
 [
 2,
@@ -6107,6 +6131,10 @@
 ],
 [
 14,
+343
+],
+[
+14,
 344
 ],
 [
@@ -6195,6 +6223,10 @@
 ],
 [
 14,
+1091
+],
+[
+14,
 1099
 ],
 [
@@ -6227,10 +6259,6 @@
 ],
 [
 14,
-1107
-],
-[
-14,
 1
 ]
 ],
@@ -6239,20 +6267,20 @@
 1
 ],
 "log": [
-"11:36:52  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
-"11:36:52  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:36:58  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:36:58  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:37:04  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
-"11:37:04  Location confirmed by 'pro': 8/1296 Negative Power Plane",
-"11:37:10  Go to: about to 'secure passage to albion' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
-"11:37:10  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
-"11:37:10  Boarding \u2014 about 8 min at sea to 14/702",
-"11:37:31  Landed",
-"11:37:31  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
-"11:37:31  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
-"11:37:32  Arrived: Go to 14/1 Bank of Albion",
-"11:37:32  Arrived \u2014 turned on combat"
+"13:11:34  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
+"13:11:34  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:11:40  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:11:40  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:11:46  Go to: about to 'go portal' in 8/1296, which looks like other rooms \u2014 asking the board (pro)",
+"13:11:46  Location confirmed by 'pro': 8/1296 Negative Power Plane",
+"13:11:52  Go to: about to 'secure passage to albion' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
+"13:11:52  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
+"13:11:52  Boarding \u2014 about 8 min at sea to 14/702",
+"13:12:13  Landed",
+"13:12:13  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
+"13:12:13  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
+"13:12:14  Arrived: Go to 14/1 Bank of Albion",
+"13:12:14  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 396,
@@ -6615,12 +6643,12 @@
 805
 ],
 "log": [
-"11:37:34  Go to 14/805 \u2014 started by e2e_realm_walk.walk_one",
-"11:37:34  Walking path: Go to 14/805 Kingsport Harbor, North Pier (32 steps)",
-"11:37:37  Go to: about to 'go pipe' in 14/1674, which looks like other rooms \u2014 asking the board (pro)",
-"11:37:37  Location confirmed by 'pro': 14/1674 City Sewers",
-"11:37:37  Arrived: Go to 14/805 Kingsport Harbor, North Pier",
-"11:37:37  Arrived \u2014 turned on combat"
+"13:12:16  Go to 14/805 \u2014 started by e2e_realm_walk.walk_one",
+"13:12:16  Walking path: Go to 14/805 Kingsport Harbor, North Pier (32 steps)",
+"13:12:19  Go to: about to 'go pipe' in 14/1674, which looks like other rooms \u2014 asking the board (pro)",
+"13:12:19  Location confirmed by 'pro': 14/1674 City Sewers",
+"13:12:19  Arrived: Go to 14/805 Kingsport Harbor, North Pier",
+"13:12:19  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 32,
@@ -6647,7 +6675,7 @@
 "plan_secs": 0.3,
 "planned": 32,
 "secs": 4.0,
-"walked": 31,
+"walked": 30,
 "trail": [
 [
 13,
@@ -6695,6 +6723,10 @@
 ],
 [
 13,
+348
+],
+[
+13,
 349
 ],
 [
@@ -6731,19 +6763,11 @@
 ],
 [
 13,
-358
-],
-[
-13,
 359
 ],
 [
 13,
 360
-],
-[
-13,
-361
 ],
 [
 13,
@@ -6783,12 +6807,12 @@
 503
 ],
 "log": [
-"11:37:40  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
-"11:37:40  Walking path: Go to 13/503 Rugged Shoreline, Tidepool (32 steps)",
-"11:37:43  Go to: 13/337 looks like other rooms \u2014 asking the board (pro)",
-"11:37:43  Location confirmed by 'pro': 13/337 Shoreline, Bayside",
-"11:37:44  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
-"11:37:44  Arrived \u2014 turned on combat"
+"13:12:22  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
+"13:12:22  Walking path: Go to 13/503 Rugged Shoreline, Tidepool (32 steps)",
+"13:12:25  Go to: 13/337 looks like other rooms \u2014 asking the board (pro)",
+"13:12:25  Location confirmed by 'pro': 13/337 Shoreline, Bayside",
+"13:12:26  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
+"13:12:26  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 32,
@@ -6814,8 +6838,8 @@
 "ok": true,
 "plan_secs": 0.2,
 "planned": 66,
-"secs": 23.8,
-"walked": 62,
+"secs": 23.9,
+"walked": 66,
 "trail": [
 [
 14,
@@ -6939,6 +6963,10 @@
 ],
 [
 14,
+773
+],
+[
+14,
 774
 ],
 [
@@ -6959,6 +6987,10 @@
 ],
 [
 14,
+779
+],
+[
+14,
 780
 ],
 [
@@ -6976,6 +7008,10 @@
 [
 2,
 11960
+],
+[
+14,
+1699
 ],
 [
 14,
@@ -7023,10 +7059,6 @@
 ],
 [
 14,
-1083
-],
-[
-14,
 1089
 ],
 [
@@ -7043,7 +7075,15 @@
 ],
 [
 14,
+1100
+],
+[
+14,
 1101
+],
+[
+14,
+1102
 ],
 [
 14,
@@ -7075,16 +7115,16 @@
 1
 ],
 "log": [
-"11:37:46  Go to 14/1 \u2014 started by e2e_realm_walk.walk_one",
-"11:37:46  Walking path: Go to 14/1 Bank of Albion (66 steps)",
-"11:37:49  Go to: about to 'secure passage to albion' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
-"11:37:49  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
-"11:37:49  Boarding \u2014 about 8 min at sea to 14/702",
-"11:38:09  Landed",
-"11:38:09  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
-"11:38:09  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
-"11:38:10  Arrived: Go to 14/1 Bank of Albion",
-"11:38:10  Arrived \u2014 turned on combat"
+"13:12:29  Go to 14/1 \u2014 started by e2e_realm_walk.walk_one",
+"13:12:29  Walking path: Go to 14/1 Bank of Albion (66 steps)",
+"13:12:31  Go to: about to 'secure passage to albion' in 14/759, which looks like other rooms \u2014 asking the board (pro)",
+"13:12:31  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
+"13:12:31  Boarding \u2014 about 8 min at sea to 14/702",
+"13:12:51  Landed",
+"13:12:51  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
+"13:12:51  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
+"13:12:52  Arrived: Go to 14/1 Bank of Albion",
+"13:12:52  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 66,
@@ -7144,14 +7184,14 @@
 "issues": [
 [
 "stopped short",
-"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 11:38:18  No walkable route from 5/245 to 13/503 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
+"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 13:13:00  No walkable route from 5/245 to 13/503 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
 ]
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 0.9,
+"plan_secs": 0.7,
 "planned": null,
-"secs": 5.4,
+"secs": 5.2,
 "walked": 0,
 "trail": [
 [
@@ -7164,10 +7204,10 @@
 245
 ],
 "log": [
-"11:38:13  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
-"11:38:14  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
-"11:38:18  Go to 13/503 \u2014 started by automation.<lambda>",
-"11:38:18  No walkable route from 5/245 to 13/503 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
+"13:12:55  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
+"13:12:56  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
+"13:13:00  Go to 13/503 \u2014 started by automation.<lambda>",
+"13:13:00  No walkable route from 5/245 to 13/503 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+"
 ],
 "errand_legs": 0,
 "planned_total": null,
@@ -7191,14 +7231,14 @@
 "issues": [
 [
 "stopped short",
-"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 11:38:30  No walkable route from 5/245 to 12/1800 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small "
+"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 13:13:12  No walkable route from 5/245 to 12/1800 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small "
 ]
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 0.8,
+"plan_secs": 0.7,
 "planned": null,
-"secs": 9.2,
+"secs": 9.1,
 "walked": 0,
 "trail": [
 [
@@ -7211,12 +7251,12 @@
 245
 ],
 "log": [
-"11:38:21  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
-"11:38:21  Go to: checking abil 134 (exits need them)",
-"11:38:24  Go to 12/1800 \u2014 started by automation.<lambda>",
-"11:38:25  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
-"11:38:29  Go to 12/1800 \u2014 started by automation.<lambda>",
-"11:38:30  No walkable route from 5/245 to 12/1800 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
+"13:13:03  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
+"13:13:03  Go to: checking abil 134 (exits need them)",
+"13:13:06  Go to 12/1800 \u2014 started by automation.<lambda>",
+"13:13:07  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
+"13:13:11  Go to 12/1800 \u2014 started by automation.<lambda>",
+"13:13:12  No walkable route from 5/245 to 12/1800 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
 ],
 "errand_legs": 0,
 "planned_total": null,
@@ -7240,17 +7280,17 @@
 "issues": [
 [
 "loop",
-"16/565 Treetops 6 times"
+"16/565 Treetops 7 times"
 ]
 ],
 "notes": [
 "sim: search missed 2/2647 N; search missed 1/9319 N; bash failed 1/1139 E; bash failed 1/1139 E; search missed 9/724 N"
 ],
 "ok": true,
-"plan_secs": 2.6,
+"plan_secs": 2.5,
 "planned": 639,
-"secs": 65.7,
-"walked": 669,
+"secs": 61.7,
+"walked": 670,
 "trail": [
 [
 2,
@@ -7267,6 +7307,10 @@
 [
 2,
 2522
+],
+[
+2,
+2521
 ],
 [
 2,
@@ -7418,10 +7462,6 @@
 ],
 [
 2,
-9225
-],
-[
-2,
 9226
 ],
 [
@@ -7546,10 +7586,6 @@
 ],
 [
 2,
-9257
-],
-[
-2,
 9258
 ],
 [
@@ -7642,6 +7678,10 @@
 ],
 [
 1,
+9367
+],
+[
+1,
 9366
 ],
 [
@@ -7719,10 +7759,6 @@
 [
 1,
 904
-],
-[
-1,
-903
 ],
 [
 1,
@@ -7922,6 +7958,10 @@
 ],
 [
 1,
+1651
+],
+[
+1,
 1650
 ],
 [
@@ -8055,10 +8095,6 @@
 [
 9,
 727
-],
-[
-9,
-728
 ],
 [
 9,
@@ -8394,10 +8430,6 @@
 ],
 [
 6,
-558
-],
-[
-6,
 559
 ],
 [
@@ -8458,6 +8490,10 @@
 ],
 [
 6,
+1257
+],
+[
+6,
 1258
 ],
 [
@@ -8475,6 +8511,10 @@
 [
 6,
 1306
+],
+[
+6,
+1307
 ],
 [
 6,
@@ -8507,10 +8547,6 @@
 [
 6,
 1373
-],
-[
-6,
-1374
 ],
 [
 6,
@@ -8575,10 +8611,6 @@
 [
 6,
 1446
-],
-[
-6,
-1447
 ],
 [
 1,
@@ -8914,11 +8946,11 @@
 ],
 [
 16,
-2356
+2357
 ],
 [
 16,
-2355
+2356
 ],
 [
 16,
@@ -8962,6 +8994,10 @@
 ],
 [
 16,
+314
+],
+[
+16,
 315
 ],
 [
@@ -8998,11 +9034,11 @@
 ],
 [
 16,
-338
+352
 ],
 [
 16,
-352
+353
 ],
 [
 16,
@@ -9082,15 +9118,7 @@
 ],
 [
 16,
-566
-],
-[
-16,
 555
-],
-[
-16,
-557
 ],
 [
 16,
@@ -9190,6 +9218,10 @@
 ],
 [
 16,
+565
+],
+[
+16,
 568
 ],
 [
@@ -9219,6 +9251,10 @@
 [
 16,
 553
+],
+[
+16,
+550
 ],
 [
 16,
@@ -9398,11 +9434,19 @@
 ],
 [
 16,
+1532
+],
+[
+16,
 1533
 ],
 [
 16,
 1534
+],
+[
+16,
+1535
 ],
 [
 16,
@@ -9502,10 +9546,6 @@
 ],
 [
 16,
-1560
-],
-[
-16,
 1561
 ],
 [
@@ -9570,10 +9610,6 @@
 ],
 [
 16,
-1591
-],
-[
-16,
 1614
 ],
 [
@@ -9591,10 +9627,6 @@
 [
 16,
 1618
-],
-[
-16,
-1619
 ],
 [
 16,
@@ -9734,6 +9766,10 @@
 ],
 [
 16,
+1696
+],
+[
+16,
 1697
 ],
 [
@@ -9778,7 +9814,15 @@
 ],
 [
 16,
+1728
+],
+[
+16,
 1729
+],
+[
+16,
+1730
 ],
 [
 16,
@@ -9902,10 +9946,6 @@
 ],
 [
 16,
-1859
-],
-[
-16,
 1860
 ],
 [
@@ -9926,6 +9966,10 @@
 ],
 [
 16,
+1865
+],
+[
+16,
 1866
 ],
 [
@@ -9938,20 +9982,20 @@
 1522
 ],
 "log": [
-"11:39:05  Location confirmed by 'pro': 8/1151 Negative Power Plane",
-"11:39:11  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
-"11:39:11  Location confirmed by 'pro': 1/2685 Dark Cave",
-"11:39:17  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
-"11:39:17  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
-"11:39:18  Still in 16/1521 and the west exit is hidden here \u2014 searching on (low Intelligence can take 4 or 5 tries)",
-"11:39:18  gibbering mage's room (16/355) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
-"11:39:18  deranged priest guards 'go hole' here \u2014 fighting it first",
-"11:39:33  Boss killed: deranged priest \u2014 respawns in ~8h 00m",
-"11:39:34  Go to: about to 'climb vine' in 16/552, which looks like other rooms \u2014 asking the board (pro)",
-"11:39:34  Location confirmed by 'pro': 16/552 Treetops",
-"11:39:38  aged earth dragon's room (16/1865) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
-"11:39:38  Arrived: Go to 16/1522 Undermountain Caverns",
-"11:39:38  Arrived \u2014 turned on combat"
+"13:13:47  Location confirmed by 'pro': 8/1151 Negative Power Plane",
+"13:13:53  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
+"13:13:53  Location confirmed by 'pro': 1/2685 Dark Cave",
+"13:13:59  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
+"13:13:59  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
+"13:14:00  Still in 16/1521 and the west exit is hidden here \u2014 searching on (low Intelligence can take 4 or 5 tries)",
+"13:14:00  gibbering mage's room (16/355) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
+"13:14:00  deranged priest guards 'go hole' here \u2014 fighting it first",
+"13:14:09  Boss killed: deranged priest \u2014 respawns in ~8h 00m",
+"13:14:10  Go to: about to 'climb vine' in 16/552, which looks like other rooms \u2014 asking the board (pro)",
+"13:14:10  Location confirmed by 'pro': 16/552 Treetops",
+"13:14:14  aged earth dragon's room (16/1865) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
+"13:14:16  Arrived: Go to 16/1522 Undermountain Caverns",
+"13:14:16  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 639,
@@ -10328,12 +10372,12 @@
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 5.0,
+"plan_secs": 4.3,
 "planned": null,
 "secs": 0,
 "log": [
-"11:39:41  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
-"11:39:46  No walkable route from 17/2435 to 12/1800 \u2014 blocked by the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
+"13:14:19  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
+"13:14:23  No walkable route from 17/2435 to 12/1800 \u2014 blocked by the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
 ],
 "level": 55,
 "tag": "all1L55"
@@ -10357,12 +10401,12 @@
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 4.3,
+"plan_secs": 4.0,
 "planned": null,
 "secs": 0,
 "log": [
-"11:39:48  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
-"11:39:52  No walkable route from 2/2568 to 12/1800 \u2014 blocked by the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
+"13:14:25  Go to 12/1800 \u2014 started by e2e_realm_walk.walk_one",
+"13:14:29  No walkable route from 2/2568 to 12/1800 \u2014 blocked by the east exit of Small Pyramid, Entrance (12/1173): (Ability: 134 w/value 2 to 999) \u2014 yours isn't known (the game didn't list it); the north exit of Small Pyramid, Concealed Chamber (12/1189): (Ability: 134 w/value 9 to 9999) \u2014 yours isn't known (the game didn't list it)"
 ],
 "level": 55,
 "tag": "all1L55"
@@ -10381,10 +10425,10 @@
 "issues": [],
 "notes": [],
 "ok": true,
-"plan_secs": 0.6,
+"plan_secs": 0.5,
 "planned": 14,
-"secs": 2.8,
-"walked": 84,
+"secs": 2.7,
+"walked": 87,
 "trail": [
 [
 14,
@@ -10400,11 +10444,19 @@
 ],
 [
 14,
+1145
+],
+[
+14,
 1185
 ],
 [
 14,
 1184
+],
+[
+14,
+1183
 ],
 [
 14,
@@ -10461,6 +10513,10 @@
 [
 14,
 1214
+],
+[
+14,
+1215
 ],
 [
 14,
@@ -10524,6 +10580,10 @@
 ],
 [
 14,
+2240
+],
+[
+14,
 2242
 ],
 [
@@ -10572,7 +10632,7 @@
 ],
 [
 14,
-2255
+2254
 ],
 [
 14,
@@ -10641,10 +10701,6 @@
 [
 14,
 2413
-],
-[
-14,
-2414
 ],
 [
 14,
@@ -10732,19 +10788,19 @@
 2489
 ],
 "log": [
-"11:39:55  Go to 14/2489 \u2014 started by e2e_realm_walk.walk_one",
-"11:39:56  Go to: careful \u2014 the only way goes through 2 dangerous lair(s), e.g. Kingsport, Castle Gates 14/1145 (up to 3 watch captain, ~1681 damage to you)",
-"11:39:56  'Go to 14/2489 Albion River, Waterfall' needs log raft (sold: Albion Docks (14/2453)) \u2014 getting it first",
-"11:39:56  Detouring to Albion River, Northwick Docks (14/2453) for a log raft \u2014 then on to 14/2489 Albion River, Waterfall",
-"11:39:56  Go to 14/2453 \u2014 started by errands.tick",
-"11:39:56  Walking path: Go to 14/2453 Albion River, Northwick Docks (75 steps)",
-"11:39:57  Arrived: Go to 14/2453 Albion River, Northwick Docks",
-"11:39:57  Arrived \u2014 turned on combat",
-"11:39:57  Got the log raft",
-"11:39:57  Have everything \u2014 on to 'Go to 14/2489 Albion River, Waterfall'",
-"11:39:57  Go to 14/2489 \u2014 started by errands._carry_on",
-"11:39:57  Walking path: Go to 14/2489 Albion River, Waterfall (14 steps)",
-"11:39:58  Arrived: Go to 14/2489 Albion River, Waterfall"
+"13:14:32  Go to 14/2489 \u2014 started by e2e_realm_walk.walk_one",
+"13:14:32  Go to: careful \u2014 the only way goes through 2 dangerous lair(s), e.g. Kingsport, Castle Gates 14/1145 (up to 3 watch captain, ~1681 damage to you)",
+"13:14:32  'Go to 14/2489 Albion River, Waterfall' needs log raft (sold: Albion Docks (14/2453)) \u2014 getting it first",
+"13:14:32  Detouring to Albion River, Northwick Docks (14/2453) for a log raft \u2014 then on to 14/2489 Albion River, Waterfall",
+"13:14:32  Go to 14/2453 \u2014 started by errands.tick",
+"13:14:33  Walking path: Go to 14/2453 Albion River, Northwick Docks (75 steps)",
+"13:14:34  Arrived: Go to 14/2453 Albion River, Northwick Docks",
+"13:14:34  Arrived \u2014 turned on combat",
+"13:14:34  Got the log raft",
+"13:14:34  Have everything \u2014 on to 'Go to 14/2489 Albion River, Waterfall'",
+"13:14:34  Go to 14/2489 \u2014 started by errands._carry_on",
+"13:14:34  Walking path: Go to 14/2489 Albion River, Waterfall (14 steps)",
+"13:14:35  Arrived: Go to 14/2489 Albion River, Waterfall"
 ],
 "errand_legs": 1,
 "planned_total": 89,
@@ -10796,10 +10852,10 @@
 "sim: bash failed 8/558 N; bash failed 8/558 N"
 ],
 "ok": true,
-"plan_secs": 0.9,
+"plan_secs": 0.8,
 "planned": 67,
-"secs": 14.4,
-"walked": 66,
+"secs": 15.0,
+"walked": 65,
 "trail": [
 [
 6,
@@ -10994,10 +11050,6 @@
 558
 ],
 [
-8,
-557
-],
-[
 1,
 37
 ],
@@ -11028,10 +11080,6 @@
 [
 8,
 540
-],
-[
-8,
-535
 ],
 [
 8,
@@ -11067,6 +11115,10 @@
 ],
 [
 8,
+491
+],
+[
+8,
 559
 ]
 ],
@@ -11075,18 +11127,18 @@
 559
 ],
 "log": [
-"11:40:00  Go to 8/559 \u2014 started by e2e_realm_walk.walk_one",
-"11:40:01  No glowing key \u2014 will try picking/bashing that door",
-"11:40:01  Walking path: Go to 8/559 Dark-Elf City, Moatside (67 steps)",
-"11:40:02  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
-"11:40:02  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:40:08  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:40:08  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:40:14  Go to: about to 'go portal' in 8/992, which looks like other rooms \u2014 asking the board (pro)",
-"11:40:14  Location confirmed by 'pro': 8/992 Negative Power Plane",
-"11:40:14  dark-elf archmage's room (8/558) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
-"11:40:15  Arrived: Go to 8/559 Dark-Elf City, Moatside",
-"11:40:15  Arrived \u2014 turned on combat"
+"13:14:37  Go to 8/559 \u2014 started by e2e_realm_walk.walk_one",
+"13:14:38  No glowing key \u2014 will try picking/bashing that door",
+"13:14:38  Walking path: Go to 8/559 Dark-Elf City, Moatside (67 steps)",
+"13:14:39  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
+"13:14:39  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:14:45  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:14:45  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:14:51  Go to: about to 'go portal' in 8/992, which looks like other rooms \u2014 asking the board (pro)",
+"13:14:51  Location confirmed by 'pro': 8/992 Negative Power Plane",
+"13:14:51  dark-elf archmage's room (8/558) is on the way, not where we're going \u2014 timing the round to walk in and out before the next one goes off",
+"13:14:52  Arrived: Go to 8/559 Dark-Elf City, Moatside",
+"13:14:52  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 67,
@@ -11172,14 +11224,14 @@
 "issues": [
 [
 "stopped short",
-"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 11:40:23  No walkable route from 5/245 to 16/2118 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the west exit of Volcano, Burning Passage (16/2117): needs red rock key"
+"at 5/245 Bank of Delanon (status: No route \u2014 see the log) 13:15:00  No walkable route from 5/245 to 16/2118 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the west exit of Volcano, Burning Passage (16/2117): needs red rock key"
 ]
 ],
 "notes": [],
 "ok": false,
-"plan_secs": 1.0,
+"plan_secs": 0.9,
 "planned": null,
-"secs": 5.8,
+"secs": 5.5,
 "walked": 0,
 "trail": [
 [
@@ -11192,10 +11244,10 @@
 245
 ],
 "log": [
-"11:40:17  Go to 16/2118 \u2014 started by e2e_realm_walk.walk_one",
-"11:40:18  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
-"11:40:22  Go to 16/2118 \u2014 started by automation.<lambda>",
-"11:40:23  No walkable route from 5/245 to 16/2118 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the west exit of Volcano, Burning Passage (16/2117): needs red rock key"
+"13:14:55  Go to 16/2118 \u2014 started by e2e_realm_walk.walk_one",
+"13:14:56  Go to: no way there with the quest flags MudPilot has \u2014 reading them again ('abil') before giving up",
+"13:15:00  Go to 16/2118 \u2014 started by automation.<lambda>",
+"13:15:00  No walkable route from 5/245 to 16/2118 \u2014 blocked by the @go portal exit of Dank Cave, Large Den (5/781): 'go portal' needs level 75+; the west exit of Volcano, Burning Passage (16/2117): needs red rock key"
 ],
 "errand_legs": 0,
 "planned_total": null,
@@ -11222,11 +11274,15 @@
 "plan_secs": 0.2,
 "planned": 97,
 "secs": 43.4,
-"walked": 94,
+"walked": 96,
 "trail": [
 [
 14,
 1
+],
+[
+14,
+1107
 ],
 [
 14,
@@ -11307,6 +11363,10 @@
 [
 14,
 773
+],
+[
+14,
+769
 ],
 [
 14,
@@ -11395,10 +11455,6 @@
 [
 13,
 248
-],
-[
-13,
-249
 ],
 [
 13,
@@ -11518,10 +11574,6 @@
 ],
 [
 13,
-346
-],
-[
-13,
 347
 ],
 [
@@ -11535,6 +11587,10 @@
 [
 13,
 350
+],
+[
+13,
+351
 ],
 [
 13,
@@ -11594,6 +11650,10 @@
 ],
 [
 13,
+366
+],
+[
+13,
 367
 ],
 [
@@ -11610,20 +11670,20 @@
 503
 ],
 "log": [
-"11:40:25  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
-"11:40:26  Walking path: Go to 13/503 Rugged Shoreline, Tidepool (97 steps)",
-"11:40:26  Go to: about to 'secure passage to port blackwater' in 14/702, which looks like other rooms \u2014 asking the board (pro)",
-"11:40:26  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
-"11:40:26  Boarding \u2014 about 8 min at sea to 14/759",
-"11:40:47  Landed",
-"11:40:47  Go to: 14/759 looks like other rooms \u2014 asking the board (pro)",
-"11:40:47  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
-"11:40:47  Boarding \u2014 about 8 min at sea to 14/1812",
-"11:41:07  Landed",
-"11:41:07  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
-"11:41:07  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
-"11:41:09  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
-"11:41:09  Arrived \u2014 turned on combat"
+"13:15:03  Go to 13/503 \u2014 started by e2e_realm_walk.walk_one",
+"13:15:03  Walking path: Go to 13/503 Rugged Shoreline, Tidepool (97 steps)",
+"13:15:04  Go to: about to 'secure passage to port blackwater' in 14/702, which looks like other rooms \u2014 asking the board (pro)",
+"13:15:04  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
+"13:15:04  Boarding \u2014 about 8 min at sea to 14/759",
+"13:15:24  Landed",
+"13:15:24  Go to: 14/759 looks like other rooms \u2014 asking the board (pro)",
+"13:15:25  Location confirmed by 'pro': 14/759 Blackwater Harbor, Wharf",
+"13:15:25  Boarding \u2014 about 8 min at sea to 14/1812",
+"13:15:45  Landed",
+"13:15:45  Go to: 14/1812 looks like other rooms \u2014 asking the board (pro)",
+"13:15:45  Location confirmed by 'pro': 14/1812 Shoreline, Sandy Beach",
+"13:15:46  Arrived: Go to 13/503 Rugged Shoreline, Tidepool",
+"13:15:46  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 97,
@@ -11714,7 +11774,7 @@
 "plan_secs": 0.0,
 "planned": 64,
 "secs": 3.3,
-"walked": 62,
+"walked": 61,
 "trail": [
 [
 14,
@@ -11734,7 +11794,15 @@
 ],
 [
 14,
+769
+],
+[
+14,
 773
+],
+[
+14,
+774
 ],
 [
 14,
@@ -11794,19 +11862,11 @@
 ],
 [
 14,
-1664
-],
-[
-14,
 1666
 ],
 [
 14,
 1667
-],
-[
-14,
-1087
 ],
 [
 14,
@@ -11934,10 +11994,6 @@
 ],
 [
 14,
-1022
-],
-[
-14,
 1078
 ],
 [
@@ -11974,12 +12030,12 @@
 1015
 ],
 "log": [
-"11:41:11  Go to 14/1015 \u2014 started by e2e_realm_walk.walk_one",
-"11:41:11  Walking path: Go to 14/1015 Kingsport, King's Gate (64 steps)",
-"11:41:13  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
-"11:41:13  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
-"11:41:15  Arrived: Go to 14/1015 Kingsport, King's Gate",
-"11:41:15  Arrived \u2014 turned on combat"
+"13:15:49  Go to 14/1015 \u2014 started by e2e_realm_walk.walk_one",
+"13:15:49  Walking path: Go to 14/1015 Kingsport, King's Gate (64 steps)",
+"13:15:51  Go to: 14/702 looks like other rooms \u2014 asking the board (pro)",
+"13:15:51  Location confirmed by 'pro': 14/702 Kingsport Harbor, Wharf",
+"13:15:52  Arrived: Go to 14/1015 Kingsport, King's Gate",
+"13:15:52  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 64,
@@ -12005,10 +12061,10 @@
 "sim: bash failed 17/2259 S; search missed 10/275 N; search missed 10/275 N; bash failed 16/1410 S; bash failed 16/1510 E"
 ],
 "ok": true,
-"plan_secs": 0.6,
+"plan_secs": 0.7,
 "planned": 435,
 "secs": 35.4,
-"walked": 416,
+"walked": 422,
 "trail": [
 [
 17,
@@ -12045,6 +12101,10 @@
 [
 17,
 2265
+],
+[
+17,
+2264
 ],
 [
 17,
@@ -12105,10 +12165,6 @@
 [
 17,
 487
-],
-[
-17,
-486
 ],
 [
 17,
@@ -12188,6 +12244,10 @@
 ],
 [
 17,
+465
+],
+[
+17,
 464
 ],
 [
@@ -12260,6 +12320,10 @@
 ],
 [
 17,
+238
+],
+[
+17,
 237
 ],
 [
@@ -12276,19 +12340,15 @@
 ],
 [
 17,
-232
-],
-[
-17,
 187
 ],
 [
 17,
-189
+188
 ],
 [
 17,
-192
+189
 ],
 [
 17,
@@ -12301,10 +12361,6 @@
 [
 17,
 195
-],
-[
-17,
-196
 ],
 [
 17,
@@ -12361,6 +12417,10 @@
 [
 17,
 217
+],
+[
+17,
+218
 ],
 [
 17,
@@ -12425,6 +12485,10 @@
 [
 10,
 290
+],
+[
+10,
+289
 ],
 [
 10,
@@ -12564,6 +12628,10 @@
 ],
 [
 10,
+25
+],
+[
+10,
 24
 ],
 [
@@ -12624,6 +12692,10 @@
 ],
 [
 10,
+13
+],
+[
+10,
 12
 ],
 [
@@ -12673,10 +12745,6 @@
 [
 1,
 1692
-],
-[
-1,
-1691
 ],
 [
 1,
@@ -12756,6 +12824,10 @@
 ],
 [
 9,
+721
+],
+[
+9,
 722
 ],
 [
@@ -12785,10 +12857,6 @@
 [
 9,
 729
-],
-[
-9,
-730
 ],
 [
 9,
@@ -12964,10 +13032,6 @@
 ],
 [
 6,
-3281
-],
-[
-6,
 193
 ],
 [
@@ -12996,15 +13060,7 @@
 ],
 [
 6,
-187
-],
-[
-6,
 186
-],
-[
-6,
-185
 ],
 [
 6,
@@ -13049,6 +13105,10 @@
 [
 6,
 3284
+],
+[
+6,
+543
 ],
 [
 6,
@@ -13140,10 +13200,6 @@
 ],
 [
 6,
-1246
-],
-[
-6,
 1249
 ],
 [
@@ -13217,6 +13273,10 @@
 [
 6,
 1361
+],
+[
+6,
+1362
 ],
 [
 6,
@@ -13336,6 +13396,10 @@
 ],
 [
 16,
+2669
+],
+[
+16,
 1334
 ],
 [
@@ -13352,11 +13416,19 @@
 ],
 [
 16,
+1353
+],
+[
+16,
 1369
 ],
 [
 16,
 1368
+],
+[
+16,
+1367
 ],
 [
 16,
@@ -13472,6 +13544,10 @@
 ],
 [
 16,
+2167
+],
+[
+16,
 2168
 ],
 [
@@ -13501,10 +13577,6 @@
 [
 16,
 2179
-],
-[
-16,
-2189
 ],
 [
 16,
@@ -13572,6 +13644,10 @@
 ],
 [
 16,
+2426
+],
+[
+16,
 2425
 ],
 [
@@ -13605,6 +13681,10 @@
 [
 16,
 2359
+],
+[
+16,
+2358
 ],
 [
 16,
@@ -13684,20 +13764,20 @@
 320
 ],
 "log": [
-"11:41:22  Go to: about to 'go hole' in 1/2315, which looks like other rooms \u2014 asking the board (pro)",
-"11:41:22  Location confirmed by 'pro': 1/2315 Narrow Stone Passage",
-"11:41:28  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
-"11:41:28  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
-"11:41:34  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
-"11:41:34  Location confirmed by 'pro': 8/1249 Negative Power Plane",
-"11:41:40  Go to: about to 'go portal' in 8/1151, which looks like other rooms \u2014 asking the board (pro)",
-"11:41:40  Location confirmed by 'pro': 8/1151 Negative Power Plane",
-"11:41:46  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
-"11:41:46  Location confirmed by 'pro': 1/2685 Dark Cave",
-"11:41:52  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
-"11:41:52  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
-"11:41:53  Arrived: Go to 16/320 Bank",
-"11:41:53  Arrived \u2014 turned on combat"
+"13:15:59  Go to: about to 'go hole' in 1/2315, which looks like other rooms \u2014 asking the board (pro)",
+"13:15:59  Location confirmed by 'pro': 1/2315 Narrow Stone Passage",
+"13:16:05  Go to: about to 'go portal' in 1/2681, which looks like other rooms \u2014 asking the board (pro)",
+"13:16:05  Location confirmed by 'pro': 1/2681 Redstone Tunnel, Dead-End",
+"13:16:11  Go to: 8/1249 looks like other rooms \u2014 asking the board (pro)",
+"13:16:11  Location confirmed by 'pro': 8/1249 Negative Power Plane",
+"13:16:17  Go to: about to 'go portal' in 8/1151, which looks like other rooms \u2014 asking the board (pro)",
+"13:16:17  Location confirmed by 'pro': 8/1151 Negative Power Plane",
+"13:16:23  Go to: 1/2685 looks like other rooms \u2014 asking the board (pro)",
+"13:16:23  Location confirmed by 'pro': 1/2685 Dark Cave",
+"13:16:29  Go to: 16/2274 looks like other rooms \u2014 asking the board (pro)",
+"13:16:29  Location confirmed by 'pro': 16/2431 Earthen Catacombs",
+"13:16:30  Arrived: Go to 16/320 Bank",
+"13:16:30  Arrived \u2014 turned on combat"
 ],
 "errand_legs": 0,
 "planned_total": 435,

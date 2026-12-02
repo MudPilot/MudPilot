@@ -471,7 +471,11 @@ class Errands:
         self.active = {"todo": todo, "then": (mp, loop), "started": time.time(), "at": None, "tries": 0,
                        "after": self.bot.after_goto, "target": getattr(self.bot, "_goto_target", None)
                        if mp.title.startswith("Go to ") else None}
-        if self._bank_first(todo, mp, loop):
+        bf = self._bank_first(todo, mp, loop)
+        if isinstance(bf, str):
+            self.active = None
+            return False, bf
+        if bf:
             return True, ""
         names = "; ".join(f"{w.item_name(t['num'])} ({t['what']})" for t in todo)
         self.bot.log(f"'{mp.title}' needs {names} — getting {'it' if len(todo) == 1 else 'them'} first")
@@ -483,7 +487,8 @@ class Errands:
     def _bank_first(self, todo, mp, loop) -> bool:
         """2026-11-29 (HUNT_1129_realm #4): what the shops on this errand ask comes to more than the cash you carry — the
         bank first, not after the walk (an L10 with 5,000 copper walked 193 rooms to the Miner's Guild, then was told
-        it was 95,000 short for a mine pass). True = off to the bank; the item check runs again when back."""
+        it was 95,000 short for a mine pass). True = off to the bank; the item check runs again when back. A string = not
+        half the price on you and no bank trip: why the walk can't go."""
         cash = self.bot.st.wealth
         if cash is None or mp is None:
             return False
@@ -498,6 +503,11 @@ class Errands:
         what = ", ".join(w.item_name(t["num"]) for t in todo if t.get("kind") == "shop")
         tgt = getattr(self.bot, "_goto_target", None) if mp.title.startswith("Go to ") else None
         if not self.s.trips.withdraw_for(mp, loop, need - cash, why=f"{what} ({need:,} copper, you have {cash:,})"):
+            if cash < need // 2:
+                # (errands_sim 2026-12-01: with no bank trip — the bank was empty, or bank runs are off — it walked to
+                #  the shop with 0 copper, failed 3 buys and stopped "(enough cash?)". Not half the price: don't go)
+                return (f"it costs about {need:,} copper and you carry {cash:,} — no bank trip (the bank had too "
+                        "little, or bank runs for tolls are off in Settings)")
             self.bot.log(f"'{mp.title}': {what} costs {need:,} copper and you carry {cash:,} — no bank trip "
                          "(Settings: bank runs for tolls are off, or one was just tried); going to the shop anyway")
             return False

@@ -31,6 +31,11 @@ class Player:
         self.open_doors: set = set()
         self.buffs: dict = {}   # name -> expires
         self.regen: dict = {}   # mana-regen buff -> (expires, rolled value)
+        self.name = ""          # (party play, 2026-12-01) first word of the User-ID, capitalised
+        self.leader = None      # the Player we follow
+        self.invited = set()    # names of leaders who invited us
+        self.push = None        # writes lines to this player's screen from someone else's command
+        self.online = True
 
 
 class Sim:
@@ -44,6 +49,8 @@ class Sim:
         self.mobs: dict = {}      # room -> list[monster rec]
         self.items: dict = {}     # room -> list[(qty, name)]
         self.players = []
+        self.last_room, self.player_opts, self.kept = {}, {}, {}     # (party play: see party_cmd)
+        self.cmdlog = []                               # (when, who, command)
         from .spells import class_spells
         druid = next((k for k, v in world.classes.items() if v.get("Name") == "Druid"), 0)
         self.known = class_spells(world, druid, 38) if druid else []
@@ -103,8 +110,9 @@ class Sim:
         if items:
             out.append(f"{CY}You notice " + ", ".join(f"{q} {n}" if q > 1 else n for q, n in items) + f" here.{RS}")
         mobs = self.spawn(p.room)
-        if mobs:
-            out.append(f"{MG}Also here: " + ", ".join(m["name"] for m in mobs) + f".{RS}")
+        here = [q.name + ("*" if self.same_party(p, q) else "") for q in self.others_in(p)]
+        if mobs or here:
+            out.append(f"{MG}Also here: " + ", ".join(here + [m["name"] for m in mobs]) + f".{RS}")
         ex = []
         for d in DIRS:
             e = r.exits.get(d)
@@ -117,6 +125,192 @@ class Sim:
                 ex.append(w)
         out.append(f"{GR}Obvious exits: " + (", ".join(ex) if ex else "NONE!!!") + RS)
         return "\r\n".join(out)
+
+    # ------------------------------------------------------------ party play (2026-12-01: two MudPilots at once)
+    # The realm's own wording, from the party's traces: "You have invited Revolution to follow you." / "Miserable has
+    # invited you to follow him." / "You are now following Miserable." / "Revolution started to follow you." /
+    # "-- Following your Party leader north --" / "Revolution walks into the room from the south." / "--- Telepath
+    # Sent to Revolution ---" / "Miserable telepaths: @join" / 'Revolution says "@ok"'. A leader who leaves by a
+    # command (a portal, 'climb out') leaves the members standing with him behind: "Revolution is no longer following
+    # you." + "Your party has been disbanded." Members elsewhere stay in the party ('par' lists them).
+    # last_room: name -> room they logged off in (they come back there); player_opts: name -> {"level": 20, ...}
+
+    def others_in(self, p):
+        return [q for q in self.players if q is not p and q.online and q.name and tuple(q.room) == tuple(p.room)]
+
+    def find_player(self, word, p=None):
+        word = (word or "").lower()
+        if not word:
+            return None
+        ps = [q for q in self.players if q.online and q.name and q is not p]
+        return next((q for q in ps if q.name.lower() == word), None) or \
+            next((q for q in ps if q.name.lower().startswith(word)), None)
+
+    def leader_of(self, p):
+        return p.leader if p.leader is not None and p.leader.online else p
+
+    def members(self, p):
+        """Everyone in p's party, leader first ([] = no party)."""
+        ld = self.leader_of(p)
+        fol = [q for q in self.players if q.online and q.leader is ld]
+        return [ld] + fol if fol else []
+
+    def same_party(self, p, q):
+        return q in self.members(p) and p in self.members(q)
+
+    def tell(self, q, lines):
+        if q is not None and q.online and q.push:
+            q.push(lines if isinstance(lines, list) else [lines])
+
+    def tell_room(self, room, lines, but=()):
+        for q in self.players:
+            if q.online and q.name and q not in but and tuple(q.room) == tuple(room):
+                self.tell(q, lines)
+
+    def drop_follower(self, q, quiet_leader=False):
+        ld = q.leader
+        q.leader = None
+        if ld is None:
+            return
+        if not quiet_leader:
+            self.tell(ld, f"{q.name} is no longer following you.")
+        if not any(x.online and x.leader is ld for x in self.players):
+            self.tell(ld, "Your party has been disbanded.")
+            self.tell(q, "Your party has been disbanded.")
+        else:
+            self.tell(q, f"You are no longer following {ld.name}.")
+
+    def _room_word(self, p, low) -> bool:
+        """'say gazmuldduhaz' in the Small Pyramid is the room's command, not chat (pyramid sim, 2026-12-01)."""
+        from .mmetext import block_lines, is_trigger
+        g = self.gates
+        tb = g.room_tb.get(tuple(p.room)) if g is not None else None
+        return bool(tb) and any(s and is_trigger(s[0]) and s[0].strip().lower() == low
+                                for s in block_lines(self.world.textblocks, tb))
+
+    def party_cmd(self, p, cmd, low, parts):
+        """invite / join / leave / disband / par / telepath / say. Lines for p, or None (not a party command)."""
+        if cmd.startswith("/") and len(cmd) > 1:
+            who, _sp, msg = cmd[1:].partition(" ")
+            q = self.find_player(who, p)
+            if q is None:
+                return [f"No one by the name of {who} is in the Realm."]
+            self.tell(q, f"{p.name} telepaths: {msg}")
+            return [f"--- Telepath Sent to {q.name} ---"]
+        if (cmd.startswith(".") or (parts and parts[0] == "say" and len(parts) > 1)) and not self._room_word(p, low):
+            msg = cmd[1:] if cmd.startswith(".") else cmd.split(None, 1)[1]
+            self.tell_room(p.room, f'{p.name} says "{msg}"', but=(p,))
+            return [f'You say "{msg}"']
+        if not parts:
+            return None
+        if parts[0] == "invite" and len(parts) == 2:
+            q = self.find_player(parts[1], p)
+            if q is None or tuple(q.room) != tuple(p.room):
+                return [f"You don't see {parts[1]} here."]
+            if p.leader is not None:
+                return ["You are not the leader of your party!"]
+            if q.leader is p:
+                return [f"{q.name} is already in your party."]
+            q.invited.add(p.name)
+            self.tell(q, f"{p.name} has invited you to follow him.")
+            return [f"You have invited {q.name} to follow you."]
+        if parts[0] == "join" and len(parts) == 2:
+            q = self.find_player(parts[1], p)
+            if q is None or q.name not in p.invited:
+                return [f"You have not been invited to join {parts[1]}'s party." if q else
+                        f"You don't see {parts[1]} here."]
+            if tuple(q.room) != tuple(p.room):
+                return [f"You don't see {parts[1]} here."]
+            if any(x.online and x.leader is p for x in self.players):
+                return ["You must disband your own party first!"]
+            if p.leader is not None and p.leader is not q:
+                self.drop_follower(p)
+            p.invited.discard(q.name)
+            p.leader = q.leader if (q.leader is not None and q.leader.online) else q
+            self.tell(p.leader, f"{p.name} started to follow you.")
+            return [f"You are now following {p.leader.name}."]
+        if low in ("leave", "leave party"):
+            if p.leader is None:
+                return ["You are not in a party at the present time."]
+            self.drop_follower(p)
+            return []
+        if low in ("disband", "disband party"):
+            fol = [x for x in self.players if x.online and x.leader is p]
+            if not fol:
+                if p.leader is not None:
+                    self.drop_follower(p)
+                    return []
+                return ["You are not in a party at the present time."]
+            for x in fol:
+                x.leader = None
+                self.tell(x, "Your party has been disbanded.")
+            return ["Your party has been disbanded."]
+        if low in ("par", "party") and self.members(p):
+            rows = ["The following people are in your travel party:"]
+            for q in self.members(p):
+                full = f"{q.name} {getattr(q, 'surname', 'Simmer')}"
+                cls = getattr(q, "cls", "Mage")
+                rows.append(f"  {full:<30}({cls}){' ' * max(1, 13 - len(cls) - 2)}"
+                            f"[M:{int(100 * q.ma / max(1, q.max_ma)):3d}%] [H:{int(100 * q.hp / max(1, q.max_hp)):3d}%]"
+                            f"  - Frontrank")
+            return rows
+        return None
+
+    def moved(self, p, was, d, cmd=""):
+        """After p's command: tell the rooms, and bring the followers who were standing with their leader. A typed
+        exit that's a path (MME: no '(Teleport)' — 'go path', 'go hole') is followed like a direction; one that moves
+        you by magic (a portal, 'climb out') leaves them behind and breaks the party."""
+        if tuple(p.room) == tuple(was):
+            return
+        r0 = self.world.room(was)
+        walk_ex = next((e for e in (r0.exits.values() if r0 and not d and cmd else ())
+                        if e.kind == "text" and e.accepts(cmd) and tuple(e.to) == tuple(p.room)
+                        and "(Teleport)" not in (e.etype or "")), None)
+        back = {"N": "south", "S": "north", "E": "west", "W": "east", "NE": "southwest", "NW": "southeast",
+                "SE": "northwest", "SW": "northeast", "U": "below", "D": "above"}
+        self.tell_room(was, f"{p.name} just left to the {DIR_WORDS[d]}." if d else f"{p.name} just vanished!",
+                       but=(p,))
+        frm = (f"the {back[d]}" if d in back and d not in ("U", "D") else back.get(d, "nowhere")) if d else "nowhere"
+        self.tell_room(p.room, f"{p.name} walks into the room from {frm}.", but=(p,))
+        fol = [q for q in self.players if q.online and q.leader is p and tuple(q.room) == tuple(was)]
+        for q in fol:
+            if not d and walk_ex is None:
+                self.drop_follower(q)                  # a portal / 'climb out': the party breaks (party trace 11-30)
+                continue
+            q.combat, q.resting = None, False
+            lines = [f"-- Following your Party leader {DIR_WORDS[d]} --" if d else "-- Following your Party leader --"]
+            r = self.world.room(was)
+            e = r.exits.get(d) if (r and d) else walk_ex
+            g = getattr(self, "gates", None)
+            if g is not None and e is not None:
+                if not g.cross(q, e, lines):         # (each member pays his own toll; a level gate keeps him out)
+                    self.tell(q, lines)
+                    continue
+            else:
+                q.room = tuple(p.room)
+            self.tell_room(q.room, f"{q.name} walks into the room from {frm}.", but=(q,))   # (the leader sees it too)
+            self.tell(q, lines + [self.render(q)])
+
+    def logged_off(self, p):
+        """Quit or dropped: the party breaks around them, everyone hears it, and they come back in this room."""
+        if not p.online:
+            return
+        p.online = False
+        if p.name:
+            self.last_room[p.name] = tuple(p.room)
+            if getattr(p, "items", None) is not None:  # (pyramid sim: a relog keeps what you carry and your timers)
+                self.kept[p.name] = {"items": p.items, "timers": getattr(p, "timers", {}), "abil": getattr(p, "abil", {})}
+            for q in self.players:
+                if q.online and q.leader is p:
+                    q.leader = None
+                    self.tell(q, "Your party has been disbanded.")
+            if p.leader is not None:
+                self.drop_follower(p)
+            for q in self.players:
+                if q.online and q is not p and q.name:
+                    self.tell(q, f"{p.name} just {'left the Realm' if getattr(p, 'quit', False) else 'disconnected!!!'}.")
+        if p in self.players:
+            self.players.remove(p)
 
     def prompt(self, p: Player) -> str:
         rest = (" (Meditating) " if getattr(p, "medit", False) else " (Resting) ") if p.resting else ""
@@ -156,13 +350,22 @@ HIDDEN_SECS = 90         # a found / opened hidden exit stays open this long
 BLOCKED = "Your path is blocked."
 NO_EFFECT = "Your command had no effect."
 _FAIL = object()
+# (pyramid sim, 2026-12-01) lines the live game shows that MME only has as message numbers
+SPELL_LINES = {"timer": "You have a strange feeling that time is running out!"}      # (Paradigm 11-22 20:58)
+MESSAGES = {2083: "Doors on this level creak and thump!"}                            # (Paradigm 10-27)
 
 
 class Gates:
     def __init__(self, sim, kit=DEFAULT_KIT, level=55, cls="Mage", race="Human", align="Good", cash=500000,
                  picklocks=0, strength=60, abil=None, hp=None, timed=(), seed=11, search_rate=0.5,
-                 pick_rate=0.6, bash_rate=0.35, chance_rate=0.6, trap_rate=0.5, dark_at=None, move_delay=0.0):
+                 pick_rate=0.6, bash_rate=0.35, chance_rate=0.6, trap_rate=0.5, dark_at=None, move_delay=0.0,
+                 bank=10000000, round_secs=5.05, room_spell_secs=0):
+        self.round_secs = round_secs                 # a spell round (timed spells: the pyramid's 80-round timer)
+        self.room_spell_secs = room_spell_secs       # >0: the room's spell is cast again this often while you stay
+                                                     # (pyramid level 3's 'cleanup 3' creaks the doors; how often
+                                                     # Paradigm does it is a guess)
         import collections
+        self.bank = bank                             # copper in the bank (deposit / withdraw at any MME bank)
         self.move_delay = move_delay                 # seconds before a move's room shows (the real realm's pace)
         self.dark_at = dark_at                       # None: every room lit; else MME light at or below this is dark
         import sqlite3
@@ -205,6 +408,7 @@ class Gates:
         p.items = collections.Counter(self.kit)
         p.uses = {}
         p.cash, p.level = self.cash, self.level
+        p.bank = self.bank
         p.abil = dict(self.abil)
         p.hp = p.max_hp = self.hp
         p.spells_on = {}
@@ -594,6 +798,15 @@ class Gates:
             return None
         ab = {int(a[0]): a[1] for a in sp.get("abils") or [] if len(a) >= 2 and a[0] is not None}
         here = tuple(p.room)
+        tm = p.__dict__.setdefault("timers", {})
+        if int(ab.get(153) or 0):
+            tm.pop(int(ab[153]), None)               # (153: takes that spell off you — the pyramid's 687)
+        if int(ab.get(151) or 0) and int(sp.get("Dur") or 0) and not int(ab.get(141) or 0):
+            # a timed spell whose end casts the next (685 'timer' → 686 throws you out of the pyramid)
+            tm[int(n)] = (time.time() + int(sp["Dur"]) * self.round_secs, int(ab[151]))
+            if SPELL_LINES.get(sp.get("Name")):
+                out.append(SPELL_LINES[sp["Name"]])
+            return None
         if int(ab.get(140) or 0):
             return (int(ab.get(141) or here[0]), int(ab[140]))
         if int(ab.get(148) or 0):
@@ -718,7 +931,14 @@ class Gates:
                     if r and dd in r.exits:
                         self.open_exit(room, dd, "remoteaction")
             elif verb == "teleport" and a:
-                return ((a[1] if len(a) > 1 and a[1] else here[0]), a[0])
+                to = ((a[1] if len(a) > 1 and a[1] else here[0]), a[0])
+                rest = segs[segs.index(seg) + 1:]
+                if any(x and x.split()[0].lower() == "teleport" for x in rest):
+                    r = self.line(p, rest, out, depth + 1)     # (686: a pit room, then on down into the cavern)
+                    return r if isinstance(r, tuple) else to
+                return to
+            elif verb == "message" and a and a[0] in MESSAGES:
+                out.append(MESSAGES[a[0]])
             elif verb == "cast" and a:
                 r = self.cast(p, a[0], out, depth + 1)
                 if r is not None:
@@ -758,6 +978,26 @@ class Gates:
 
     def tick(self, p):
         """Each second: a boat that's arrived puts you ashore. Lines to show (the new room)."""
+        tm = getattr(p, "timers", None) or {}
+        for num, (due, end) in list(tm.items()):
+            if time.time() >= due:
+                tm.pop(num, None)
+                out = []
+                land = self.cast(p, end, out)
+                if land is not None and land in self.w.rooms:
+                    self.note("timer ran out", p.room, f"{num} → {land[0]}/{land[1]}")
+                    p.room = land
+                    p.combat, p.resting = None, False
+                    return out + [self.sim.render(p)]
+                return out
+        if self.room_spell_secs and time.time() - getattr(p, "room_spell_at", 0) >= self.room_spell_secs:
+            p.room_spell_at = time.time()
+            out, was = [], tuple(p.room)
+            self.arrive(p, out)
+            if tuple(p.room) != was:
+                return out + [self.sim.render(p)]
+            if out:
+                return out
         v = getattr(p, "voyage", None)
         if v and time.time() >= v[0]:
             p.voyage = None
@@ -822,6 +1062,52 @@ class Gates:
                     return
         out.append("You cannot buy that here.")
 
+    def _shops_here(self, p):
+        r = tuple(p.room)
+        return [sh for sh in self.w.shops.values() if r in [tuple(x) for x in sh.get("rooms") or []]]
+
+    def counter(self, p, parts, out):
+        """(errands_sim, 2026-12-01) the bank and the shop counter: 'deposit N|all', 'withdraw N', 'balance' in a
+        bank (MME ShopType 7), 'sell <item>' in a shop that stocks it (half the base price)."""
+        here = tuple(p.room)
+        shops = self._shops_here(p)
+        if parts[0] in ("deposit", "withdraw", "balance"):
+            if not any(sh.get("type") == 7 or "bank" in (sh.get("name") or "").lower() for sh in shops):
+                out.append("You must be in a bank to do that.")
+                return
+            if parts[0] == "balance":
+                out.append(f"Your account balance is {p.bank} copper farthings.")
+                return
+            arg = parts[1] if len(parts) > 1 else ""
+            have = p.cash if parts[0] == "deposit" else p.bank
+            n = have if arg == "all" else int(arg) if arg.isdigit() else 0
+            if n <= 0 or n > have:
+                out.append("You don't have that much!" if parts[0] == "deposit" else
+                           "You don't have that much in the bank!")
+                return
+            if parts[0] == "deposit":
+                p.cash, p.bank = p.cash - n, p.bank + n
+                out.append(f"You deposit {n} copper farthings.")
+            else:
+                p.cash, p.bank = p.cash + n, p.bank - n
+                out.append(f"You withdraw {n} copper farthings.")
+            self.note(parts[0], here, str(n))
+            return
+        num = self.item_named(p, parts[1:])
+        if num is None:
+            out.append("You don't have that.")
+            return
+        for sh in shops:
+            if any(int(row[0]) == num for row in sh.get("stock") or []):
+                it = self.w.items.get(num) or {}
+                pay = int(it.get("price") or 0) * COPPER[min(4, max(0, int(it.get("currency") or 0)))] // 2
+                p.items[num] -= 1
+                p.cash += pay
+                out.append(f"You sold {self.w.item_name(num)} for {pay} copper farthings.")
+                self.note("sold", here, self.w.item_name(num))
+                return
+        out.append("The shopkeeper won't buy that." if shops else "You cannot sell that here.")
+
     def too_dark(self, p, r) -> bool:
         return self.dark_at is not None and r is not None and int(r.light or 0) <= self.dark_at \
             and getattr(p, "lit_until", 0) < time.time()
@@ -857,6 +1143,9 @@ class Gates:
             return out
         if parts[0] == "buy" and len(parts) > 1:
             self.buy(p, " ".join(parts[1:]), out)
+            return out
+        if parts[0] in ("deposit", "withdraw", "sell", "balance"):
+            self.counter(p, parts, out)
             return out
         if parts[0] == "ask" and len(parts) >= 3 and self.ask(p, parts, out):
             if out and out[-1] == "__moved__":
@@ -1013,6 +1302,31 @@ async def handle(sim: Sim, reader, writer):
         w("Enter your password: ")
         await line()
         w(f"\x1b[2J{YE}Entering the Realm as {user}...{RS}\n")
+        p.name = (user.split() or ["Tester"])[0].capitalize()
+        for k, v in (sim.player_opts.get(p.name) or {}).items():
+            setattr(p, k, v)                         # (party play: a lower-level member, another class)
+        if p.name in sim.last_room:
+            p.room = sim.last_room[p.name]           # back where you logged off
+        for k, v in (sim.kept.get(p.name) or {}).items():
+            setattr(p, k, v)
+
+        loop_ = asyncio.get_running_loop()
+
+        def push(lines):
+            txt = "\n" + "\n".join(lines) + "\n" + sim.prompt(p)
+            try:
+                same = asyncio.get_running_loop() is loop_
+            except RuntimeError:
+                same = False
+            if same:
+                w(txt)
+            else:
+                loop_.call_soon_threadsafe(w, txt)   # (a test moving a player from its own thread)
+        p.push = push
+        for q in sim.players:
+            if q is not p and q.online and q.name:
+                sim.tell(q, f"{p.name} just entered the Realm.")
+        sim.tell_room(p.room, f"{p.name} walks into the room from nowhere.", but=(p,))   # (logged back in here)
         w(sim.render(p) + "\n" + sim.prompt(p))
 
         async def ticker():
@@ -1078,6 +1392,14 @@ async def handle(sim: Sim, reader, writer):
             out = []
             parts = low.split()
             d = norm_dir(parts[0]) if len(parts) == 1 else (norm_dir(parts[1]) if parts and parts[0] == "go" and len(parts) > 1 else None)
+            was = tuple(p.room)
+            sim.cmdlog.append((time.time(), p.name, cmd))   # (what each player typed, for the tests)
+            del sim.cmdlog[:-2000]
+            pc = sim.party_cmd(p, cmd.strip(), low, parts) if low else None
+            if pc is not None:
+                w("\n".join(pc) + ("\n" if pc else "") + sim.prompt(p))
+                await writer.drain()
+                continue
             text_ex = next((e for e in sim.world.room(p.room).exits.values() if e.accepts(low)), None) if low else None
             gl = sim.gates.command(p, cmd, low, parts, d, user) if (getattr(sim, "gates", None) is not None
                                                                      and low) else None
@@ -1224,7 +1546,9 @@ async def handle(sim: Sim, reader, writer):
                         out.append(f"ManaRegen(145)             {roll}")
                     if sc:
                         out.append(f"SpellCasting(70)           {sc}")
-                    out += ["", "GrantedAbilities", "ManaRegen(145)             5", ""]
+                    out += ["", "GrantedAbilities", "ManaRegen(145)             5"]
+                    out += [f"Quest{k}({k})".ljust(27) + str(v) for k, v in sorted((getattr(p, "abil", None) or {}).items())
+                            if int(k) != 145] + [""]      # (quest flags the gates gave: DaoLord 134 for the pyramid)
             elif low in ("ntap", "flux", "nity"):
                 import time as _t
                 rng = {"flux": (-100, 150), "ntap": (-100, 188), "nity": (-25, 75)}[low]
@@ -1248,7 +1572,11 @@ async def handle(sim: Sim, reader, writer):
                 w("Goodbye!\n")
                 break
             else:
-                if len(parts) == 2 and parts[1] in ("miserable", "lyra"):
+                if cmd.strip().startswith("@"):
+                    # the realm says what it doesn't know as a command ('@party go vortex' is heard by the room)
+                    sim.tell_room(p.room, f'{p.name} says "{cmd.strip()}"', but=(p,))
+                    out.append(f'You say "{cmd.strip()}"')
+                elif len(parts) == 2 and parts[1] in ("miserable", "lyra"):
                     out.append(f"You cast {parts[0]} on {parts[1].capitalize()}!")
                 else:
                     out.append("Huh?")
@@ -1259,10 +1587,14 @@ async def handle(sim: Sim, reader, writer):
                 await asyncio.sleep(md)                      # (gates' move_delay: the real realm's pace per room)
             w("\n".join(out) + "\n" + sim.prompt(p))
             await writer.drain()
+            if tuple(p.room) != was:
+                sim.moved(p, was, d if d and not getattr(p, "voyage", None) else None, low)
         tk.cancel()
-    except (ConnectionError, asyncio.IncompleteReadError, ConnectionResetError):
+        p.quit = True
+    except (ConnectionError, asyncio.IncompleteReadError, ConnectionResetError, OSError):
         pass
     finally:
+        sim.logged_off(p)
         writer.close()
 
 

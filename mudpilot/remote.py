@@ -1269,8 +1269,11 @@ class RemoteControl:
             self.s.log(f"{s} sent @join, but I'm running my loop and just invited them — not joining (they follow me)")
             return None
         last = getattr(self, "_joined", {})
-        if time.time() - last.get(s.lower(), 0) < 15:
+        if time.time() - last.get(s.lower(), 0) < 15 and \
+                getattr(b.x, "_party_broke_at", 0) < last.get(s.lower(), 0):
             return None                              # joined them just now (their invite, then their @join)
+            # (…unless the party broke since: a portal straight after a regroup — party sim 2026-12-01: the next
+            #  invite was "joining" in the log but no 'join' went out, 15 s more until the leader asked again)
         last[s.lower()] = time.time()
         self._joined = last
         # 0.8.227.10 (Dan: Revolution PVE "requires hands on just to get him to follow every time we go a portal or

@@ -51,11 +51,15 @@ report._LOOP_ERRS.clear()
 report.loop_error(caught(), s.log, now=2000.0)
 check("Session.log -> the log file", lines and "Error: KeyError" in lines[-1])
 
-# a background thread's crash
+# a background thread's crash (Python's own hook, which the new one passes it on to, is swapped for a quiet one:
+# its printed traceback made runall.py count this test as failed — suite_speed 2026-12-01)
+passed_on = []
+threading.excepthook = lambda args: passed_on.append(args.exc_type)
 report.install_error_hooks()
 t = threading.Thread(target=boom, name="tester")
 t.start(); t.join()
 text = open(errlog, encoding="utf-8").read()
 check("thread crash in errors.log", "Traceback" in text.partition("(thread tester)")[2])
+check("…and still passed on to the hook before it", passed_on == [KeyError])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

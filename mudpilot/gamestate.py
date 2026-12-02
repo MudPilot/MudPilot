@@ -424,7 +424,7 @@ class GameState:
             return
         m = re.match(r"^(?:l|lo|loo|look)\s+(\w+)$", low)
         if m and norm_dir(m.group(1)):
-            self.pending.append(("peek", None, before))
+            self.pending.append(("peek", norm_dir(m.group(1)), before))
             return
         m = re.match(r"^(?:go\s+)?(\w+)$", low)
         if m and norm_dir(m.group(1)):
@@ -1047,6 +1047,40 @@ class GameState:
                 return e
         return None
 
+    def _pick_display_entry(self, name, shown):
+        """Which waiting command does this room display answer? The oldest — except when a look (Enter) and a peek
+        ('l d', sent on "You hear movement to the down") are both waiting: the game doesn't always answer them in the
+        order sent. Grimor (0.8.227.20, 12-02): the room below came back first, was taken as ours, and the bot attacked
+        its big giant rat from upstairs ('Your command had no effect.'), while our real room went down as the peek.
+        Tell them apart by what's shown: our room's name + exits, or the room the peek looks into."""
+        kinds = ("move", "look", "peek")
+        waiting = [e for e in self.pending if e[0] in kinds]
+        if len(waiting) < 2 or waiting[0][0] not in ("look", "peek"):
+            return self._pop_display_entry()
+        first = waiting[0]
+        other = next((e for e in waiting[1:] if e[0] in ("look", "peek") and e[0] != first[0]), None)
+        if other is None:
+            return self._pop_display_entry()
+        peek = first if first[0] == "peek" else other
+        w, cands = self.world, list(self.candidates or [])
+        if cands:
+            here = any(w.match_room(k, name, shown) for k in cands)
+            d = peek[1]
+            there = bool(d) and any(w.match_room(n, name, shown) for n in
+                                    (w.neighbor(k, d) for k in cands) if n)
+        else:
+            v = self.view
+            if not (v and v.exits is not None and v.name and v.name != "?"):
+                return self._pop_display_entry()
+            here = v.name.lower() == name.lower() and set(v.exits) == set(shown or ())
+            there = not here
+        want = "peek" if (there and not here) else "look" if (here and not there) else None
+        if want is None or want == first[0]:
+            return self._pop_display_entry()
+        pick = other
+        self.pending.remove(pick)
+        return pick
+
     def _move_failed(self, text):
         # the oldest pending move (or a look into a direction that isn't there) did not happen
         for i, e in enumerate(self.pending):
@@ -1179,7 +1213,7 @@ class GameState:
                     name = text.strip()
                     break
         view = RoomView(name or "?", shown, monsters, items, players, time.time(), closed)
-        entry = self._pop_display_entry()
+        entry = self._pick_display_entry(name or "", shown)
         if entry and entry[0] == "peek":
             # looking into the next room: keep it apart, it isn't where we are
             self.peek_view = view

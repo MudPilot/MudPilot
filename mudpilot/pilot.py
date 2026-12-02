@@ -461,11 +461,15 @@ class Pilot:
             return None
         cands = [tuple(c) for c in cands]
         g = getattr(self, "_guess", None)
+        to_ = getattr(self.a, "_step_timeouts", 0)
         if not g or g["cands"] != frozenset(cands):
-            g = self._guess = {"cands": frozenset(cands), "room": None, "fails": self.st.move_failed, "out": set()}
-        elif g["room"] and self.st.move_failed > g["fails"]:
-            g["out"].add(g["room"])                  # the step from it didn't go: not that one
-            g["fails"] = self.st.move_failed
+            g = self._guess = {"cands": frozenset(cands), "room": None, "fails": self.st.move_failed, "out": set(),
+                               "to": to_}
+        elif g["room"] and (self.st.move_failed > g["fails"] or to_ > g.get("to", to_)):
+            # the step from it didn't go — or got no answer the tracker reads as a move: a stock board's "Huh?" to
+            # a guessed room's 'go path' (stock_walk 2026-12-01: 'Step timed out — refreshing' for 150 s)
+            g["out"].add(g["room"])                  # not that one
+            g["fails"], g["to"] = self.st.move_failed, to_
         left = [c for c in cands if c not in g["out"] and c != tuple(self.target or ())]
         if not left:
             return None

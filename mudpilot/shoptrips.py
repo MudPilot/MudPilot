@@ -158,12 +158,18 @@ class ShopTrips:
         if not here:
             return None, None
         best = None
-        for r in rooms:
-            rt = b.plan_route(here, r) if r != here else []
-            if rt is None or len(rt) > limit:
-                continue
-            if best is None or len(rt) < best[1]:
-                best = (r, len(rt))
+        # (errands_sim 2026-12-01: weighing every bank wrote "Go to: careful — … 8 dangerous lair(s), e.g. Dirt Path
+        #  17/4" for a bank 5 rooms away, and used up that note's 2 minutes for the real walk)
+        b._quiet_plan = True
+        try:
+            for r in rooms:
+                rt = b.plan_route(here, r) if r != here else []
+                if rt is None or len(rt) > limit:
+                    continue
+                if best is None or len(rt) < best[1]:
+                    best = (r, len(rt))
+        finally:
+            b._quiet_plan = False
         return best if best else (None, None)
 
     # ------------------------------------------------------------ what's needed
@@ -200,9 +206,14 @@ class ShopTrips:
     def _note_result(self, t):
         """0.8.201, bug hunt: out of cash, out of stock, or the shop won't take it — the trip changed nothing, and
         the next lap went straight back for the same thing, forever. Remember it for FAIL_COOLDOWN."""
-        if not t.get("checked") or t.get("kind") not in ("buy", "sell", "deposit"):
+        if not t.get("checked") or t.get("kind") not in ("buy", "sell", "deposit", "withdraw"):
             return
         st, now = self.s.state, time.time()
+        if t["kind"] == "withdraw":
+            # (errands_sim 2026-12-01: an empty account read "withdraw done" and the walk went on to the shop broke)
+            if st.wealth is not None and t.get("wealth0") is not None and st.wealth <= t["wealth0"]:
+                self.s.log("Trip: the bank gave nothing — not enough in the account?")
+            return
         failed = self._failed = {k: v for k, v in (getattr(self, "_failed", None) or {}).items()
                                  if now - v < self.FAIL_COOLDOWN}
         if t["kind"] == "deposit":
@@ -368,7 +379,8 @@ class ShopTrips:
         self._withdrew = {**last, key: time.time()}
         cmd = (cfg.withdraw_cmd or "withdraw {copper}").replace("{copper}", str(amt))
         self.trip = {"kind": "withdraw", "room": room, "cmds": [cmd], "back": (mp, loop), "t": time.time(),
-                     "phase": "going", "next_at": 0, "why": f"{short:,} copper short for {why}", "after": after}
+                     "phase": "going", "next_at": 0, "why": f"{short:,} copper short for {why}", "after": after,
+                     "wealth0": self.s.state.wealth}
         r = self.s.world.room(room)
         self.s.log(f"Trip: {short:,} copper short for {why} on {key} — to the bank at "
                    f"{r.name if r else ''} ({room[0]}/{room[1]}) first")

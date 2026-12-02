@@ -6,7 +6,7 @@ from mudpilot import simserver, config
 from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
 from mudpilot.megamud_files import path_from_route
-PORT = 2440
+PORT = int(os.environ.get("PORT", 2440))   # (runall.py hands each test its own)
 world = WorldDB(config.WORLD_DB if hasattr(config, "WORLD_DB") else config.world_path("Main"))
 sim = simserver.Sim(world, seed=11, mob_rate=0.35)
 def run_server():

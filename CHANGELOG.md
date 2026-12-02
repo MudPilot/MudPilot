@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.21
+
+- **Other BBSes draw right.** The "where's your cursor?" logon check (Synchronet, Mystic…) is answered, odd escape codes no longer show as junk or hold back a login prompt, and full-screen ANSI pages (menus, train stats, Paradigm's title art) draw like a real terminal.
+- **PvP:** a player hitting you is noticed whatever verb the game uses ("Vendor whaps you" was missed), and with "Hang up on PvP" off an attack is also written to the log.
+- **Stock boards (no `pro`):** a Go to from a room that looks like others plans from the likeliest one instead of refusing (up to 12 look-alikes), a wrong guess is ruled out when its step times out, and Alt+R past a boss covers that boss for the rest of the walk (the Bloody Executioner stopped the walk in each of his 18 rooms).
+- **Party:** a follower that was left behind sends `@ok` once it's back with the leader (the leader stood 45 s waiting), a new invite after a party break is joined straight away, the leader's wait for the party restarts after a boat trip, and a leader held a room or two from a member asks @where after a minute.
+- **Errands:** after buying an item the Go to no longer gets stuck on a different way that needs a key you don't have, a shop trip with no money and none in the bank stops at once and says why instead of walking there broke, and choosing the nearest bank or shop no longer logs false danger warnings.
+- **Pyramid (party):** a party quest-flag question left over from the start of the climb no longer restarts the old Go to after a stop (the 'then on to 12/2085' leg was lost), and the pyramid timer's hurry isn't dropped on a room the tracker can't name.
+- **Look on sound:** when the game answers the look into the next room before your own room, the next room's monsters are no longer taken as being with you (it attacked a monster in the room below — "Your command had no effect.").
+- The Log and Conversations panes keep the last 10,000 lines, so a run of several days doesn't keep growing in memory.
+
 ## 0.8.227.20
 
 - **Go to plans faster.** Choosing a Go to location starts walking sooner: the map search is about twice as fast with exactly the same routes, the raft-shop check only runs when it can matter, and the first Go to after logging in no longer works out every lair's danger first (that's done in the background once your armour is read).

@@ -47,7 +47,7 @@ check(f"Combat off with the priest there: fights it anyway ({b.status})", held a
 st.auto_combat = True
 
 # ---- walked: the practice server's priest stands in 16/356 and 'go hole' fails while he's there
-PORT = 2493
+PORT = int(os.environ.get("PORT", 2493))   # (runall.py hands each test its own)
 real = WorldDB(DB)
 sim = simserver.Sim(real, seed=6, mob_rate=0, start=(16, 356), gates={"kit": [1281], "level": 55})
 def run_server():

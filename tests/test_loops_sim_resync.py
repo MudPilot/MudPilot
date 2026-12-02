@@ -20,7 +20,7 @@ def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n, flush=True)
 real = WorldDB(DB)
 A, B, C = (14, 9813), (14, 9823), (14, 9827)
-port = 2487
+port = int(os.environ.get("PORT", 2487))   # (runall.py hands each test its own)
 sim = simserver.Sim(real, seed=5, mob_rate=0, start=A, gates={"level": 55, "strength": 250, "cash": 5000000})
 def run_server():
     async def go():

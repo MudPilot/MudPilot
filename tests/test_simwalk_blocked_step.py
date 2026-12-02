@@ -15,7 +15,7 @@ DB = os.path.join(here, "mudpilot", "bundled", "Paradigm.db")
 ok = True
 def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n, flush=True)
-PORT = 2497
+PORT = int(os.environ.get("PORT", 2497))   # (runall.py hands each test its own)
 A, B = (1, 1), (1, 16)
 real = WorldDB(DB)
 sim = simserver.Sim(real, seed=11, mob_rate=0, start=A)

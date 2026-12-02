@@ -22,7 +22,7 @@ CASES = os.path.join(here, "tests", "sweep_cases.json")
 REPORT = os.path.join(here, "tests", "sweep_report.txt")
 SIM_OK = {"normal", "door", "hidden", "text", "trap", "cmd"}       # what the practice server can walk
 INTERESTING = {"door", "hidden", "text", "trap"}
-PORT = 2431
+PORT = int(os.environ.get("PORT", 2431))   # (runall.py hands each test its own)
 
 
 def rname(w, k):

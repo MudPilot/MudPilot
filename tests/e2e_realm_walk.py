@@ -443,7 +443,7 @@ def main():
     ap.add_argument("--repeat", type=int, default=1, help="--mode to: walk each start this many times")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--level", type=int, default=55)
-    ap.add_argument("--port", type=int, default=2450)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 2450)))
     ap.add_argument("--tag", default="")
     ap.add_argument("--kit", default="golden idol,rope and grapple",
                     help="items carried at the start of each walk; 'keyring' adds every key / item an exit needs")

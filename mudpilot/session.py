@@ -792,6 +792,8 @@ class Session:
                 self._probe_at = 0
                 for segs in self.ansi.feed(data):
                     self._line(segs)
+                while self.ansi.screen.replies:      # a terminal's answers (ESC[6n cursor position — BBS logon checks)
+                    self.telnet.send_raw(self.ansi.screen.replies.pop(0).encode("ascii"))
                 if self.ansi.clear_requested:
                     self.ansi.clear_requested = False
                     self.on_clear()

@@ -527,7 +527,9 @@ class Comeback:
             if now - ls[1] < secs:
                 continue
             moved = hist[::-1].index(ls[0]) if ls[0] in hist else 99    # rooms we've been to since
-            if moved < 3:
+            # (…but not for ever: standing still a room or two from where we last saw them — held by their @wait —
+            #  it never asked at all; party sim 2026-12-01)
+            if moved < 3 and now - ls[1] < 2 * secs:
                 continue                             # only a step or two ahead: they're catching up
             done = self.__dict__.setdefault("_scatter_asked", {})
             if now - done.get(n.lower(), 0) < 120:

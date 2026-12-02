@@ -1123,6 +1123,9 @@ class Automation:
                 self.walking = False
                 return
         self._await_inv = None
+        pf_ = getattr(self, "partyflags", None)
+        if pf_ is not None and pf_.asking and pf_.asking.get("mp") is not mp:
+            pf_.asking = None                        # (a walk that set off another way: that flag question is moot)
         self.path = mp
         self.loop = mp.is_loop if loop is None else loop
         self.walking = True
@@ -1668,7 +1671,7 @@ class Automation:
 
     def _danger_note(self, route, target):
         """Say so when the only way still goes through a lair that would maul you."""
-        if not route or not getattr(self.s.world, "danger_fn", None):
+        if not route or not getattr(self.s.world, "danger_fn", None) or getattr(self, "_quiet_plan", False):
             return
         bad = [ex.to for ex in route if ex.to != tuple(target) and self.danger_room(ex.to)]
         if bad and self.ready("danger_note", 120):
@@ -1730,7 +1733,10 @@ class Automation:
         memo = self.__dict__.setdefault("_way_memo", {})
         hit = memo.get(tk)
         lvl, avoid = self.route_level(), (frozenset(self.avoid_set()) | self._dry_keep(target)) or None
-        if hit and time.time() - hit[0] < 600:
+        # (errands_sim 2026-12-01: only while still on the way it chose — after an errand's detour (the rope at the
+        #  Musty Store, 8/486) the old choice re-routed from there went through the Dark Tower's glowing-key door:
+        #  "Not walking …: you need glowing key". Off it: weigh the ways again from here)
+        if hit and time.time() - hit[0] < 600 and (len(hit) < 3 or tuple(here) in hit[2]):
             if hit[1] is None:
                 return route
             alt = w.route(here, target, level=lvl, have=set(hit[1]) | have, avoid=avoid)
@@ -1749,7 +1755,7 @@ class Automation:
                 break
             costs = {n: (self._item_cost(n, target) or float("inf")) for n in need}
             pool.discard(max(costs, key=costs.get))   # the dearest item: what's the way without it?
-        memo[tk] = (time.time(), best_have)
+        memo[tk] = (time.time(), best_have, frozenset([tuple(here)] + [tuple(ex.to) for ex in best]))
         if best is not route:
             need = self._route_items(here, best, have)
             self.log(f"Go to: the cheapest way counts what it needs — {len(best)} rooms"
@@ -1989,7 +1995,7 @@ class Automation:
                 return route                         # no sensible dry way: the raft
             more = self._needy_rooms(here, alt, carry)
             if not more:
-                if self.ready("dry_route_note", 30):
+                if not getattr(self, "_quiet_plan", False) and self.ready("dry_route_note", 30):
                     if short is None:
                         short = self._no_room_on(here, route, carry)
                     self.log(f"Going round the water ({len(alt)} rooms instead of {len(route)}) — no raft needed"
@@ -2490,8 +2496,30 @@ class Automation:
                     self.send("")
                 self.status = "Finding out which room this is — then going"
                 return True
-            self.no_route_msg = "MudPilot isn't sure which room you're in — press Enter (look) and try again."
-            self.log("Can't route: current room unknown — looked and still can't tell. Press Enter, then Go to again.")
+            cands = sorted({tuple(c) for c in (self.st.candidates or [])})
+            if 2 <= len(cands) <= 12 and not isinstance(target, (set, frozenset)):
+                # stock_walk 2026-12-01: a board with no 'pro' (stock) and a look-alike room (Rocky Trail, Blackwood
+                # Street…): every Go to from it said "press Enter and try again" — which can't help. Plan from one of
+                # them; the pilot keeps the others (_likeliest) and the next room shows which it was.
+                try:
+                    dm_ = self.s.world.dist_map(tuple(target), level=self.route_level(), have=self.every_item(),
+                                                reverse=True)
+                except Exception:
+                    dm_ = {}
+                # (the one nearest the target on the plain map: a far twin's plan can need an errand — rope for
+                #  Rocky Path 6/93 — that the real room doesn't, and the errand's own Go to guesses again, round and round)
+                left_ = [c for c in cands if c != tuple(target) and (not dm_ or c in dm_)]
+                here = min(left_, key=lambda c: (dm_.get(c, 0), c)) if left_ else None
+                if here is not None:
+                    self.log(f"Go to: can't tell which of {len(cands)} look-alike rooms this is — starting from "
+                             f"{here[0]}/{here[1]}; the next room will show which")
+        if not here:
+            many = len(self.st.candidates or []) > 12
+            self.no_route_msg = ("MudPilot isn't sure which room you're in — " +
+                                 ("walk a room or two (so it can tell which look-alike this is) and try again."
+                                  if many else "press Enter (look) and try again."))
+            self.log("Can't route: current room unknown — looked and still can't tell. " +
+                     ("Walk a room or two, then Go to again." if many else "Press Enter, then Go to again."))
             return False
         if not isinstance(target, (set, frozenset)) and self._sea_goto(here, target, then, ask):
             return True
@@ -3273,6 +3301,11 @@ class Automation:
         'Checking your inventory…' and it walked off seconds later)."""
         self._pending_goto = self._pending_abil = None
         self._goto_retry = self._await_inv = self._goto_after_who = None
+        if getattr(self, "partyflags", None) is not None:
+            # (pyramid party sim, 2026-12-01: a quest-flag question left over from the start of the trip — the errand
+            #  had set off anyway — fired on Revolution's @stop and walked the old 278-step Go to 12/2005 from the
+            #  desert; the key errand's 'then on to 12/2085' was lost and the party stood at the key)
+            self.partyflags.asking = None
         if (getattr(self, "_boat", None) or {}).get("goto"):
             self._boat = None                        # (a Go to waiting for the ship to land)
         self._stop_seq = getattr(self, "_stop_seq", 0) + 1
@@ -3386,6 +3419,7 @@ class Automation:
         self._boss_hold = None
         if not getattr(getattr(self.s, "bosshunt", None), "active", None):
             self._boss_ok = None                     # (Alt+R walked in for that walk, not for the rest of the session)
+            self._boss_go = None
         if hasattr(self, "x"):
             self.x.waiting_on = []                   # nothing walking, nothing to wait for
             self.x._wait_since = 0.0
@@ -3576,7 +3610,8 @@ class Automation:
         gr = getattr(self, "_goto_retry", None)
         if gr and self.walking:
             self._goto_retry = None             # a walk started meanwhile: that one wins
-        elif gr and (st.room or now - gr["t"] > 15):
+        elif gr and (st.room or now - gr["t"] > 15 or (now - gr["t"] > 3 and self.locate_off()
+                                                       and len(st.candidates or []) > 1)):
             self._goto_retry = None
             tg, th, ak = gr["args"]
             self.replan(tg, th, ak, retry=False, looked=True)   # room known now: go, worked out off the window's
@@ -4115,7 +4150,9 @@ class Automation:
             h["ups"] = h.get("ups", 0) + 1           # made it up a level
             h["up_from"] = None
             self.log(f"Pyramid: up to level {h['ups'] + 1}")
-        if now > h["until"] or (h.get("seen") and v and v.name not in ("(dark)", "") and v.name.lower() != h["area"]) or \
+        # ('?' = a room block the tracker couldn't name: a party telepath landing mid-move did that on level 1 in the
+        #  pyramid sim, 2026-12-01, and the timer was dropped 6 s after it started. Only a real room name means we're out)
+        if now > h["until"] or (h.get("seen") and v and v.name not in ("(dark)", "", "?") and v.name.lower() != h["area"]) or \
                 h.get("ups", 0) >= 2:
             self._hurry = None
             self._no_rest_until = 0
@@ -8268,6 +8305,7 @@ class Automation:
             # waiting for the result of the last move
             if now - self._step_sent_at > cfg.step_timeout:
                 self.log("Step timed out — refreshing")
+                self._step_timeouts = getattr(self, "_step_timeouts", 0) + 1   # (pilot._likeliest: not that one)
                 st.pending.clear()
                 self._expect_seq = None
                 self.send("")
@@ -9258,6 +9296,14 @@ class Automation:
         if st.room == bt["land"] or now > bt["until"]:
             if st.room == bt["land"]:
                 self.log("Landed")
+                b_ = getattr(self, "_bring", None)
+                if b_:
+                    # the party sailed with us: their wait to come through starts now, not at boarding (party sim
+                    # 2026-12-01: on landing they were 'not through' after 20 s at sea and got '@do secure passage
+                    # to terra fuego' — the boat ticket again, on the far pier)
+                    if getattr(self.x, "_party_broke_at", 0) >= b_["t"] - 1:
+                        b_["broke"] = True
+                    b_["t"] = now
             self._boat = None
             self._expect_seq = None
             st.pending.clear()
@@ -10579,7 +10625,8 @@ class Automation:
         want = self._goal_bosses({gt}) if gt and self.path and self.path.title.startswith("Go to ") else set()
         bosses = [b for b in bosses if b["name"].lower() not in skip and not self._is_hunted(b)
                   and b.get("exp", 0) > 0 and self.hostile(b)     # not the boatman or a shopkeeper
-                  and not self._boss_dead(b) and b["num"] not in want]     # (or the boss this Go to is for)
+                  and not self._boss_dead(b) and b["num"] not in want     # (or the boss this Go to is for)
+                  and not self._boss_said_go(b)]
         if not bosses:
             return False
         pct = int(getattr(cfg, "boss_stop_pct", 40) or 0)
@@ -10721,9 +10768,25 @@ class Automation:
             return False
         return left is not None and left > 0
 
+    BOSS_GO_SECS = 300
+
+    def _boss_said_go(self, b) -> bool:
+        """Alt+R went in for this boss on this walk a moment ago. stock_walk 2026-12-01: a wandering boss has a row of
+        rooms (the Bloody Executioner, 17/590-611 on the Winding Trail) — after Alt+R the walk stopped again before
+        each of the next ~20 ('Alt+R to go in' 11-24 times on one Go to). He's in one of them; you said go."""
+        g = getattr(self, "_boss_go", None)
+        return bool(g and self.path is not None and g[0] == self.path.title and b["num"] in g[1]
+                    and time.time() - g[2] < self.BOSS_GO_SECS)
+
     def resume_boss(self):
         """Walk into the boss room we stopped before."""
         if getattr(self, "_boss_hold", None):
+            try:
+                self._boss_go = (self.path.title if self.path else None,
+                                 {b["num"] for b in self.s.world.bosses_by_room().get(self._boss_hold) or []},
+                                 time.time())
+            except Exception:
+                self._boss_go = None
             self._boss_ok, self._boss_hold = self._boss_hold, None
             self.log("Going in")
             return True

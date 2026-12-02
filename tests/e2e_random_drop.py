@@ -11,7 +11,7 @@ from mudpilot.session import Session
 from mudpilot.worlddb import WorldDB
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 world = WorldDB(os.path.join(here, "mudpilot", "bundled", "Paradigm.db"))
-PORT = 2446
+PORT = int(os.environ.get("PORT", 2446))   # (runall.py hands each test its own)
 sim = simserver.Sim(world, seed=7, mob_rate=0, start=(9, 1182))
 sim.quest = {133: 4}
 
