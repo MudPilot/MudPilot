@@ -206,10 +206,12 @@ class GearWatch:
         self._tell(name, up, "picked up")
         if up[1] == "Weapon":
             return                                        # never wielded by itself
-        if cfg.gear_auto_wear and name not in self.pending_wear:
-            self.pending_wear.append(name)
-        if cfg.gear_auto_wear and self.pending_wear:
-            nm = self.pending_wear.pop(0)
-            self.s.log(f"Wearing the upgrade: {nm}")
-            self.s.send(f"wear {nm}", from_bot=True)
+        if cfg.gear_auto_wear:
+            # Wear the item that just came into the pack (0.8.227.21, Grimor): it used to pop the oldest queued
+            # name, and a room shown twice queued the same item twice ('get' sent twice, one "You don't see"),
+            # so every later pickup wore the previous upgrade ("You do not have … left unequipped") and the new
+            # one waited for the next pickup.
+            self.pending_wear = [p for p in self.pending_wear if p.strip().lower() != name.lower()]
+            self.s.log(f"Wearing the upgrade: {name}")
+            self.s.send(f"wear {name}", from_bot=True)
             self.s.send("i", from_bot=True)              # refresh what we wear

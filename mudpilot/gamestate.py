@@ -52,6 +52,7 @@ _TALK_RE = re.compile(r"^\s*\S+(?: \S+)? (?:gossips|says|telepaths|gangpaths|bro
 EXITS_RE = re.compile(r"^\s*Obvious exits?:\s*(.*)$", re.I)
 ALSO_RE = re.compile(r"^\s*Also here:\s*(.*)$", re.I)
 NOTICE_RE = re.compile(r"^\s*You notice\s+(.*?)\s*(?:here\.?)?\s*$", re.I)
+FOUND_RE = re.compile(r"^\s*You notice\s+(?!nothing\b)(.+?)\s+here\.\s*$", re.I)   # a 'search' answer
 EXP_RE = re.compile(r"^\s*You gain ([\d,]+) experience", re.I)
 HITS_RE = re.compile(r"Hits:\s*(\d+)\s*/\s*(\d+)", re.I)
 MANA_RE = re.compile(r"(?:Mana|Kai):\s*\*?\s*(\d+)\s*/\s*(\d+)", re.I)   # ("Mana: * 336/346" too)
@@ -571,7 +572,29 @@ class GameState:
         if self._spell_reading:
             self._finish_spells(self._spell_buf)
         self.dead = False
+        self._note_search_find(self._block)
         self._block = []
+
+    def _note_search_find(self, block):
+        """'You notice 356 silver nobles here.' on its own (no room display around it) is what a 'search' turned
+        up. The look after it doesn't list it (it's still hidden to everyone else), so loot() takes it from here
+        (Grimor, 2026-12-02: search found 356 silver, the re-look showed none, nothing picked it up)."""
+        if not block:
+            return
+        acc = None
+        for _segs, text in block:
+            t = text.strip()
+            if acc is not None and t:
+                acc += " " + t
+            elif t.lower().startswith("you notice"):
+                acc = t
+            if acc is not None and acc.endswith("."):
+                m = FOUND_RE.match(acc)
+                acc = None
+                if m:
+                    items = parse_item_list(m.group(1))
+                    if items:
+                        self.search_found = {"room": self.room, "items": items, "t": time.time()}
 
     def _scan_abil_table(self, text: str) -> bool:
         t = text.strip()

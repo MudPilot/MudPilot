@@ -267,6 +267,8 @@ class Settings:
     spell_round_secs: float = 4.5
     spell_cheap_below_exp: int = 0           # monsters worth less than this get the cheapest spell that works (0 = off)
     spell_fallback_melee: bool = True
+    overkill_mode: str = "off"           # nearly dead target: "off", "cheaper" (cheapest spell that still kills it) or "melee"
+    overkill_pct: int = 25               # ...once it has this % of its HP or less left (damage we dealt vs MME HP)
     auto_spells: bool = True             # pick from every attack spell the character knows
     spell_pick: str = "damage"           # "damage" or "damage per mana"
     aoe_safety: bool = True              # no area spells with a non-party player in the room / room unknown

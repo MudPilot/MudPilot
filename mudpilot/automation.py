@@ -4448,6 +4448,11 @@ class Automation:
         self._stall_check(now_)
         # Cast = single-target attack spells, Nuke = area spells (Dan, 2026-11-11: "nuke is aoe spells")
         nuke = (self.cast_on() or cfg.auto_nuke) and self.x.may_cast_attack()
+        if not nuke and self.x.last_cast_pending(float(cfg.spell_round_secs or 4.5) + 1.5):
+            # 'Max casts' just used up: let that last cast's round go off before the attack replaces it (Grimor
+            # 12-02, Max casts 1: "harm kobold thief" then "a kobold thief" at once — the spell never fired)
+            self.status = f"Letting the spell go off at {mobs[0][0]} before melee"
+            return
         n_mobs = len(mobs)
         area_ok = nuke and self.area_ok(n_mobs)
         mob = mobs[0]
@@ -4467,6 +4472,12 @@ class Automation:
                 self._pre_done = True
                 self.status = f"Opening with {cfg.pre_attack_spell}"
                 self.send(cfg.cast_cmd.format(short=cfg.pre_attack_spell, target=tgt))
+            return
+        # overkill (Grimor, 12-02): a nearly dead monster is finished with a cheaper spell or melee, not the big one
+        ok_ = self._overkill(mobs, rec, risky) if nuke else None
+        if ok_ == "melee":
+            nuke = False
+        elif ok_ == "cheaper" and self._overkill_cheaper(mobs, mob, rec, tgt):
             return
         # your own choice for this monster (Game Data → Monsters, double-click) beats everything automatic
         ov = self.monster_spell(rec)
@@ -4926,6 +4937,62 @@ class Automation:
             return self._round_mana(sp) / max(dmg, 1)
         return math.ceil(hp / per_cast) * max(1, int(sp.get("ManaCost") or 0))
 
+    def _overkill(self, mobs, rec, risky):
+        """Grimor (12-02): "a target mob hp overkill threshold to switch to melee". With one monster here that has
+        Overkill % of its HP or less left (its MME HP less the damage we've done to it), "melee" swings instead of
+        casting and "cheaper" casts the cheapest spell that should still kill it this round. Not for bosses or
+        dangerous fights (finish those fast); a caster that doesn't swing gets "cheaper" instead of "melee"."""
+        cfg = self.cfg
+        mode = (getattr(cfg, "overkill_mode", "off") or "off").lower()
+        if mode not in ("cheaper", "melee") or not rec or len(mobs) != 1 or risky or rec.get("boss"):
+            return None
+        cl = getattr(self.s, "combatlog", None)
+        left = cl.hp_left(rec) if cl else None
+        hp = int(rec.get("hp") or 0)
+        pct = max(0, min(100, int(getattr(cfg, "overkill_pct", 25) or 0)))
+        if left is None or not hp or left > hp * pct / 100:
+            return None
+        if mode == "melee" and (self._caster_only() or self._no_melee(rec) or
+                                (rec.get("name") or "").lower() in self._melee_immune_now()):
+            mode = "cheaper"
+        self._overkill_left = left
+        if mode == "melee" and self.ready("overkill_said", 20):
+            self.log(f"Finishing {rec['name']} with melee — about {left} HP left (Overkill under {pct}%)")
+        return mode
+
+    def _overkill_cheaper(self, mobs, mob, rec, tgt) -> bool:
+        """The cheapest single-target spell expected to do at least the HP it has left this round, if it's cheaper
+        than the spell going now. False = nothing cheaper will do: the normal pick carries on."""
+        from .spells import spell_kind
+        st, cfg, sb = self.st, self.cfg, self.s.spellbook
+        left = getattr(self, "_overkill_left", 0) or 0
+        avail = st.ma - cfg.spell_mana_reserve if st.max_ma else 10 ** 6
+        names = list(self.s.spell_candidates()) if cfg.auto_spells else list(cfg.attack_spells or [])
+        cur = self.s.world.spells.get(self._last_spell) if self._last_spell is not None else None
+        cur_cost = int((cur or {}).get("ManaCost") or 0) or 10 ** 6
+        best = None
+        for sp, rated, eff, ratio, c, src in sb.evaluate(names, rec, st.level or cfg.char_level,
+                                                         self.spellcasting(), cfg.spell_dmg_bonus):
+            cost = int(sp.get("ManaCost") or 0)
+            if spell_kind(sp) != "single" or eff < max(left, 1) or ratio < cfg.spell_min_pct / 100 or \
+                    cost > avail or cost >= cur_cost or sp.get("Number") in sb.refused or sb.useless(rec, sp) or \
+                    not self.spell_ok(sp, len(mobs)) or self.s.spell_too_low(sp):
+                continue
+            if best is None or cost < best[0]:
+                best = (cost, sp, eff, ratio)
+        if best is None:
+            return False
+        _cost, sp, eff, ratio = best
+        if self._last_spell != sp["Number"] and self.ready("overkill_said", 20):
+            self.log(f"Finishing {rec['name']} with {sp['Name']} — about {left} HP left (Overkill under "
+                     f"{int(getattr(cfg, 'overkill_pct', 25) or 0)}%)")
+        self._overkill_force = True
+        try:
+            self._cast_pick(sp, eff, ratio, f"finishing it, ~{left} HP left", mob, rec, tgt, len(mobs))
+        finally:
+            self._overkill_force = False
+        return True
+
     def _dial_back(self, got, rec, risky, mode, pick):
         """Spell efficiency: k steps down the ladder of usable single-target spells for this monster
         (the spell tuner decides k from how the fights go). Dangerous fights and bosses: hardest spell."""
@@ -5166,8 +5233,9 @@ class Automation:
         # keeps going at its monster while that's still here. Re-sending — because the room list came back
         # in a different order, or the picker now prefers another monster — only toggles *Combat Off* /
         # *Combat Engaged* and wastes the round.
+        ovk = getattr(self, "_overkill_force", False)       # (overkill: switching down mid-fight is the point)
         if st.in_combat and self._last_spell is not None and landing and \
-                (getattr(self, "_cast_area", False) or alive) and not same and not much_better and not area_stale:
+                (getattr(self, "_cast_area", False) or alive) and not same and not much_better and not area_stale and not ovk:
             cur = self.s.world.spells.get(self._last_spell) or {}
             cost = int(cur.get("ManaCost") or 0)
             if not st.max_ma or st.ma - cfg.spell_mana_reserve >= cost:
@@ -5176,7 +5244,7 @@ class Automation:
                          why="the game is repeating it — not re-sending")
                 return
         if st.in_combat and same_target and self._last_spell is not None and self._last_spell != sp["Number"] \
-                and now - getattr(self, "_cast_sent_at", 0) < 20 and not much_better and not area_stale:
+                and now - getattr(self, "_cast_sent_at", 0) < 20 and not much_better and not area_stale and not ovk:
             cur = self.s.world.spells.get(self._last_spell) or {}
             cost = int(cur.get("ManaCost") or 0)
             if not st.max_ma or st.ma - cfg.spell_mana_reserve >= cost:
@@ -5237,7 +5305,15 @@ class Automation:
             # the way are searched by the walker whatever this says ('search north' till it's found — _search_gate)
             if st.room != self._searched_room:
                 self._searched_room, self._search_left = st.room, max(int(cfg.search_count or 1), 1)
-            if getattr(self, "_search_left", 0) and self.ready("search", 2):
+                self._search_answered = True          # a new room's first search never waits on the last room's
+            if getattr(self, "_search_left", 0):
+                # Grimor, 2026-12-02: 'Search each room 2 times' searched only every 2nd room — a 2 s gap between
+                # searches skipped the next room and the walk moved on before the 2nd. Now: the next search goes as
+                # soon as the last one is answered (2 s at most), and the walk waits for this room's searches.
+                if not (getattr(self, "_search_answered", True) or self.ready("search", 2)):
+                    return True
+                self._cool["search"] = time.time()
+                self._search_answered = False
                 self._search_left -= 1
                 self.send("search")
                 if not self._search_left:
@@ -5394,6 +5470,18 @@ class Automation:
         if not (rd and rd[0] == "sent" and now - rd[1] > 4):
             return False
         granted = {str(aid): v for (src, aid), (v, t) in st.abil_rows.items() if src == "granted" and t >= rd[1]}
+        if (getattr(st, "abil_seen_at", 0) or 0) >= rd[1]:
+            # the board answered: a quest flag it didn't list isn't yours (any more). Grimor, 2026-12-02: an empty
+            # GrantedAbilities was never taken in, so flags from the character the window opened as (Qzyphus) stayed
+            # and Go to planned 'ask Jorah transport' (NeutralQuest 2+) — the game ignored it, over and over
+            stale = [k for k, (v, t) in st.abil_rows.items() if k[0] == "granted" and t < rd[1]]
+            for k in stale:
+                st.abil_rows.pop(k, None)
+            if stale:
+                self.s.world.forget_routes()
+            if not granted and cfg.known_abils:
+                cfg.known_abils = {}
+                self.s.on_settings_changed()
         if granted:
             old = dict(cfg.known_abils or {})
             cfg.known_abils = granted
@@ -6778,9 +6866,17 @@ class Automation:
     def loot(self) -> bool:
         st, cfg = self.st, self.cfg
         v = st.view
-        if not v or not v.items:
+        # what a 'search' just turned up here: the look after it doesn't list it (still hidden), so take it from the
+        # search answer (Grimor, 2026-12-02: 'You notice 356 silver nobles here.' and nothing picked it up)
+        sf = getattr(st, "search_found", None)
+        found = []
+        if sf and v and sf["room"] == st.room and sf["t"] > getattr(self, "_search_taken", 0) \
+                and time.time() - sf["t"] < 60:
+            have = {n.lower() for _q, n in (v.items or [])}
+            found = [(q, n) for q, n in sf["items"] if n.lower() not in have]
+        if not v or not (v.items or found):
             return False
-        if self._looted_seq == st.view_seq:
+        if self._looted_seq == st.view_seq and not found:
             return False
         lw = getattr(self, "_loot_wait", None)
         if lw and lw[1] > 0 and time.time() < lw[0]:
@@ -6802,7 +6898,9 @@ class Automation:
         in_stash = self.x.in_any_stash(st.room)
         errand_items = self.errands.wanted()
         dropped_coins, queued_w = False, 0      # queued_w: weight of the 'get's already asked for this look
-        for qty, name in v.items:
+        if found:
+            self._search_taken = sf["t"]        # asked for once; a refused 'get' isn't asked again every tick
+        for qty, name in list(v.items or []) + found:
             mc = re.match(r"^corpse of (.+?)[.!]?$", name.strip(), re.I)
             if mc and cfg.recover_corpse and (cfg.my_name or "").lower() in mc.group(1).lower() \
                     and self.ready("corpse", 30):
@@ -9445,7 +9543,7 @@ class Automation:
                                  r"^[a-z]+ (?:found|finds|discovers|uncovers)\b.*\b(?:exit|passage|door|way|opening)",
                                  re.I)          # (a party member helping search found it)
     SEARCH_NONE_RE = re.compile(r"^you notice nothing|^you (?:don'?t|do not) (?:find|notice|see) anything|"
-                                r"^you find nothing|^your search (?:reveals|turns up) nothing", re.I)
+                                r"^you find nothing|^your search (?:reveals|revealed|turns up|turned up) nothing", re.I)
 
     SEARCH_CHECK_AT = 3                  # searches before looking to make sure it's the right room
     SEARCH_MAX = 20                      # then keep going up to this many (Dan, 2026-11-02: "the exit is there" —
@@ -9545,6 +9643,8 @@ class Automation:
             # 2026-11-08: Buddy, half-ogre, low int — 'Search each room 4 times', but not once it's found)
             self._search_left = 0
             self.send("")
+        if self.SEARCH_NONE_RE.search(t):
+            self._search_answered = True             # auto Search: the next one can go now
         sw = getattr(self, "_search_wait", None)
         if not sw:
             return
@@ -10233,6 +10333,20 @@ class Automation:
         n = n + 1 if (last == key and here) else 0
         self._resends = (key, n)
         if n == 4:
+            # a talk/command teleport behind a quest flag ('ask Jorah transport', NeutralQuest 2+) that does nothing:
+            # the game ignores it without a word when the flag isn't yours — no use asking 4 more times. Go round it
+            # (its other wordings too) and read the flags again (Grimor, 2026-12-02)
+            w_ = self.s.world
+            r_ = w_.room(here)
+            ex_ = next((ex for ex in (r_.exits.values() if r_ else ())
+                        if ex.dir.lower() == str(move).lower() or ex.accepts(str(move))), None)
+            if ex_ is not None and ex_.kind == "text" and w_.ABIL_GATE_RE.search(ex_.etype or ""):
+                self._quest_poke = time.time()
+                self._resends = (None, 0)
+                if self.route_around(here, ex_.dir, f"'{move}' from {here[0]}/{here[1]} did nothing (4 tries) — "
+                                                    "it needs a quest flag you may not have"):
+                    return True
+                self._resends = (key, n)
             self.log(f"'{move}' from {here[0]}/{here[1]} hasn't moved me after 4 tries — looking around first")
             self.st.pending.clear()
             self._expect_seq = None

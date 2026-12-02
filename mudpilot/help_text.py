@@ -30,7 +30,7 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • Attack only if monsters ≥ / ≤ a count, never-attack and only-attack lists, and a spell per monster (Game Data → Monsters).
 • Area spells from N monsters (Combat tab), a pre-attack spell, max casts per fight.
 • Your weapon (or fists) having no effect on a monster stops it meleeing that one; spells still go.
-• New spells: Spells tab → "After a level-up, buy and read scrolls…" goes to the shops that stock scrolls for spells you can now learn, buys and reads them (lowest level first, with the cash you carry), then carries on. "Look for scrolls now" does it once."""),
+• New spells: Combat tab → "After a level-up, buy and read scrolls…" goes to the shops that stock scrolls for spells you can now learn, buys and reads them (lowest level first, with the cash you carry), then carries on. "Look for scrolls now" does it once."""),
 
     ("Training", """\
 • Settings → Loot → Training. Every switch is off until you tick it.

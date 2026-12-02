@@ -60,6 +60,8 @@ class CombatLog:
         self.drops: dict = {}           # monster name -> {"kills": n, "items": {item: [count, last_t]}}
         self._drops_loaded_for = None
         self.reset_t = time.time()
+        self.fight_dmg: dict = {}       # monster name -> damage we've done to it this fight (overkill: HP left)
+        self._fight_room = None
 
     # ------------------------------------------------------------------ storage (drops only)
     @property
@@ -152,6 +154,7 @@ class CombatLog:
             d["min"] = dmg if d["min"] is None else min(d["min"], dmg)
             d["max"] = max(d["max"], dmg)
             mm = self._mob(mon)
+            self._dealt(mon, dmg)
             mm["spell_hits"] += 1
             mm["spell_dmg"] += dmg
             self._tick_round(_base(mon), done=dmg)
@@ -160,6 +163,7 @@ class CombatLog:
         if m and not t.lower().startswith(("you gain", "you lose", "you cast")):
             mon, dmg = m.group(3), int(m.group(4))
             mm = self._mob(mon)
+            self._dealt(mon, dmg)
             mm["hits"] += 1
             mm["dmg"] += dmg
             mm["min"] = dmg if mm["min"] is None else min(mm["min"], dmg)
@@ -195,6 +199,28 @@ class CombatLog:
             self._close_round()
         self._items_line(t)
 
+    # ------------------------------------------------------------------ overkill (Grimor, 12-02)
+    def _key(self, name):
+        key = _base(name)
+        rec = self.s.world.identify_monster(key) if getattr(self.s.world, "loaded", True) else None
+        return rec["name"].lower() if rec else key
+
+    def _dealt(self, mon, dmg):
+        k = self._key(mon)
+        self.fight_dmg[k] = self.fight_dmg.get(k, 0) + dmg
+
+    def hp_left(self, rec) -> int | None:
+        """About how much HP the monster has left: its MME HP less the damage we've done to it since it was last
+        killed / since we came into the room. None = no hits on it yet, or MME doesn't know its HP. Our own hits
+        only (a party member's damage isn't counted), so it errs on the side of more HP left."""
+        if not rec:
+            return None
+        hp = int(rec.get("hp") or 0)
+        done = self.fight_dmg.get((rec.get("name") or "").lower(), 0)
+        if hp <= 0 or done <= 0:
+            return None
+        return max(0, hp - done)
+
     def note_cast(self, spell_name):
         d = self.spells.setdefault((spell_name or "").lower(), {"hits": 0, "dmg": 0, "min": None, "max": 0, "casts": 0})
         d["casts"] += 1
@@ -203,6 +229,7 @@ class CombatLog:
     def on_exp(self, n):
         if n <= 0:
             return
+        self.fight_dmg.clear()          # it died: the next one starts at full HP
         st = self.s.state
         name = getattr(st, "last_kill_name", None) or (self._round or {}).get("mon")
         if not name and st.view and st.view.monsters:
@@ -224,6 +251,15 @@ class CombatLog:
         self._pending_drop = {"mon": name, "t": time.time(), "room": st.room, "before": before}
 
     def on_room(self, state):
+        if self.fight_dmg:
+            # another room, or the monster isn't here any more (fled / a fresh one of the same name may come in)
+            here = {(r["name"] if r else _base(sh)).lower() for sh, r in (state.view.monsters if state.view else [])}
+            if state.room != self._fight_room:
+                self.fight_dmg.clear()
+            else:
+                for k in [k for k in self.fight_dmg if k not in here]:
+                    self.fight_dmg.pop(k, None)
+        self._fight_room = state.room
         pd = self._pending_drop
         if not pd:
             return

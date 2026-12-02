@@ -56,7 +56,7 @@ QUICK_BUTTONS = (
                                "looting or party replies. Low-HP / PvP hang-ups still work"),
 )
 MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off")
-SETTINGS_TABS = ("General", "BBS", "Health", "Spells", "Combat", "Attack spells", "Bless", "Loot", "Party", "PvP", "Responses",
+SETTINGS_TABS = ("General", "BBS", "Health", "Spells", "Combat", "Bless", "Loot", "Party", "PvP", "Responses",
                  "Talk", "Phone alerts", "Auto-roam", "Events", "Other")
 
 
@@ -105,7 +105,7 @@ class Tip:
         self.tw.geometry(f"+{x}+{y}")
         text = getattr(self.w, "_tiptext", None) or self.text
         tk.Label(self.tw, text=text, background="#2a3342", foreground=TEXT, font=("Segoe UI", 9),
-                 padx=6, pady=3).pack()
+                 padx=6, pady=3, wraplength=480, justify="left").pack()
 
     def hide(self, _e=None):
         if self.tw:
@@ -717,15 +717,23 @@ class App:
     def _check(self, parent, key, label):
         return ttk.Checkbutton(parent, text=label, variable=self._var(key))
 
-    def _row(self, parent, r, label, key, kind="spin", frm=0, to=999, width=8, hint=""):
-        ttk.Label(parent, text=label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+    def _row(self, parent, r, label, key, kind="spin", frm=0, to=999, width=8, hint="", tip=""):
+        lb = ttk.Label(parent, text=label)
+        lb.grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+        if tip:
+            Tip(lb, tip)
         if kind == "spin":
             w = ttk.Spinbox(parent, from_=frm, to=to, textvariable=self._var(key), width=width)
         else:
             w = ttk.Entry(parent, textvariable=self._var(key), width=width)
         w.grid(row=r, column=1, sticky="we", pady=3)
+        if tip:
+            Tip(w, tip)
         if hint:
-            ttk.Label(parent, text=hint, style="Muted.TLabel").grid(row=r, column=2, sticky="w", padx=8)
+            hl = ttk.Label(parent, text=hint, style="Muted.TLabel")
+            hl.grid(row=r, column=2, sticky="w", padx=8)
+            if tip:
+                Tip(hl, tip)
         return w
 
     # ------------------------------------------------------------------ tabs
@@ -1113,6 +1121,15 @@ class App:
                 self.add_log(self.s.lair_camp.remove(k))
         self._camp_refresh()
 
+    def _combat_all_tab(self, nb):
+        """Everything about fighting on one tab (Dan, 12-02: "Combat should be combat, all combat... melee, combat
+        spells, backstabbing, etc"): engage rules, melee, eco, combat spells and max casts, then spell choice
+        (what used to be the Attack spells tab)."""
+        f = ttk.Frame(nb)
+        self._combat_tab(f).pack(fill="x")
+        self._spells_tab(f).pack(fill="both", expand=True)
+        return f
+
     def _combat_tab(self, nb):
         f = ttk.Frame(nb, padding=10)
         f.columnconfigure(1, weight=1)
@@ -1136,7 +1153,8 @@ class App:
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         ttk.Label(f, text="Only evil (hostile) monsters are attacked — good ones (guards, the mayor) and neutral ones (wild turkey, "
                           "shopkeepers) are left alone, using MME's data. "
-                          "Anything that attacks you is always fought back.", style="Muted.TLabel").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+                          "Anything that attacks you is always fought back.", style="Muted.TLabel",
+                  wraplength=760, justify="left").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "attack_neutral", "Also attack neutral monsters (wild turkey, shopkeepers, healers…)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "attack_good", "Also attack good monsters (guards, the mayor — gives you evil points)").grid(
@@ -1188,12 +1206,14 @@ class App:
         self._check(f, "aoe_safety", "No area spells while a player outside my party is in the room, while I'm "
                     "not sure who's here, or just after the party breaks up").grid(row=r, column=0, columnspan=3,
                                                                                   sticky="w"); r += 1
+        self._row(f, r, "Max attack casts", "max_off_casts", to=99, hint="per fight, then melee (0 = no limit)"); r += 1
         return f
 
     def _spells_tab(self, nb):
-        f = ttk.Frame(nb, padding=10)
+        f = ttk.Frame(nb, padding=(10, 0, 10, 10))
         f.columnconfigure(1, weight=1)
         r = 0
+        ttk.Label(f, text="Spell choice", style="Head.TLabel").grid(row=r, column=0, sticky="w", pady=(14, 0)); r += 1
         self._check(f, "auto_spells", "Choose spells automatically from every attack spell I know").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         kf = ttk.Frame(f)
@@ -1224,17 +1244,36 @@ class App:
         self._row(f, r, "Character level", "char_level", to=255, hint="0 = spell cap"); r += 1
         self._row(f, r, "Spellcasting", "spellcasting", to=500, hint="0 = assume always lands"); r += 1
         self._row(f, r, "Spell damage bonus %", "spell_dmg_bonus", to=300); r += 1
-        self._row(f, r, "Switch below % of rated", "spell_min_pct", to=100); r += 1
+        # (Grimor, 12-02: "Switch below % of rated — wtf is this supposed to mean")
+        self._row(f, r, "Skip resisted spells under", "spell_min_pct", to=100, hint="% of full damage",
+                  tip="A monster that resists a spell (fire on a fire-resistant mob) takes less than the spell's full "
+                      "damage. If it would take less than this %, MudPilot uses another spell instead — or melees, "
+                      "if 'Melee when no spell is effective enough' is on.\n75 = skip a spell the monster shrugs off "
+                      "more than a quarter of. 0 = never skip."); r += 1
         self._row(f, r, "Keep mana in reserve", "spell_mana_reserve", to=999); r += 1
         self._check(f, "spell_fallback_melee", "Melee when no spell is effective enough").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
+        # overkill (Grimor, 12-02): don't spend the big spell on a monster that's nearly dead
+        okf = ttk.Frame(f)
+        okf.grid(row=r, column=0, columnspan=3, sticky="w", pady=(2, 0)); r += 1
+        ok_tip = ("Don't spend a big spell finishing off a monster that's nearly dead.\n"
+                  "cheaper = switch to the cheapest spell that should still kill it this round.\n"
+                  "melee = stop casting and swing (a caster that doesn't melee gets the cheaper spell instead).\n"
+                  "HP left = the monster's HP from the map data minus the damage you've done to it. Only with one "
+                  "monster in the room; never for bosses or dangerous fights.")
+        for w_ in (ttk.Label(okf, text="Nearly dead monster: finish with"),
+                   ttk.Combobox(okf, textvariable=self._var("overkill_mode"), values=("off", "cheaper", "melee"),
+                                width=8, state="readonly"),
+                   ttk.Label(okf, text="under"),
+                   ttk.Spinbox(okf, from_=1, to=100, width=4, textvariable=self._var("overkill_pct")),
+                   ttk.Label(okf, text="% HP left", style="Muted.TLabel")):
+            w_.pack(side="left", padx=(0, 4))
+            Tip(w_, ok_tip)
         scf = ttk.Frame(f)
         scf.grid(row=r, column=0, columnspan=3, sticky="we"); r += 1
         self._check(scf, "auto_scrolls", "After a level-up, buy and read scrolls for spells I can now learn "
                     "(shops near the loop, cash on hand)").pack(side="left")
         ttk.Button(scf, text="Look for scrolls now", command=self.look_for_scrolls).pack(side="right")
-        ttk.Label(f, text="Attack, pre-attack and area spells are on the Combat tab.", style="Muted.TLabel").grid(
-            row=r, column=0, columnspan=3, sticky="w"); r += 1
         ttk.Label(f, text="Against mobs in this room", style="Head.TLabel").grid(
             row=r, column=0, sticky="w", pady=(12, 4)); r += 1
         cols = ("spell", "elem", "rated", "vs", "pct", "src")   # spell, element, rated, vs this room, %, single/area
@@ -1295,7 +1334,7 @@ class App:
         nb = ttk.Notebook(w)
         nb.pack(fill="both", expand=True, padx=6, pady=6)
         builders = {"General": self._general_tab, "BBS": self._bbs_tab, "Health": self._health_tab,
-                    "Combat": self._combat_tab, "Spells": self._heal_spells_tab, "Attack spells": self._spells_tab,
+                    "Combat": self._combat_all_tab, "Spells": self._heal_spells_tab,
                     "Auto-roam": self._roam_tab, "Responses": self._responses_tab, "Bless": self._bless_tab,
                     "Loot": self._loot_tab, "PvP": self._pvp_tab, "Party": self._party_tab, "Other": self._other_tab, "Talk": self._remote_tab, "Events": self._events_tab,
                     "Phone alerts": self._alerts_tab}
@@ -1379,9 +1418,6 @@ class App:
             ttk.Label(hl, text=lbl).grid(row=i, column=0, sticky="w", pady=2)
             ttk.Entry(hl, textvariable=self._var(k), width=12).grid(row=i, column=1, sticky="w", padx=4)
             ttk.Label(hl, text=hint, style="Muted.TLabel").grid(row=i, column=2, sticky="w")
-        ttk.Label(hl, text="Max attack casts").grid(row=7, column=0, sticky="w", pady=(8, 2))
-        ttk.Spinbox(hl, from_=0, to=99, width=5, textvariable=self._var("max_off_casts")).grid(row=7, column=1, sticky="w", padx=4)
-        ttk.Label(hl, text="per fight, then melee (0 = no limit)", style="Muted.TLabel").grid(row=7, column=2, sticky="w")
         for i, (lbl, k) in enumerate((("Cure blindness", "cure_blind_cmd"), ("Cure poison", "cure_poison_cmd"),
                                       ("Cure disease", "cure_disease_cmd"), ("Freedom", "freedom_cmd"),
                                       ("Room light", "light_cmd"))):
@@ -3347,6 +3383,16 @@ class App:
             val = getattr(new, key)
             var.set(", ".join(val) if isinstance(val, list) else val)
         self.s.state.max_hp = self.s.state.max_ma = 0
+        # another character: the last one's abilities and quest flags aren't this one's (Grimor, 2026-12-02: opened
+        # as Qzyphus, then New character… — Go to planned Jorah's NeutralQuest teleport for a level 3 with no flags)
+        self.s.state.abil_rows.clear()
+        for k, v in (new.known_abils or {}).items():
+            try:
+                self.s.state.abil_rows[("granted", int(k))] = (int(v), 0.0)
+            except (TypeError, ValueError):
+                pass
+        self.s.bot._abil_read = None
+        self.s.world.forget_routes()
         new.save()
         self.profile_box.configure(values=config.Settings.list_profiles())
         self.profile_var.set(name)

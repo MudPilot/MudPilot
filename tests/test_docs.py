@@ -43,12 +43,12 @@ LABELS = ["Import MME database (.mdb)…", "Import MegaMUD character (.ini)…",
           "Missing one? Go get it first", "No key and none to fetch? Walk anyway and pick/bash the door",
           "'par' frequency", "Rest / meditate commands (gear swaps)", "Hang up below", "Remote @ commands",
           "Help topics…", "Report a problem…", "Start here (my room)", "Route there", "Add command",
-          "Use area spells when there are at least", "Switch below % of rated", "Character level",
+          "Use area spells when there are at least", "Skip resisted spells under", "Character level",
           "Rename this config profile…", "Go to spawn", "Relearn current room", "No route — see the log"]
 for lb in LABELS:
     check(lb in code or lb in read("mudpilot", "automation.py"), f"label exists in the code: {lb!r}")
 
-for tab in ("Attack spells", "Health", "Bless", "Talk", "Combat", "Party", "Other", "BBS"):
+for tab in ("Health", "Bless", "Talk", "Combat", "Party", "Other", "BBS"):
     check(f'"{tab}"' in code.split("SETTINGS_TABS = (")[1].split(")")[0], f"Settings tab exists: {tab}")
 
 # things the docs used to say that aren't true any more

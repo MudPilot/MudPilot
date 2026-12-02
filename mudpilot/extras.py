@@ -79,6 +79,7 @@ class Extras:
         self.care = PartyCare(self)
         self._was_full_hp = self._was_full_ma = True
         self._casts_this_fight = 0
+        self._cast_unresolved = 0.0       # when the last counted cast went out, until its round shows (0 = shown)
         self._pblessed: dict = {}         # (cast, name) -> time cast
         self.pvp_target: str | None = None
         self.pvp_seen = 0.0
@@ -468,8 +469,16 @@ class Extras:
         if m and self.pvp_target and m.group(1).lower() == self.pvp_target.lower():
             self.b.log(f"PvP: {self.pvp_target} is down")
             self.stop_pvp()
+        if self._cast_unresolved and re.match(r"^you cast .+ at |^you attempt to cast ", low.strip()):
+            self._cast_unresolved = 0.0          # the cast's round went off (hit or fizzle): melee may take over now
         if "*combat off*" in low:
-            self._casts_this_fight = 0
+            ac = getattr(self.b, "_attack_cmd", None)
+            sent_at = ac[1] if isinstance(ac, tuple) and len(ac) > 1 else 0
+            if not (self._casts_this_fight and now - sent_at < 2.5 and getattr(self.b, "_kill_at", 0) < sent_at):
+                # (not the *Combat Off* our own switch to melee / new cast just caused — the fight goes on, and
+                #  'Max casts' with it: Grimor 12-02, Max casts 1 cast again every time it switched to melee)
+                self._casts_this_fight = 0
+            self._cast_unresolved = 0.0
             if cfg.par_after_round and st.party:
                 self.b._cool["par"] = 0
 
@@ -873,6 +882,15 @@ class Extras:
 
     def counted_cast(self):
         self._casts_this_fight += 1
+        self._cast_unresolved = time.time()
+
+    def last_cast_pending(self, secs: float) -> bool:
+        """The last cast 'Max casts' allows has gone out but its round hasn't shown yet (no "You cast … at" /
+        "You attempt to cast" line), for at most `secs`. Sending the attack now replaces the spell before it fires —
+        Grimor (12-02, Max casts 1): 'harm kobold thief', then 'a kobold thief' straight after, never a cast."""
+        n = int(self.cfg.max_off_casts or 0)
+        t = self._cast_unresolved
+        return bool(n and t and self._casts_this_fight >= n and time.time() - t < secs)
 
     # ------------------------------------------------------------ party
     def party_bless_tick(self) -> bool:

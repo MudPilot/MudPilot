@@ -2478,3 +2478,43 @@ walks:
   ok 1/1 Town Gates                           → 1/834 Graveyard, Tomb Entrance              1.5 s   21/21 rooms  door, normal
 
 skipped (the practice server blocks these exit kinds): 18 — key 11, toll 4, item 2, restricted 1, cast 1
+
+====================================================================================================
+MudPilot route sweep (walk, practice server) — 2026-12-02 09:13
+24 walks (each from 30 rooms out), 1 with issues: stopped short 1, no exit 1
+
+- 1/2315 Narrow Stone Passage → 10/271 Ancient Keep, Throne Room  [[hidden] E of 10/272 Huge Passage: (Hidden/Searchable)]  exits: hidden, normal
+    stopped short: stopped at 10/3 Narrow Passage, Base Of Cliff (status: Stopped (stopped) — Rego carries on to 10/271; log: 09:13:00  there's no exit n from 10/3 (the game says so) — going round it | 09:13:00  …but the north exit is the only way to 10/271 — staying with it | 09:13:00  Stopped: no exit n from 10/3 and no other way on MME's map)
+    fix: automation.Bot.walk / pilot.Pilot
+    no exit: 'There is no exit in that direction!' 2 times, after [('n in 10/3', 2)]
+    fix: automation.Bot hidden-exit handling / gamestate tracking
+    walked: 1/2315 10/2 10/3
+    last sent: ['pro', 'e', 'e', 'e', 'say faith', 'n', 'say faith', 'n']
+
+walks:
+  ok 2/91 Western Road                        → 8/880 Lavish Bedroom                       20.4 s  116/125 rooms  door, hidden, normal, text
+  ok 3/741 Black Wasteland                    → 7/1227 Elaborate Chamber                    4.2 s   29/30 rooms  door, hidden, normal, text
+  ok 7/944 Lava Fields                        → 15/10234 Crimson Tunnel                     1.5 s   28/30 rooms  hidden, normal, text
+  ok 1/1724 Darkwood Forest                   → 9/853 Hallway                              11.0 s   48/52 rooms  door, hidden, normal
+  ok 1/1756 Huge Cave, Tunnel                 → 15/69 Huge Cavern, Training Area            5.7 s   27/30 rooms  door, hidden, normal
+  ok 1/2738 Darkwood Forest                   → 7/1174 Black Fortress, Inner Bailey        56.1 s  271/276 rooms  door, normal, text
+  ok 8/412 Dark Tunnel                        → 8/459 Commander's Office                    4.1 s   29/30 rooms  door, hidden, normal
+  ok 1/1401 Darkwood Forest, Main Road        → 9/1291 Ancient Darkwood Tree, Portal        5.9 s   29/30 rooms  door, hidden, normal
+  ok 2/698 Dragon's Teeth Hills               → 8/900 Black Cave, Entrance                 25.3 s  113/115 rooms  door, hidden, normal
+  ok 1/1641 Darkwood Forest                   → 7/1136 Small Store                         54.8 s  249/274 rooms  door, normal, text
+  ok 3/785 Abandoned House                    → 7/1245 Large Dank Chamber                   4.2 s   30/30 rooms  door, hidden, normal
+  ok 7/506 Fungus Forest                      → 15/319 White Corridor                      11.3 s   30/30 rooms  hidden, normal, text
+  ok 10/297 Frozen Cavern, Cave Opening       → 17/246 Mausoleum, Entrance                  1.5 s   30/30 rooms  hidden, normal, text
+  ok 1/1757 Huge Cave, Tunnel                 → 15/93 Orc Kitchen                           5.2 s   30/30 rooms  door, hidden, normal
+  ok 1/14 Intersection of River St. & Bridge St. → 6/861 Tomb Vaults, Stairwell                1.5 s   27/30 rooms  door, hidden, normal
+  ok 1/2045 Labyrinth Passage                 → 1/2126 Watery Tunnel                       15.7 s   30/30 rooms  hidden, normal, text
+  ok 1/18 River Street                        → 1/1875 Wooden Passage                       6.7 s   30/30 rooms  door, normal, text
+  ok 12/684 Scorching Desert                  → 12/2444 Temple Colonnade                   12.1 s   36/38 rooms  hidden, normal, text
+  ok 1/614 Sewer Tunnel                       → 9/181 Wooden Passage, Ramp Up               6.3 s   41/43 rooms  door, hidden, normal
+  ok 1/1118 Slum Street                       → 8/798 Building Rooftop                     41.2 s   30/30 rooms  door, normal, text
+  !! 1/2315 Narrow Stone Passage              → 10/271 Ancient Keep, Throne Room            6.5 s    2/30 rooms  hidden, normal
+  ok 1/1392 Main Road                         → 10/3 Narrow Passage, Base Of Cliff         17.5 s   26/30 rooms  normal, text
+  ok 17/52 Forest Trail                       → 17/7094 Forest Trail                        6.0 s   30/30 rooms  normal, text
+  ok 1/1 Town Gates                           → 1/834 Graveyard, Tomb Entrance              1.5 s   19/21 rooms  door, normal
+
+skipped (the practice server blocks these exit kinds): 18 — key 11, toll 4, item 2, restricted 1, cast 1

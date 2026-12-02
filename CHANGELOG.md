@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.22
+
+- **Search:** "Search each room 2 times" now searches every room twice. Before, it skipped every other room and searched the rest only once. Paradigm's "Your search revealed nothing." is also recognised now, so the next search goes straight away.
+- **Loot:** coins and items a search turns up are now picked up (Get cash / Get items). The look after a search doesn't list them, so they were being left behind.
+- **Gear:** auto-wear now puts on the upgrade you just picked up straight away, instead of the one you picked up before it. A shop room shown twice could leave every later upgrade one pickup behind.
+- **Combat:** with "Max casts in a row" set to 1, the spell now gets its round before MudPilot switches to melee. Before, it sent the attack straight after the cast, so the spell never went off.
+- **New — finish off a nearly dead monster cheaply** (Settings → Combat → "Nearly dead monster: finish with"): once a monster has under 25% of its HP left (adjustable), MudPilot switches to the cheapest spell that should still kill it, or to melee, instead of the big spell. Off by default; hover it for details.
+- **Settings → Combat now has everything about fighting:** engage rules, melee and backstab, combat spells, spell choice (the old Attack spells tab) and Max attack casts (was on the Spells tab). The Spells tab keeps healing, regen and cures.
+- **Settings wording:** "Switch below % of rated" is now "Skip resisted spells under … % of full damage", with an explanation when you hover it.
+- **Go to:** no more sending "ask Jorah transport" (or any other quest-only teleport) over and over when your character doesn't have the quest. Quest flags from a character you switched away from no longer carry over, and a teleport command that does nothing is walked around after 4 tries.
+
 ## 0.8.227.21
 
 - **Other BBSes draw right.** The "where's your cursor?" logon check (Synchronet, Mystic…) is answered, odd escape codes no longer show as junk or hold back a login prompt, and full-screen ANSI pages (menus, train stats, Paradigm's title art) draw like a real terminal.
