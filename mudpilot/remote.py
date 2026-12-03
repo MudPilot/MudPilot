@@ -33,7 +33,7 @@ CATEGORIES = {
     "move": "Move me (@goto @loop @reloop @stop @rego @summon)",
     "execute": "Run commands (@do)",
     "settings": "Change settings (@auto-*, @reset, @bless)",
-    "hangup": "Hang up / relog",
+    "hangup": "Hang up / relog (@hangup @relog @hang)",
     "divert": "Divert telepaths",
 }
 
@@ -57,7 +57,7 @@ COMMANDS = {
     "@enemy": "settings", "@neutral": "settings", "@friend": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
     "@divert": "divert",
-    "@hangup": "hangup", "@relog": "hangup",
+    "@hangup": "hangup", "@relog": "hangup", "@hang": "hangup",
     "@panic": "party", "@party": "party",
     "@wait": "party", "@ok": "party", "@waiting": "party", "@comeback": "party", "@share": "party",
     "@mpsync": "party", "@makeroom": "party", "@stash": "party", "@unstash": "party",
@@ -117,7 +117,7 @@ HELP = [
     ("move", "@loop peruse books ★", "Golden Spire Secret Library: peruse the blue book, then the red one until "
      "it takes, then says 'Books have been properly perused!' in the room", "/Buddy @loop peruse books"),
     ("move", "@reloop ★", "Back to the last loop it ran (a Go to its start first when it's off it) — leaves the "
-     "party first if it's following someone", "/Phrixas @reloop"),
+     "party first if it's following someone, and invites whoever it looped with if they're in the room", "/Phrixas @reloop"),
     ("move", "@stop", "Stops walking", "/Miserable @stop"),
     ("move", "@rego", "Carries on with what it was doing", "/Miserable @rego"),
     ("move", "@hunt ★", "Goes for a boss now — every lair it can be in, nearest next — then back to what it was "
@@ -143,6 +143,9 @@ HELP = [
                            "off = hang up when anyone in the party is attacked by a player", "/Miserable @pvp on"),
     ("hangup", "@hangup", "Hangs up (only if allowed on its Talk tab)", "/Miserable @hangup"),
     ("hangup", "@relog", "Hangs up and logs straight back in", "/Miserable @relog"),
+    ("hangup", "@hang on/off ★", "'off' = NoHang (it won't hang up by itself: PvP, low HP, enemies, rules); 'on' = "
+     "hang-ups back to normal. On a PvP realm NoHang lasts 20 minutes (the party is told at 5 left; another "
+     "'@hang off' gives 20 more). Off again whenever MudPilot starts", "/Miserable @hang off"),
     ("divert", "@divert", "Forwards its telepaths to you (no name = stop)", "/Miserable @divert Dan"),
     ("party", "@wait", "Hold on — I need to rest (leader waits)", "/Miserable @wait"),
     ("party", "@ok", "Done — carry on", "/Miserable @ok"),
@@ -476,6 +479,7 @@ class RemoteControl:
                     self.reply(ga[0], ga[1], f"can't go: {why}")
         self._inv_tick()
         self._paced_tick()
+        self._nohang_tick()
         self._ac_tick()
         self._death_tick()
         self._summon_tick()
@@ -1872,7 +1876,31 @@ class RemoteControl:
             b.stop(f"{s}'s @reloop")
         b.resume = None
         self.s.log(f"{s} sent @reloop — back to '{mp.title}'")
-        return self._loop_from_here(mp)
+        invited = self._invite_loop_mates(left=bool(leader))
+        out = self._loop_from_here(mp)
+        return out + (f" (inviting {', '.join(invited)})" if invited else "")
+
+    def _invite_loop_mates(self, left=False):
+        """@reloop (Dan, 2026-12-02): "invite whoever it was looping with assuming they're in the room"."""
+        v = self.s.state.view
+        here = {p.split()[0].strip(".,").lower(): p.split()[0].strip(".,")
+                for p in (v.players if v else []) if p.split()}
+        me = (self.cfg.my_name or "").lower()
+        inparty = set() if left else {n.lower() for n in (self.s.state.party or {})}   # (just left: that list is stale)
+        out = []
+        for n in self.cfg.last_loop_mates or []:
+            low = n.lower()
+            if low == me or low in inparty or low not in here:
+                continue
+            self._asked_invite = True
+            try:
+                self.s.send(f"invite {here[low]}", from_bot=True)
+            finally:
+                self._asked_invite = False
+            out.append(here[low])
+        if out:
+            self.s.log(f"@reloop: inviting {', '.join(out)} (looped with me before)")
+        return out
 
     def c_rego(self, s, a):
         b = self.s.bot
@@ -2073,6 +2101,74 @@ class RemoteControl:
         self.s.log(f"@hangup from {s}")
         self.s.disconnect()
         return None
+
+    def c_hang(self, s, a):
+        """'@hang off' = NoHang on (no hang-ups of its own: PvP, low HP, enemies, rules); '@hang on' = back to normal
+        (Dan, 2026-12-02). Same permission as @hangup. Off again at every start-up, like the toolbar button."""
+        v = (a or "").strip().lower()
+        if v in ("on", "off"):
+            nohang = v == "off"
+            if nohang:
+                if self.cfg.no_hang and self.cfg.pvp_realm:
+                    self.s.log(f"{s} sent @hang off — NoHang for 20 more minutes")
+                self._nohang_t0, self._nohang_warned = time.time(), False   # another '@hang off' = 20 more minutes
+            if bool(self.cfg.no_hang) != nohang:
+                self.cfg.no_hang = nohang
+                try:
+                    self.cfg.save()
+                except Exception:
+                    pass
+                self.s.log(f"{s} sent @hang {v} — " + ("NoHang ON: no automatic hang-ups" if nohang
+                                                        else "NoHang off: automatic hang-ups back on"))
+        elif v:
+            return "@hang on (automatic hang-ups) or @hang off (NoHang)"
+        left = self.nohang_left()
+        if left is not None:
+            return f"hang-ups OFF (NoHang) for {max(1, round(left / 60))} min"
+        return "hang-ups " + ("OFF (NoHang)" if self.cfg.no_hang else "on")
+
+    # (Dan, 2026-12-02) "when turned on for a pvp realm it should auto enable hangups after 20 minutes with a prompt
+    # to the party with 5 minutes remaining and the ability to reset the timer with another @hang off". The toolbar
+    # button's NoHang counts too: forgetting it on in a PvP realm is how you die to a player.
+    NOHANG_PVP_SECS = 20 * 60
+    NOHANG_WARN_SECS = 5 * 60
+
+    def nohang_left(self):
+        """Seconds until a PvP-realm NoHang switches itself off (None when it isn't on / not a PvP realm)."""
+        t0 = getattr(self, "_nohang_t0", None)
+        if t0 is None or not (self.cfg.no_hang and self.cfg.pvp_realm):
+            return None
+        return max(0, int(self.NOHANG_PVP_SECS - (time.time() - t0)))
+
+    def _nohang_tick(self):
+        cfg = self.cfg
+        if not (cfg.no_hang and cfg.pvp_realm):
+            self._nohang_t0 = None
+            return
+        now = time.time()
+        if getattr(self, "_nohang_t0", None) is None:
+            self._nohang_t0, self._nohang_warned = now, False     # (switched on from the toolbar)
+        left = self.NOHANG_PVP_SECS - (now - self._nohang_t0)
+        if left <= 0:
+            cfg.no_hang = False
+            self._nohang_t0 = None
+            try:
+                cfg.save()
+            except Exception:
+                pass
+            self.s.log("NoHang: 20 minutes up on a PvP realm — automatic hang-ups back on")
+            self._nohang_say("NoHang over - hang-ups back on (@hang off for 20 more)")
+        elif left <= self.NOHANG_WARN_SECS and not getattr(self, "_nohang_warned", False):
+            self._nohang_warned = True
+            self.s.log("NoHang: 5 minutes left, then automatic hang-ups come back on")
+            self._nohang_say(f"NoHang ends in 5 min - send /{cfg.my_name or 'me'} @hang off to keep it 20 more")
+
+    def _nohang_say(self, msg):
+        try:
+            if self.s.state.party:
+                self.s.bot.x.say_party(msg)
+        except Exception:
+            pass
 
     def c_relog(self, s, a):
         why = self._hangup_allowed()

@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.25
+
+- **New: Sneak by** (toolbar button). Turn it on before a long walk and MudPilot sneaks every step and walks past monsters instead of fighting them, for the next 100 rooms (Settings → Combat → Stealth: "Sneak by lasts"), then switches itself off. It still fights when the sneak breaks or can't be done, when a monster in the room sees hidden (MME's SeeHidden flag — it would spot you anyway, so it's fought before a pile builds up behind it), or when something attacks. A blue badge shows the rooms left; click it to stop early.
+- **Back to your own party when someone else's breaks up.** Joining another player's party and then getting dropped from it left both MudPilots asking that player to come back for them (they never would). Now the leader re-invites the members it had before, and a member asks its own leader to come back for it.
+- **@reloop invites your loop partners.** It goes back to the last loop as before, and now also invites whoever was in your party on that loop, if they're standing in the room (remembered across a restart).
+- **New remote: @hang on / @hang off.** '@hang off' switches NoHang on from a party member (no automatic hang-ups: PvP, low HP, enemies, rules); '@hang on' puts them back; '@hang' says which. Needs the Hang up permission, like @hangup. Off again whenever MudPilot starts. On a PvP realm NoHang (from @hang off or the toolbar) now switches itself off after 20 minutes: the party is told with 5 minutes left, another '@hang off' gives 20 more, and the NoHang banner shows the minutes left.
+
 ## 0.8.227.24
 
 - **"Min mana for combat spells" is easier to find.** The setting that stops attack spells below a mana level (warlocks, gypsies) was labelled "Keep mana in reserve". It is now "Min mana for combat spells" (Settings → Combat → Spell choice), with a note that it counts mana points and a hover tip. Same setting, nothing to change.

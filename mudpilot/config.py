@@ -231,6 +231,9 @@ class Settings:
     safe_rest_steps: int = 3            # on a loop, walk up to this many steps to rest outside a lair (0 = rest anywhere)
     lair_wait_secs: int = 0             # on a loop, wait this long in an empty lair for a spawn (0 = don't)
     sneak_cmd: str = "sn"
+    sneak_by: bool = False              # 0.8.227.25 Sneak by (toolbar): sneak every step and walk past monsters — fight only
+    #                                     when the sneak breaks, one sees hidden or something attacks; off after sneak_by_rooms
+    sneak_by_rooms: int = 100
     auto_hide: bool = False
     hide_cmd: str = "hide"
     auto_search: bool = False
@@ -453,6 +456,7 @@ class Settings:
     start_maximized: bool = True
     last_room: str = ""                  # where you were last (a hint for placing you after a restart)
     last_loop: str = ""                  # the last loop you ran (its file name) — '@reloop' goes back to it
+    last_loop_mates: list = field(default_factory=list)  # who was in my party on it — '@reloop' invites them back
     known_abils: dict = field(default_factory=dict)   # your quest flags / abilities from the last full 'abil'
     backstab_weapon: str = ""            # wield this for a backstab…
     main_weapon: str = ""                # …and this again after (blank = what you had)         # open the main window maximised, after the loading screen
@@ -893,7 +897,7 @@ class Settings:
             s.settings_version = Settings.settings_version     # migrations above run once
         except (OSError, ValueError):
             pass
-        s.no_wait = s.hands_off = False   # same for NoWait / Hands off
+        s.no_wait = s.hands_off = s.sneak_by = False   # same for NoWait / Hands off / Sneak by
         s.no_hang = False            # NoHang is for the moment you switch it on — never left on from last time
         return s
 

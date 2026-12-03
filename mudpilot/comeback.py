@@ -20,6 +20,7 @@ NOT_HERE_RE = re.compile(r"^You don't see (\w+) here\.?\s*$", re.I)
 UNFOLLOW_RE = re.compile(r"^([A-Z][a-z]+) is no longer following you\.?\s*$")
 REMOVED_RE = re.compile(r"^([A-Z][a-z]+) has been removed from your followers\.?\s*$")   # you typed 'uninvite X'
 JOINED_RE = re.compile(r"^([A-Z][a-z]+) (?:started to follow|is now following) you\b")
+FOLLOWING_RE = re.compile(r"^You are now following ([A-Z][a-z]+)\b")
 LEFT_LEADER_RE = re.compile(r"^(?:You are no longer following ([A-Z][a-z]+)|Your party has been disbanded)\.?", re.I)
 ARRIVE_RE = re.compile(r"^([A-Z][a-z]+) (?:walks|strides|moves|runs|sneaks|steps|wanders|limps) into the room\b")
 WHERE_RE = re.compile(r"map\s+(\d{1,3})\s+room\s+(\d{1,5})|(?<![\d/])(\d{1,3})\s*/\s*(\d{1,5})(?![\d/])", re.I)
@@ -142,6 +143,10 @@ class Comeback:
         mj_ = JOINED_RE.match(t)
         if mj_:
             self.undismiss(mj_.group(1))              # following again: back to normal
+            self._home_member_back(mj_.group(1))
+        mf = FOLLOWING_RE.match(t)
+        if mf:
+            self._note_joined(mf.group(1))
         mj = re.match(r"^(\w+) (?:started to follow|is now following) you\b", t)
         if mj:
             # (ahead of the party_comeback check — 0.8.221, bug hunt: c_rego holds an @rego here whatever that switch
@@ -250,6 +255,9 @@ class Comeback:
         if m and self._training():
             # the leader's training trip (or our own train on its order): no @comeback — it invites us back (0.8.200)
             return
+        if m and not own_loop and not self.moving_together() and \
+                self._back_home(m.group(1) or getattr(self.s.bot.x, "_followed", None)):
+            return
         if m and not own_loop and not self.leading() and time.time() - self._self_left > 10 and not self.moving_together():
             leader = m.group(1) or getattr(self.s.bot.x, "_followed", None)
             room = self.s.state.room
@@ -261,6 +269,84 @@ class Comeback:
             elif leader and room:
                 self.s.log(f"Comeback: the party broke — asking {leader} to come back for me")
                 self.s.send(f"/{leader} @comeback {room[0]}/{room[1]}", from_bot=True)
+
+    # ------------------------------------------------------------ home party (0.8.227.25)
+    # Dan, 2026-12-02: Rage (a player) invited Miserable, who left its own party to join; Revolution joined too.
+    # Rage dropped them both in the Bank of Arlysia and walked off. Both MudPilots asked *Rage* to @comeback,
+    # nobody answered, Miserable later started its loop alone and Revolution stood in the bank for 87 minutes.
+    # Now the party we had before joining someone else's is remembered, and when that borrowed party breaks we go
+    # back to it: the leader re-invites its members, a member asks its own leader to come back for it.
+    HOME_SNAPSHOT_SECS = 600        # the party seen in the last 10 min is the one we left
+    HOME_KEEP_SECS = 6 * 3600
+
+    def _snapshot_party(self):
+        me = (self.cfg.my_name or "").lower()
+        others = [n for n in (self.s.state.party or {}) if n.lower() != me]
+        if not others or not me:
+            return
+        fl = getattr(self.s.bot.x, "_following", None)
+        self._recent_party = (fl or self.cfg.my_name, others, time.time())
+
+    def _note_joined(self, who):
+        """'You are now following Rage.' — joined someone's party. If it isn't the one we were just in, remember
+        that one to go back to."""
+        home = getattr(self, "home", None)
+        if home and who.lower() == home["leader"].lower():
+            self.home = None                         # back with our own leader
+            return
+        if home and time.time() - home["t"] < self.HOME_KEEP_SECS:
+            return                                   # already away from home: keep the party we came from
+        self.home = None
+        rp = getattr(self, "_recent_party", None)
+        if not rp or time.time() - rp[2] > self.HOME_SNAPSHOT_SECS:
+            return
+        leader, others, _ = rp
+        if leader.lower() == who.lower() or any(n.lower() == who.lower() for n in others):
+            return                                   # the same party (a regroup): nothing borrowed
+        me = (self.cfg.my_name or "").lower()
+        members = [n for n in others if n.lower() != leader.lower()]
+        if leader.lower() == me and not members:
+            return
+        self.home = {"leader": leader, "members": members, "via": who, "t": time.time()}
+        back = "my own party" if leader.lower() == me else f"{leader}'s party"
+        self.s.log(f"Joined {who}'s party — if it breaks up, back to {back}")
+
+    def _home_member_back(self, name):
+        home = getattr(self, "home", None)
+        me = (self.cfg.my_name or "").lower()
+        if not home or home["leader"].lower() != me:
+            return
+        home["members"] = [n for n in home["members"] if n.lower() != name.lower()]
+        if not home["members"]:
+            self.home = None                         # everyone's back with us
+
+    def _back_home(self, broken) -> bool:
+        """The borrowed party broke ('You are no longer following Rage.'): back to the party we had before."""
+        home = getattr(self, "home", None)
+        if not home or not broken or broken.lower() == home["leader"].lower():
+            return False
+        if time.time() - home["t"] > self.HOME_KEEP_SECS or self._training():
+            self.home = None
+            return False
+        me = (self.cfg.my_name or "").lower()
+        room = self.s.state.room
+        if home["leader"].lower() == me:
+            here = [n for n in home["members"] if self._here(n)]
+            away = [n for n in home["members"] if n not in here]
+            self.s.log(f"Comeback: {broken}'s party broke up — back to my own party"
+                       + (f": inviting {', '.join(here)}" if here else "")
+                       + (f" ({', '.join(away)} will ask me to come back for them)" if away else ""))
+            for n in here:
+                self.s.send(f"invite {n}", from_bot=True)
+            if not here:
+                self.home = None
+            return True
+        lead = home["leader"]
+        self.home = None
+        self.s.log(f"Comeback: {broken}'s party broke up — going back to {lead}'s party "
+                   f"(asking {lead} to come back for me)")
+        self.s.send(f"/{lead} @comeback {room[0]}/{room[1]}" if room else f"/{lead} @comeback", from_bot=True)
+        return True
 
     def answer(self, sender, msg) -> bool:
         """'{Rotting Glade, Trail - map 17 room 1637; exits: …}' from the member we asked @where."""
@@ -581,6 +667,11 @@ class Comeback:
                 self.s.send(f"/{ca[0]} @comeback {room[0]}/{room[1]}", from_bot=True)
         if self.s.state.party:
             self._last_members = list(self.s.state.party)
+            self._snapshot_party()
+            try:
+                self.s.bot.note_loop_mates()
+            except Exception:
+                pass
         self._note_seen()
         self._prune_back()
         n = self._scattered()

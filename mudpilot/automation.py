@@ -3730,6 +3730,8 @@ class Automation:
             self.log(f"Only {', '.join(sh for sh, _r in st.view.monsters)} left — nothing to kill; breaking combat")
             self.send(cfg.break_cmd)
         mobs = self.manual.prefer(self._eco_filter(self.x.leader_target(self.x.party_limits(targets_))))
+        self._sneak_by_count()
+        mobs = self._sneak_by_filter(mobs, (now - self._attacked_at) < 6 or st.in_combat)
         in_range = cfg.min_mobs <= len(mobs) <= max(self.x.max_mobs(), cfg.min_mobs)
         in_range = self._finish_room(mobs, in_range, now)
         being_hit = (now - self._attacked_at) < 6 or st.in_combat
@@ -4315,6 +4317,62 @@ class Automation:
             self._eco_hits[nm] = max(self._eco_hits.get(nm, 0), int(m.group(2)))
             self._eco_taken = [x for x in getattr(self, "_eco_taken", []) if time.time() - x[0] < 10]
             self._eco_taken.append((time.time(), int(m.group(2))))
+
+    # ------------------------------------------------------------ Sneak by (0.8.227.25)
+    # Dan, 2026-12-02: "we've all died 100 times trying to sneak 400 rooms and piling up a massive pile of mobs
+    # sneaking past 1 prick that sees hidden". A toolbar switch for the next N rooms: sneak every step, walk past
+    # what's in the room, and fight only when that's no longer possible — the sneak broke (or never took), a monster
+    # here sees hidden (MME ability 57: it would spot us anyway, so fight it before more pile up), or we're hit.
+    ABIL_SEE_HIDDEN = 57
+
+    def _sneak_by_count(self):
+        cfg, st = self.cfg, self.st
+        if not cfg.sneak_by:
+            self._sneak_by_left = None
+            return
+        if getattr(self, "_sneak_by_left", None) is None:
+            self._sneak_by_left = max(1, int(cfg.sneak_by_rooms or 100))
+            self._sneak_by_room = st.room
+            self.log(f"Sneak by: sneaking past monsters for the next {self._sneak_by_left} rooms — fighting only if "
+                     "the sneak breaks, one sees hidden, or something attacks")
+            return
+        if st.room and st.room != self._sneak_by_room:
+            self._sneak_by_room = st.room
+            self._sneak_by_left -= 1
+            if self._sneak_by_left <= 0:
+                cfg.sneak_by = False
+                self._sneak_by_left = None
+                self.log(f"Sneak by: {int(cfg.sneak_by_rooms or 100)} rooms done — fighting as usual again")
+
+    def _sees_hidden(self, rec) -> bool:
+        ab = (rec or {}).get("abils") or {}
+        return self.ABIL_SEE_HIDDEN in ab or str(self.ABIL_SEE_HIDDEN) in ab
+
+    def _sneak_by_filter(self, mobs, being_hit):
+        cfg, st = self.cfg, self.st
+        if not mobs or not cfg.sneak_by or not self.walking:
+            return mobs
+        key = (st.view_seq, st.room)
+        if being_hit:
+            return mobs                              # something's on us: fight it
+        if not st.sneaking:
+            if getattr(self, "_sneak_by_said", None) != key:
+                self._sneak_by_said = key
+                self.log("Sneak by: not sneaking here (it broke or couldn't be done) — fighting "
+                         + ", ".join(sorted({sh for sh, _r in mobs})))
+            return mobs
+        seers = sorted({sh for sh, rec in mobs if self._sees_hidden(rec)})
+        if seers:
+            if getattr(self, "_sneak_by_said", None) != key:
+                self._sneak_by_said = key
+                self.log(f"Sneak by: {', '.join(seers)} sees hidden — fighting the room")
+            return mobs
+        if getattr(self, "_sneak_by_said", None) != key:
+            self._sneak_by_said = key
+            self.why("sneak_by", room=st.room, skipped=[sh for sh, _r in mobs])
+            self.log(f"Sneak by: sneaking past {', '.join(sorted({sh for sh, _r in mobs}))}"
+                     f" ({self._sneak_by_left} rooms left)")
+        return []
 
     def _eco_filter(self, mobs):
         """Eco travel: walk past bandits, thugs and little spiders — they'd only scratch you — and stop
@@ -5400,7 +5458,7 @@ class Automation:
         d = (cfg.mode_defaults or {}).get(mode) or {}
         changed = False
         for k, v in d.items():
-            if k in ("no_hang", "no_wait", "hands_off"):
+            if k in ("no_hang", "no_wait", "hands_off", "sneak_by"):
                 continue                              # never switched by a mode — only by you
             if hasattr(cfg, k) and getattr(cfg, k) != v:
                 setattr(cfg, k, v)
@@ -8910,8 +8968,8 @@ class Automation:
         self.status = f"{left} room{'s' if left != 1 else ''} to go  {mp.title}" if not self.loop else \
             f"{left} left this lap  {mp.title}"
         dest_room = self.s.world.room(step.dest) if step.dest else None
-        sneak_now = cfg.auto_sneak and (cfg.sneak_mode != "smart" or not dest_room or bool(dest_room.lair)
-                                        or not st.party)
+        sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or not dest_room or bool(dest_room.lair)
+                                         or not st.party)) or bool(cfg.sneak_by)
         if sneak_now and ((st.view and st.view.monsters) or getattr(self, "_no_sneak_room", None) == st.room):
             sneak_now = False      # the game won't let you sneak with monsters in the room (even peaceful ones)
         if sneak_now and self._sneak_hopeless():
@@ -10859,6 +10917,20 @@ class Automation:
         key = os.path.basename(getattr(mp, "filename", "") or "") or mp.title
         if key and self.cfg.last_loop != key:
             self.cfg.last_loop = key
+            try:
+                self.cfg.save()
+            except Exception:
+                pass
+
+    def note_loop_mates(self):
+        """Who's in my party while I lead a loop — '@reloop' invites them back (Dan, 2026-12-02). Kept across a
+        restart; a party that broke mid-loop doesn't wipe it."""
+        if not (self.walking and self.loop) or getattr(self.x, "_following", None):
+            return
+        me = (self.cfg.my_name or "").lower()
+        mates = sorted(n for n in (self.s.state.party or {}) if n and n.lower() != me)
+        if mates and mates != list(self.cfg.last_loop_mates or []):
+            self.cfg.last_loop_mates = mates
             try:
                 self.cfg.save()
             except Exception:

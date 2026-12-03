@@ -42,7 +42,10 @@ QUICK_BUTTONS = (
     ("loot_cash", "Cash", "Pick up coins"), ("auto_loot", "Get", "Pick up the items on the Loot tab"),
     ("eco_travel", "Eco", "Travelling somewhere (Go to / a path that isn't a loop): walk past small fry that can't "
                           "hurt you; still fight anything worth the exp or that hits hard"),
-    ("auto_sneak", "Sneak", "Sneak before each step"), ("auto_hide", "Hide", "Hide while resting"),
+    ("auto_sneak", "Sneak", "Sneak before each step"),
+    ("sneak_by", "Sneak by", "Sneak by: for the next N rooms (Combat tab, Stealth), sneak every step and walk past "
+                             "monsters. Fights only if the sneak breaks, a monster there sees hidden, or something "
+                             "attacks. Switches itself off after N rooms"), ("auto_hide", "Hide", "Hide while resting"),
     ("auto_search", "Search", "Search each room once for hidden gold and items (hidden exits on the way are always searched)"),
     ("look_on_sound", "Listen", "Look toward movement you hear (once per direction every few seconds)"),
     ("hangup_on_pvp", "PvP", "Hang up the moment a player attacks you"),
@@ -55,7 +58,7 @@ QUICK_BUTTONS = (
     ("hands_off", "Hands off", "Hands off: switch everything automatic off — no fighting, walking, spells, resting, "
                                "looting or party replies. Low-HP / PvP hang-ups still work"),
 )
-MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off")
+MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by")
 SETTINGS_TABS = ("General", "BBS", "Health", "Spells", "Combat", "Bless", "Loot", "Party", "PvP", "Responses",
                  "Talk", "Phone alerts", "Auto-roam", "Events", "Other")
 
@@ -502,6 +505,12 @@ class App:
                                                              self.add_log("NoWait off — @wait works again")))
         Tip(self.btn_nowait, "NoWait is on: @wait from the party is ignored and the leader doesn't wait for hurt "
                              "members.\nClick to turn NoWait off")
+        self.btn_sneakby = tk.Label(bar, text="Sneak by", background="#1f5a7a", foreground="#ffffff",
+                                    font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
+        self.btn_sneakby.bind("<ButtonRelease-1>", lambda e: (self._var("sneak_by").set(False),
+                                                              self.add_log("Sneak by off — fighting as usual")))
+        Tip(self.btn_sneakby, "Sneak by is on: sneaking past monsters, fighting only when spotted or attacked.\n"
+                              "Click to turn it off")
         self.btn_handsoff = tk.Label(bar, text="✋ Hands off — nothing automatic", background="#a06a00",
                                      foreground="#ffffff", font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
         self.btn_handsoff.bind("<ButtonRelease-1>", lambda e: (self._var("hands_off").set(False),
@@ -2093,6 +2102,12 @@ class App:
                      state="readonly").grid(row=3, column=1, sticky="w")
         ttk.Label(stl, text="smart = only into lair rooms (or when solo) — saves a command every step",
                   style="Muted.TLabel").grid(row=3, column=2, sticky="w", padx=8)
+        self._row(stl, 4, "Sneak by lasts", "sneak_by_rooms", frm=1, to=2000, width=6,
+                  hint="rooms (the Sneak by toolbar button)",
+                  tip="Sneak by (toolbar): sneak every step and walk past monsters instead of fighting them. It still "
+                      "fights when the sneak breaks or can't be done, when a monster in the room sees hidden (MME's "
+                      "SeeHidden — it would spot you anyway), or when something attacks. After this many rooms it "
+                      "switches itself off.")
         lp = ttk.LabelFrame(f, text="On a loop", padding=8)
         lp.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
         self._row(lp, 0, "Rest outside lair rooms: walk up to", "safe_rest_steps", to=10, width=4,
@@ -5496,11 +5511,18 @@ class App:
                 self.btn_pvp.pack_forget()
             nh = getattr(self, "btn_nohang", None)
             if nh is not None:
+                if bool(self._var("no_hang").get()) != bool(cfg.no_hang):
+                    self._var("no_hang").set(bool(cfg.no_hang))      # (@hang on/off from a party member)
                 if cfg.no_hang:
                     if not nh.winfo_manager():
                         nh.pack(side="left", padx=(12, 0))
                     if cfg.pvp_realm:
                         nh.configure(background="#d62020" if int(time.time() * 2) % 2 == 0 else "#5a0c0c")
+                        left = self.s.remote.nohang_left()
+                        txt = "⚠ NoHang ON — no automatic hang-ups" + (
+                            f" ({max(1, -(-left // 60))} min left)" if left is not None else "")
+                        if nh.cget("text") != txt:
+                            nh.configure(text=txt)
                     else:
                         nh.configure(background="#5a3c00")   # PVE: dying costs nothing to a player — no flashing
                 elif nh.winfo_manager():
@@ -5513,6 +5535,17 @@ class App:
                         bm.pack(side="left", padx=(12, 0))
                 elif bm.winfo_manager():
                     bm.pack_forget()
+            sb = getattr(self, "btn_sneakby", None)
+            if sb is not None:
+                if bool(self._var("sneak_by").get()) != bool(cfg.sneak_by):
+                    self._var("sneak_by").set(bool(cfg.sneak_by))    # (it switches itself off after its rooms)
+                left = getattr(self.s.bot, "_sneak_by_left", None)
+                if cfg.sneak_by:
+                    sb.configure(text=f"Sneak by — {left} rooms left" if left is not None else "Sneak by")
+                    if not sb.winfo_manager():
+                        sb.pack(side="left", padx=(12, 0))
+                elif sb.winfo_manager():
+                    sb.pack_forget()
             for btn, on_, c1, c2 in ((getattr(self, "btn_nowait", None), cfg.no_wait, "#d62020", "#5a0c0c"),
                                      (getattr(self, "btn_handsoff", None), cfg.hands_off, "#d08a00", "#5a3c00")):
                 if btn is None:
