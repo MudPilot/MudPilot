@@ -200,6 +200,9 @@ def _advance(world: WorldDB, room, step: Step):
     return None
 
 
+_MAX_SLIPS = 2      # steps whose recorded hash is another room's, but MME's exit for the move is there
+
+
 def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     """Walk the path through the MME exit graph from every room whose hash matches the
     start; keep the start that stays consistent with every step's hash. Fills step.room
@@ -212,7 +215,7 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         starts.insert(0, hint)
     best, best_score, best_bridges = None, -1, []
     for st in starts:
-        cur, rooms, score, bridges = st, [], 0, []
+        cur, rooms, score, bridges, slips = st, [], 0, [], 0
         for i, s in enumerate(mp.steps):
             if cur is None:
                 break
@@ -225,7 +228,13 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
             elif not s.flag("DARK"):
                 # tolerate hidden-exit differences: name part must still match
                 if not h or h[:3] != s.hash[:3]:
-                    break
+                    # (0.8.227.23, Grimor's Graveyard small loop: MegaMUD wrote the Tomb Entrance's hash on the step
+                    #  out of the room east of it — one slip, every other of the 44 steps lines up — and the whole
+                    #  loop was unmatched, so Rego stopped the moment it was knocked off. A slip or two is a recording
+                    #  glitch when MME's exit for that move is there; the clean start still wins on score)
+                    if i == 0 or slips >= min(_MAX_SLIPS, len(mp.steps) // 10) or _advance(world, cur, s) is None:
+                        break
+                    slips += 1
             nxt = _advance(world, cur, s)
             word = ((s.move or "").strip().lower().split() or [""])[0]
             if nxt is None and not s.dir and (any_room or word in NOT_MOVES):

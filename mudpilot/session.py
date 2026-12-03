@@ -22,7 +22,7 @@ from .worlddb import WorldDB
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 3       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches)
+RESOLVER_VERSION = 4       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:

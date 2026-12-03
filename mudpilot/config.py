@@ -331,6 +331,7 @@ class Settings:
     known_spell_rows: list = field(default_factory=list)  # [short, name, level, mana] as the game lists them
     char_class: str = ""                 # from the stat screen (for spell / gear fallbacks)
     pre_attack_spell: str = ""           # cast once as a fight starts (e.g. a debuff/opener)
+    pre_attack_min_mobs: int = 1         # ...only with at least this many monsters in the room (qzyphus 12-02: wind, pclo)
     use_area_min: bool = True          # area spells only (and first) when mobs >= multi_min_mobs
     multi_spell: str = ""                # area spell when enough mobs are in the room
     multi_min_mobs: int = 3

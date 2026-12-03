@@ -117,6 +117,8 @@ class Automation:
         self._last_spell = None
         self._melee_on = False
         self._pre_done = False
+        self._pre_tries = 0                 # pre-attack spell sends this fight (a fizzle goes again, up to 3)
+        self._pre_sent = 0.0                # when the pre-attack spell went out, until its round shows
         self.hunt_target = None             # monster record an event is hunting
         self._hidden_seq = -1
         self._searched_room = None
@@ -3867,6 +3869,8 @@ class Automation:
             self.log("Combat is off — walking on out of the fight")
         if not mobs:
             self._pre_done = False
+            self._pre_tries = 0
+            self._pre_sent = 0.0
             self._danger_open_done = False
             self._dopen = None
             self._risky = None
@@ -4020,6 +4024,76 @@ class Automation:
         if self.aoe_blocked():
             return False      # AoE safety (a stranger here on a PvP board…): every area spell, openers and fallbacks too
         return n_mobs is None or n_mobs >= max(2, int(cfg.multi_min_mobs or 0))
+
+    PRE_TRIES = 3
+
+    def _pre_attack(self, mobs, rec, tgt) -> bool:
+        """The pre-attack spell (PreAttack button): once a fight, before anything else — with at least
+        'pre_attack_min_mobs' monsters here. It goes out with combat spells off too: a melee character's room curse
+        (wind, pclo) is the whole point (qzyphus, 12-02: "at threshold of X mobs in room, cast room curse
+        (successfully) once before normal combat routine"). A fizzle goes again, up to PRE_TRIES casts, and the
+        attack waits for the spell's round so it doesn't replace the spell before it fires."""
+        cfg, st = self.cfg, self.st
+        short = (cfg.pre_attack_spell or "").strip()
+        if not short or not cfg.auto_preattack:
+            return False
+        rnd = float(cfg.spell_round_secs or 4.5) + 1.5
+        if self._pre_sent and time.time() - self._pre_sent < rnd:
+            self.status = f"Letting {short} go off before attacking"
+            return True                                    # its round hasn't shown yet: no attack over the top of it
+        self._pre_sent = 0.0
+        if self._pre_done or self._pre_tries >= self.PRE_TRIES:
+            return False
+        if self._pre_tries == 0 and st.in_combat:
+            return False                                   # the fight's already on: it's for opening one
+        if len(mobs) < max(1, int(cfg.pre_attack_min_mobs or 1)):
+            return False
+        from .spells import spell_kind
+        sb_ = self.s.spellbook
+        sp = sb_.find(short)
+        target = tgt
+        if sp is not None:
+            kind = spell_kind(sp)
+            if kind not in (None, "single"):
+                target = ""                                # room spells go out with no target (wind, pclo)
+                if self.aoe_blocked():
+                    return False                           # a stranger here / unsure who's here
+            cost = int(sp.get("ManaCost") or 0)
+            if st.max_ma and st.ma - int(cfg.spell_mana_reserve or 0) < cost:
+                return False
+            if rec and kind in (None, "single") and sb_.useless(rec, sp):
+                return False
+        if not self.ready("pre", 3):
+            return True
+        self._pre_tries += 1
+        self._pre_done = True                              # a fizzle line turns this back off (note_line)
+        self._pre_sent = time.time()
+        self.status = f"Opening with {short}" + (f" (try {self._pre_tries})" if self._pre_tries > 1 else "")
+        self.send(cfg.cast_cmd.format(short=short, target=target).strip())
+        return True
+
+    def _pre_name_in(self, low: str) -> bool:
+        """The spell's own name in a line ('A black wind sweeps throughout the room!'): its round went off - room
+        curses don't all say 'You cast ...', and waiting the whole round for one would stall every fight."""
+        sp = self.s.spellbook.find((self.cfg.pre_attack_spell or "").strip())
+        name = ((sp or {}).get("Name") or "").lower()
+        return bool(name) and name in low
+
+    def _pre_attack_line(self, low: str):
+        """The pre-attack spell's round: cast (done), fizzled (again if tries are left), or refused (done)."""
+        if not self._pre_sent:
+            return
+        if re.search(r"^you attempt to cast .*(?:but|and) fail|^you fail to cast|^your spell fails|spell fizzles", low):
+            self._pre_sent = 0.0
+            if self._pre_tries < self.PRE_TRIES:
+                self._pre_done = False
+                self.log(f"{self.cfg.pre_attack_spell} fizzled — casting it again before attacking")
+            else:
+                self.log(f"{self.cfg.pre_attack_spell} fizzled {self.PRE_TRIES} times — fighting without it")
+        elif low.startswith("you cast ") or low.startswith("you attempt to cast ") or self._pre_name_in(low) or \
+                low.strip() in ("your command had no effect.", "you don't have enough mana to cast that spell!") or \
+                "no effect in this room" in low:
+            self._pre_sent = 0.0
 
     def spell_ok(self, sp, n_mobs: int | None = None) -> bool:
         """This attack spell may go out: single-target ones need Cast, area ones Nuke (and enough monsters)."""
@@ -4465,13 +4539,7 @@ class Automation:
             if self._danger_opener(mobs, risky):
                 return
         # opener: cast once at the start of each fight
-        if cfg.pre_attack_spell and cfg.auto_preattack and nuke and not st.in_combat and not self._pre_done and \
-                self.spell_ok(sb_.find(cfg.pre_attack_spell), n_mobs) and \
-                not sb_.useless(rec, sb_.find(cfg.pre_attack_spell)):
-            if self.ready("pre", 3):
-                self._pre_done = True
-                self.status = f"Opening with {cfg.pre_attack_spell}"
-                self.send(cfg.cast_cmd.format(short=cfg.pre_attack_spell, target=tgt))
+        if self._pre_attack(mobs, rec, tgt):
             return
         # overkill (Grimor, 12-02): a nearly dead monster is finished with a cheaper spell or melee, not the big one
         ok_ = self._overkill(mobs, rec, risky) if nuke else None
@@ -6421,6 +6489,7 @@ class Automation:
             hs = self.smart._spell(self.cfg.heal_cmd)
             if hs and (hs.get("Name") or "").lower() == mh.group(1).lower():
                 self.smart.learn_heal(int(mh.group(3)))      # smart resting: how much the heal really gives
+        self._pre_attack_line(low.strip())
         if re.search(r"^you attempt to cast .*(?:but|and) fail|^you fail to cast|^your spell fails", low):
             self.smart.rgen_fizzled()
             bc = getattr(self, "_buff_cast", {})

@@ -1178,8 +1178,18 @@ class App:
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._row(f, r, "Attack spell(s)", "attack_spells", kind="entry", width=20,
                   hint="e.g. magm, esto — used when automatic is off; first one first"); r += 1
-        self._row(f, r, "Pre-attack spell", "pre_attack_spell", kind="entry", width=12,
-                  hint="cast once as each fight opens (PreAttack button)"); r += 1
+        # (qzyphus, 12-02: a room curse — wind, pclo — for melee characters, once there are X monsters)
+        pa_tip = ("Cast once as each fight opens, before attacking — e.g. a room curse like wind or pclo. It goes out "
+                  "even with combat spells off (melee characters), only with at least this many monsters in the room, "
+                  "and goes again if it fizzles (3 tries). The PreAttack button turns it on/off.")
+        self._row(f, r, "Pre-attack spell", "pre_attack_spell", kind="entry", width=12, tip=pa_tip)
+        pa = ttk.Frame(f)
+        pa.grid(row=r, column=2, sticky="w", padx=8); r += 1
+        for w_ in (ttk.Label(pa, text="at", style="Muted.TLabel"),
+                   ttk.Spinbox(pa, from_=1, to=20, width=4, textvariable=self._var("pre_attack_min_mobs")),
+                   ttk.Label(pa, text="+ monsters, once a fight (PreAttack button)", style="Muted.TLabel")):
+            w_.pack(side="left", padx=(0, 4))
+            Tip(w_, pa_tip)
         self._row(f, r, "Cast late in the round", "late_round_spells", kind="entry", width=12,
                   hint="partial-round spells (e.g. slep): held for the last 2 s of the round so they last"); r += 1
         self._row(f, r, "Dangerous fight: curse first", "danger_opener_spell", kind="entry", width=12,
@@ -1349,6 +1359,48 @@ class App:
         ttk.Button(b, text="Close", style="Accent.TButton", command=w.withdraw).pack(side="right")
         self.settings_win, self.settings_nb = w, nb
 
+    WRAP_AT = 600
+    WRAP_SIDE = 320
+    WRAP_HALF = 420
+
+    def _wrap_long(self, top):
+        """Wrap any note or tick box wider than WRAP_AT instead of letting one long line set the whole tab's width
+        (Grimor, 12-02: "Far too much horizontal white space … requiring a much bigger window than it should")."""
+        top.update_idletasks()
+        stack = list(top.winfo_children())
+        while stack:
+            w = stack.pop()
+            stack.extend(w.winfo_children())
+            cls = w.winfo_class()
+            if cls not in ("TLabel", "TCheckbutton", "TRadiobutton"):
+                continue
+            try:
+                at = self.WRAP_AT
+                a = w.master
+                while a is not None and a is not top:
+                    ai = a.grid_info() if a.winfo_manager() == "grid" else {}
+                    if ai and int(ai.get("columnspan", 1)) == 1 and a.master.grid_size()[0] >= 2 and any(
+                            k is not a and k.winfo_manager() == "grid" and k.grid_info().get("row") == ai.get("row")
+                            for k in a.master.winfo_children()):
+                        at = self.WRAP_HALF      # in one of two boxes side by side
+                        break
+                    a = a.master
+                gi = w.grid_info() if w.winfo_manager() == "grid" else {}
+                if gi and int(gi.get("column", 0)) > 0 and int(gi.get("columnspan", 1)) == 1:
+                    at = self.WRAP_SIDE          # a hint beside a label + box: its own column, keep it narrow
+                if w.winfo_reqwidth() <= at:
+                    continue
+                if cls == "TLabel":
+                    wl = str(w.cget("wraplength") or "")
+                    if not wl or not wl.lstrip("-").isdigit() or int(wl) <= 0 or int(wl) > at:
+                        w.configure(wraplength=at)
+                elif not str(w.cget("style") or ""):
+                    style = f"Wrap{at}.{cls}"
+                    ttk.Style().configure(style, wraplength=at)
+                    w.configure(style=style)
+            except tk.TclError:
+                pass
+
     def _scrolled(self, nb, builder):
         """Put a settings page in a scrollable area so long tabs never get cut off."""
         outer = ttk.Frame(nb)
@@ -1356,6 +1408,7 @@ class App:
         sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
         cv.configure(yscrollcommand=sb.set)
         inner = builder(cv)
+        self._wrap_long(inner)
         win = cv.create_window(0, 0, window=inner, anchor="nw")
 
         def fit(e=None):
@@ -1963,10 +2016,17 @@ class App:
         ttk.Label(ma, text="cast when you rest for mana", style="Muted.TLabel").grid(row=5, column=2, sticky="w", padx=8)
         fx = ttk.Frame(ma)
         fx.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        ttk.Button(fx, text="Keep mana regen up…",
-                   command=lambda: self.edit_buff(new=True, preset=self._regen_preset())).pack(side="left")
-        ttk.Label(fx, text="  your class's spell (flux / ntap / nity), recast whenever its rate drops below the "
-                           "minimum you set", style="Muted.TLabel").pack(side="left")
+        # (Grimor, 12-02: "Far too much horizontal white space" — one-line hints set the whole tab's width; the
+        #  long explanations went into hover tips)
+        rg_tip = ("Your class's mana regen spell (flux / ntap / nity): MudPilot recasts it whenever its regen rate "
+                  "drops below the minimum you set.")
+        rg_btn = ttk.Button(fx, text="Keep mana regen up…",
+                            command=lambda: self.edit_buff(new=True, preset=self._regen_preset()))
+        rg_btn.pack(side="left")
+        rg_lab = ttk.Label(fx, text="  flux / ntap / nity", style="Muted.TLabel")
+        rg_lab.pack(side="left")
+        Tip(rg_btn, rg_tip)
+        Tip(rg_lab, rg_tip)
         self._mana_casts = ttk.Label(ma, text="", style="Muted.TLabel", justify="left", wraplength=360)
         self._mana_casts.grid(row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
         r = 0
@@ -1992,11 +2052,15 @@ class App:
         ttk.Entry(hp, textvariable=self._var("rest_cmd"), width=8).grid(row=r, column=1, sticky="w"); r += 1
         dth = ttk.Frame(hp)
         dth.grid(row=r, column=0, columnspan=3, sticky="w", pady=(4, 0)); r += 1
-        ttk.Label(dth, text="If I die:").pack(side="left")
-        ttk.Radiobutton(dth, text="stop and stay put", value="stay", variable=self._var("death_action")).pack(side="left", padx=6)
-        ttk.Radiobutton(dth, text="hang up", value="hangup", variable=self._var("death_action")).pack(side="left")
-        ttk.Label(dth, text="  (never walks the loop again by itself; your phone gets where and what)",
-                  style="Muted.TLabel").pack(side="left")
+        die_tip = ("Either way MudPilot never walks the loop again by itself after a death, and your phone "
+                   "alert says where you died and what killed you.")
+        die_lab = ttk.Label(dth, text="If I die:")
+        die_lab.pack(side="left")
+        Tip(die_lab, die_tip)
+        for txt, val, px in (("stop and stay put", "stay", 6), ("hang up", "hangup", 0)):
+            rb = ttk.Radiobutton(dth, text=txt, value=val, variable=self._var("death_action"))
+            rb.pack(side="left", padx=px)
+            Tip(rb, die_tip)
         ttk.Label(hp, text="Run 0 = never run. Alt+H hangs up by hand.", style="Muted.TLabel").grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(4, 0))
         sw = ttk.LabelFrame(f, text="Rest / meditate commands (gear swaps)", padding=8)
@@ -2017,7 +2081,7 @@ class App:
             row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ttk.Label(sw, text="Picks from MME's item stats and your inventory — no commands to keep up to date. Use the "
                            "boxes above only for anything else (they run after it).",
-                  style="Muted.TLabel").grid(row=5, column=0, columnspan=4, sticky="w")
+                  style="Muted.TLabel", wraplength=560).grid(row=5, column=0, columnspan=4, sticky="w")
         stl = ttk.LabelFrame(f, text="Stealth / light", padding=8)
         stl.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
         ttk.Label(stl, text="Sneak").grid(row=3, column=0, sticky="w", pady=3)
@@ -2037,37 +2101,47 @@ class App:
         ttk.Spinbox(pc, from_=5, to=300, width=4, textvariable=self._var("lair_pace_max")).pack(side="left", padx=4)
         ttk.Label(pc, text="s) and I'm not full, rest here meanwhile").pack(side="left")
         ttk.Label(lp, text="Refill times are learned per lair as you loop (Paths → More → Loop stats shows stocked vs "
-                           "empty lairs).", style="Muted.TLabel").grid(row=3, column=0, columnspan=3, sticky="w")
+                           "empty lairs).", style="Muted.TLabel", wraplength=560).grid(row=3, column=0, columnspan=3, sticky="w")
         sc = ttk.Frame(lp)
         sc.grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        self._check(sc, "scripter_wait", "Someone clearing the lairs just ahead of me: no refill waits till I've "
-                                         "caught up (up to").pack(side="left")
+        sw_tip = ("Someone clearing the lairs just ahead of me: no refill waits until I've caught up (up to this "
+                  "many seconds), then we share their rooms.")
+        Tip(self._check(sc, "scripter_wait", "Someone clearing lairs ahead: catch up (up to"), sw_tip).w.pack(side="left")
         ttk.Spinbox(sc, from_=30, to=900, width=4, textvariable=self._var("scripter_wait_max")).pack(side="left", padx=4)
-        ttk.Label(sc, text="s), then share their rooms").pack(side="left")
-        self._check(lp, "scripter_trail", "…or trail them: go where they go and take the kills, only inside my loop's "
-                    "rooms — never follow them out (leader / solo)").grid(row=5, column=0, columnspan=3, sticky="w")
+        ttk.Label(sc, text="s), then share").pack(side="left")
+        st_ = self._check(lp, "scripter_trail", "…or trail them inside my loop (leader / solo)")
+        st_.grid(row=5, column=0, columnspan=3, sticky="w")
+        Tip(st_, "Go where they go and take the kills — only inside my loop's rooms, never following them out of it.")
         rs = ttk.LabelFrame(f, text="Smarter resting", padding=8)
         rs.grid(row=4, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        self._check(rs, "rest_up_on_tick", "Get up on the regen tick when it's only a sliver short of 'rest until' "
-                    "(saves sitting through one more tick)").grid(row=0, column=0, columnspan=3, sticky="w")
-        self._check(rs, "rest_smart_full", "Solo: take one more tick when it fills you right up "
-                    "(saves a separate rest later)").grid(row=1, column=0, columnspan=3, sticky="w")
+        c_ = self._check(rs, "rest_up_on_tick", "Get up on the tick when only a sliver short of 'rest until'")
+        c_.grid(row=0, column=0, columnspan=3, sticky="w")
+        Tip(c_, "Saves sitting through one more regen tick for the last few points.")
+        c_ = self._check(rs, "rest_smart_full", "Solo: one more tick when it fills you right up")
+        c_.grid(row=1, column=0, columnspan=3, sticky="w")
+        Tip(c_, "Saves a separate rest a little later.")
         mt = ttk.Frame(rs)
         mt.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        self._check(mt, "mana_throttle", "Stretch mana: cheaper spells from").pack(side="left")
+        mt_tip = ("Near the mana rest line, use cheaper spells and keep going instead of stopping to meditate. "
+                  "It still stops to rest at 'Rest below MA %'.")
+        c_ = self._check(mt, "mana_throttle", "Stretch mana: cheaper spells from")
+        c_.pack(side="left")
+        Tip(c_, mt_tip)
         ttk.Spinbox(mt, from_=0, to=50, width=4, textvariable=self._var("mana_throttle_band")).pack(side="left", padx=4)
-        ttk.Label(mt, text="% above 'Rest below MA' (it still stops to rest at that line)").pack(side="left")
+        Tip(ttk.Label(mt, text="% above 'Rest below MA'"), mt_tip).w.pack(side="left")
         self._regen_lbl = ttk.Label(rs, text="", style="Muted.TLabel")
         self._regen_lbl.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
         sm = ttk.Frame(rs)
         sm.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        self._check(sm, "smart_rest", "Smart resting: pick the quickest way back — rest, meditate + heal command, "
-                    "or HP regen spell + meditate (heals straight away under").pack(side="left")
+        c_ = self._check(sm, "smart_rest", "Smart resting: quickest way back (heal at once under")
+        c_.pack(side="left")
+        Tip(c_, "Picks the quickest way back to full: rest, meditate + heal command, or HP regen spell + meditate. "
+                "Under the HP % here it heals straight away instead of resting first.")
         ttk.Spinbox(sm, from_=0, to=90, width=4, textvariable=self._var("smart_rest_safe_hp")).pack(side="left", padx=4)
         ttk.Label(sm, text="% HP)").pack(side="left")
         ttk.Label(rs, text="Uses the Heal command and HP regen spell above, and this character's own rest / meditate "
                            "rates — it learns them from your rests first, then starts choosing.",
-                  style="Muted.TLabel").grid(row=5, column=0, columnspan=3, sticky="w")
+                  style="Muted.TLabel", wraplength=560).grid(row=5, column=0, columnspan=3, sticky="w")
         ttk.Label(rs, text="Stats → Rest log shows why each rest started and ended.", style="Muted.TLabel").grid(
             row=6, column=0, columnspan=3, sticky="w")
         self._check(rs, "rest_on_tick", "Solo: meditate for the server's mana tick when mana's just over the rest "

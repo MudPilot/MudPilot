@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.23
+
+- **Loops and paths with a small recording glitch now match the map.** If MegaMUD wrote the wrong room code on one or two steps of a longer path, MudPilot used to reject the whole path, so Rego couldn't find its way back to a loop after a fight pulled you off it ("that loop isn't matched to MME's map"). The Graveyard small loop was one; about 30 other common paths and loops match now too.
+- **New — room curse before a fight, for melee characters too** (Settings → Combat → Pre-attack spell "at [ ] + monsters"): set a curse like wind or pclo and how many monsters it takes, and MudPilot casts it once as the fight opens, before attacking. It now goes out even with combat spells and Nuke off, sends room spells with no target, tries again if it fizzles (up to 3 casts) and waits for the spell to go off before swinging. The PreAttack button still turns it on and off.
+- **Settings tabs fit a normal-size window.** Long notes and tick-box labels used to sit on one line, which made several tabs 1,000-1,300 pixels wide (Health, Loot, PvP, Other…). They wrap now, and on the Health tab the longest notes moved into hover tips.
+
 ## 0.8.227.22
 
 - **Search:** "Search each room 2 times" now searches every room twice. Before, it skipped every other room and searched the rest only once. Paradigm's "Your search revealed nothing." is also recognised now, so the next search goes straight away.
