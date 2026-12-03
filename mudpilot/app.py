@@ -1260,7 +1260,11 @@ class App:
                       "damage. If it would take less than this %, MudPilot uses another spell instead — or melees, "
                       "if 'Melee when no spell is effective enough' is on.\n75 = skip a spell the monster shrugs off "
                       "more than a quarter of. 0 = never skip."); r += 1
-        self._row(f, r, "Keep mana in reserve", "spell_mana_reserve", to=999); r += 1
+        # (Discord, 12-02: "where is the min mana% for combat spell?" — warlocks / gypsies look for it by that name)
+        self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999, hint="mana points kept back",
+                  tip="Attack spells stop when casting one would leave less mana than this; MudPilot melees "
+                      "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast.\n"
+                      "0 = spend it all on attack spells."); r += 1
         self._check(f, "spell_fallback_melee", "Melee when no spell is effective enough").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         # overkill (Grimor, 12-02): don't spend the big spell on a monster that's nearly dead

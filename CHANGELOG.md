@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.24
+
+- **"Min mana for combat spells" is easier to find.** The setting that stops attack spells below a mana level (warlocks, gypsies) was labelled "Keep mana in reserve". It is now "Min mana for combat spells" (Settings → Combat → Spell choice), with a note that it counts mana points and a hover tip. Same setting, nothing to change.
+
 ## 0.8.227.23
 
 - **Loops and paths with a small recording glitch now match the map.** If MegaMUD wrote the wrong room code on one or two steps of a longer path, MudPilot used to reject the whole path, so Rego couldn't find its way back to a loop after a fight pulled you off it ("that loop isn't matched to MME's map"). The Graveyard small loop was one; about 30 other common paths and loops match now too.
