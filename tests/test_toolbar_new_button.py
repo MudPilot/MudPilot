@@ -19,9 +19,12 @@ default = [k for k, _l, _t in app.QUICK_BUTTONS]
 mis = ['auto_combat', 'auto_preattack', 'auto_nuke', 'auto_heal', 'auto_rest', 'auto_bless', 'auto_light', 'loot_cash',
        'auto_loot', 'eco_travel', 'auto_sneak', 'auto_hide', 'auto_search', 'look_on_sound', 'hangup_on_pvp',
        'hangup_on_player', 'no_hang', 'no_wait', 'hands_off']
-k = keys(mis)
-check(f"Sneak by right after Sneak ({k[k.index('auto_sneak'):k.index('auto_sneak') + 2]})",
-      k[k.index("auto_sneak") + 1] == "sneak_by")
+k = keys([x for x in mis if x != "auto_hide"])
+check(f"a new button goes right after its neighbour ({k[k.index('auto_sneak'):k.index('auto_sneak') + 2]})",
+      k[k.index("auto_sneak") + 1] == "auto_hide")
+# 0.8.227.31: Sneak by is part of the Combat button now — a saved order that has it just drops it
+k = keys(mis[:11] + ["sneak_by"] + mis[11:])
+check("old Sneak by button dropped from a saved order", "sneak_by" not in k)
 check("every button there once", sorted(k) == sorted(default))
 check("no saved order: the usual order", keys([]) == default)
 # a dragged order keeps its own places
@@ -32,6 +35,6 @@ check("dragged buttons stay where you put them", k[0] == "hands_off" and k[-1] =
 k = keys([x for x in default if x != "auto_combat"])
 check("a new first button goes first", k[0] == "auto_combat")
 icons = os.path.join(os.path.dirname(app.__file__), "assets", "icons")
-check("Sneak by has on/off icons", all(os.path.exists(os.path.join(icons, f)) for f in ("sneak_by.png", "sneak_by_off.png")))
+check("Combat button has Sneak by icons", all(os.path.exists(os.path.join(icons, f)) for f in ("sneak_by.png", "sneak_by_off.png")))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

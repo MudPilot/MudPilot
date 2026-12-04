@@ -231,9 +231,11 @@ class Settings:
     safe_rest_steps: int = 3            # on a loop, walk up to this many steps to rest outside a lair (0 = rest anywhere)
     lair_wait_secs: int = 0             # on a loop, wait this long in an empty lair for a spawn (0 = don't)
     sneak_cmd: str = "sn"
-    sneak_by: bool = False              # 0.8.227.25 Sneak by (toolbar): sneak every step and walk past monsters — fight only
-    #                                     when the sneak breaks, one sees hidden or something attacks; off after sneak_by_rooms
-    sneak_by_rooms: int = 100
+    sneak_by: bool = False              # 0.8.227.25 Sneak by: sneak every step and walk past monsters — fight only when the
+    #                                     sneak breaks, one sees hidden or something attacks, and the room isn't too stacked
+    #                                     (route_danger_pct). 0.8.227.31: one of the Combat button's three ways
+    #                                     (Fight / Sneak by / Run), kept until you switch it
+    sneak_by_rooms: int = 100           # (no longer used: Sneak by lasted this many rooms before .31)
     auto_hide: bool = False
     hide_cmd: str = "hide"
     auto_search: bool = False
@@ -897,7 +899,7 @@ class Settings:
             s.settings_version = Settings.settings_version     # migrations above run once
         except (OSError, ValueError):
             pass
-        s.no_wait = s.hands_off = s.sneak_by = False   # same for NoWait / Hands off / Sneak by
+        s.no_wait = s.hands_off = False   # same for NoWait / Hands off (Sneak by is a Combat mode now: kept)
         s.no_hang = False            # NoHang is for the moment you switch it on — never left on from last time
         return s
 

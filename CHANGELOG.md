@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.32
+
+- **Sneak by works for the whole party.** A leader in Sneak by now tells its MudPilot followers, so they don't start a fight with the monsters the party is sneaking past. A follower still fights when it's attacked or the leader starts fighting. It also fights when a party member's sneak breaks in the room ("You notice Miserable sneak into the room…"), unless the room's too stacked to win. The leader fights the room in that case too. Followers also sneak in each room with no monsters, so they move hidden with the leader. This is handy when a mage, who often breaks sneak at level 40-50, walks with the party: you can cross the realm fast without watching every room. Followers on an older MudPilot, or on MegaMUD, fight as before.
+
+## 0.8.227.31
+
+- **The Combat button has three ways: Fight, Sneak by and Run.** Click it to go Fight → Sneak by → Run and round again. Alt+S flips between Sneak by and Run. Fight is the usual. Run is Combat off: walk past everything. Sneak by sneaks every step and walks past monsters, and stops to clear the room when the sneak breaks, a monster there sees hidden, or something attacks. Sneak by used to be a separate button that Combat off quietly overrode, and it switched itself off after 100 rooms. Now it's part of the Combat button and stays on until you switch it, even across a restart.
+- **Sneak by keeps running from a room too stacked to win.** When the sneak breaks or a see-hidden monster turns up in a grossly stacked room, Sneak by now works out what the room would do to you. That's the same sum Go to uses to keep you out of deadly lairs: what the monsters hit for, for as many rounds as the party needs to kill them, against the lower of your HP now and your weakest party member's HP. If it's 60% or more, MudPilot keeps running instead of stopping to fight, walks on out of combat and doesn't sit down to rest there. Held, it fights back, since it can't leave. The log says which: "fighting cave bear" or "too much to fight … running on".
+
 ## 0.8.227.30
 
 - **Sneak by is easy to find on the toolbar.** If you'd dragged your toolbar buttons into your own order before 0.8.227.25, Sneak by went on the far end, after Hands off. It was also the only button with no icon, so on a narrow window it was off the edge. Buttons added in an update now go next to their neighbour in the usual order (Sneak by right after Sneak), and Sneak by has its own icon: footprints with a ».

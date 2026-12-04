@@ -156,6 +156,38 @@ class PartySync:
             pass
         return " ".join(b for b in bits if b)
 
+    sneakby_from = None                    # the leader that told us it's sneaking by (follower side)
+    _told_sb: dict = {}
+
+    def _tell_sneakby(self, peers):
+        """Leading in Sneak by (Dan, 2026-12-04): tell the MudPilot followers, so they don't attack what we're
+        sneaking past — only when a sneak breaks ('You notice X sneak…'), they're hit, or the leader fights. Sent
+        when it changes, and again to one that restarts. A follower isn't told 'on' (and is told 'off')."""
+        s = self.s
+        if "_told_sb" not in self.__dict__:
+            self._told_sb = {}
+        try:
+            leading = s.comeback.leading()
+        except Exception:
+            leading = False
+        on = bool(leading and s.settings.sneak_by and s.settings.auto_combat)
+        for n in peers:
+            if self._told_sb.get(n.lower(), False) != on:
+                if on or n.lower() in self._told_sb:
+                    s.send(f"/{n} @mpsync sneakby {'on' if on else 'off'}", from_bot=True)
+                self._told_sb[n.lower()] = on
+
+    def sneakby_leader(self):
+        """Following a MudPilot leader that's sneaking by: its name, else None."""
+        n = self.sneakby_from
+        if not n:
+            return None
+        x = getattr(self.s.bot, "x", None)
+        fl = getattr(x, "_following", None) or (x.leader() if x else None)
+        if not fl or fl.lower() != n.lower() or n.lower() not in {m.lower() for m in self.members()}:
+            return None
+        return n
+
     def info(self) -> dict:
         """{member: {lvl, hp, ma, ac, dr, dmg, cls}} from party members' MudPilots."""
         party = {n.lower() for n in self.members()}
@@ -262,10 +294,19 @@ class PartySync:
             self._note_lvl(sender, a)
             # they've (re)started: a new MudPilot knows nothing about us — tell them again on the next tick
             self._told_me = {k: v for k, v in getattr(self, "_told_me", {}).items() if k != sender.lower()}
+            self.__dict__.setdefault("_told_sb", {}).pop(sender.lower(), None)
             self._me_checked = 0
             return f"mpsync ok {__version__} tune{self._my_lvl()}"
         if a.startswith("lvl"):
             self._note_lvl(sender, a)
+            return None
+        if a.startswith("sneakby"):
+            on = a.split()[1:2] == ["on"]
+            was = self.sneakby_from
+            self.sneakby_from = sender if on else (None if (was or "").lower() == sender.lower() else was)
+            if bool(was) != bool(self.sneakby_from):
+                self.s.log(f"Party sync: {sender} is sneaking by — not attacking unless a sneak breaks or they fight"
+                           if on else f"Party sync: {sender} stopped sneaking by — fighting as usual")
             return None
         if a.startswith("path "):
             return self.s.pathshare.receive(sender, a[5:])     # a path / loop sent to us (pathshare.py)
@@ -524,6 +565,7 @@ class PartySync:
             self._told_me = told
         if any(p.get("toll_need") is not None for p in self.peers.values()) and s.bot.ready("mpsync_pay_tolls", 3):
             self.pay_tolls()                         # a follower who couldn't pay a toll: gold once we're together
+        self._tell_sneakby(peers)
         resting = bool(st.resting)
         # (no "@mpsync st" any more: who's resting, their HP and mana are all in 'par' — "[H: 94%]R")
         self._last_rest = resting

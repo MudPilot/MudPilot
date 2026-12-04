@@ -35,17 +35,17 @@ TEXT = "#e0e6ef"
 MUTED = "#8a94a6"
 ACCENT = "#2fbf71"
 QUICK_BUTTONS = (
-    ("auto_combat", "Combat", "Fight mobs in range"), ("auto_preattack", "PreAttack", "Cast the pre-attack spell first"),
+    ("auto_combat", "Combat", "Click to switch: Fight (fight mobs in range) → Sneak by (sneak every step and walk past "
+                              "monsters; fight only if the sneak breaks, one sees hidden or something attacks — and "
+                              "keep running if the room's too stacked to win) → Run (Combat off: walk past "
+                              "everything). Alt+S flips Sneak by ↔ Run"), ("auto_preattack", "PreAttack", "Cast the pre-attack spell first"),
     ("auto_nuke", "Nuke", "Area attack spells (from the 'at least N monsters' on Settings → Combat)"), ("auto_heal", "Heal", "Heal spell below the heal %"),
     ("auto_rest", "Rest", "Rest / meditate below the rest %"), ("auto_bless", "Bless", "Keep bless spells up"),
     ("auto_light", "Light", "Light up dark rooms (Health tab: light command)"),
     ("loot_cash", "Cash", "Pick up coins"), ("auto_loot", "Get", "Pick up the items on the Loot tab"),
     ("eco_travel", "Eco", "Travelling somewhere (Go to / a path that isn't a loop): walk past small fry that can't "
                           "hurt you; still fight anything worth the exp or that hits hard"),
-    ("auto_sneak", "Sneak", "Sneak before each step"),
-    ("sneak_by", "Sneak by", "Sneak by: for the next N rooms (Combat tab, Stealth), sneak every step and walk past "
-                             "monsters. Fights only if the sneak breaks, a monster there sees hidden, or something "
-                             "attacks. Switches itself off after N rooms"), ("auto_hide", "Hide", "Hide while resting"),
+    ("auto_sneak", "Sneak", "Sneak before each step"), ("auto_hide", "Hide", "Hide while resting"),
     ("auto_search", "Search", "Search each room once for hidden gold and items (hidden exits on the way are always searched)"),
     ("look_on_sound", "Listen", "Look toward movement you hear (once per direction every few seconds)"),
     ("hangup_on_pvp", "PvP", "Hang up the moment a player attacks you"),
@@ -385,6 +385,8 @@ class App:
         m.add_cascade(label="Help", menu=hm)
         self.root.config(menu=m)
         self.root.bind("<Control-s>", lambda e: self.open_settings())
+        self.root.bind_all("<Alt-s>", lambda e: (self.sneak_run_flip(), "break")[1])
+        self.root.bind_all("<Alt-S>", lambda e: (self.sneak_run_flip(), "break")[1])
         self.root.bind("<F1>", lambda e: self.open_help())
         for seq, fn in (("h", self.hangup_now), ("i", self.open_settings), ("d", self.open_game_data),
                         ("v", lambda: self.open_settings("Events")), ("p", self.open_party),
@@ -451,6 +453,9 @@ class App:
         qbar.pack(side="left")
         self._qbar = qbar
         for key, label, tip in QUICK_BUTTONS:
+            if key == "auto_combat":
+                self._combat_button(qbar, icon_dir, use_icons, tip)
+                continue
             v = self._var(key)
             img = None
             if use_icons:
@@ -507,10 +512,9 @@ class App:
                              "members.\nClick to turn NoWait off")
         self.btn_sneakby = tk.Label(bar, text="Sneak by", background="#1f5a7a", foreground="#ffffff",
                                     font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
-        self.btn_sneakby.bind("<ButtonRelease-1>", lambda e: (self._var("sneak_by").set(False),
-                                                              self.add_log("Sneak by off — fighting as usual")))
-        Tip(self.btn_sneakby, "Sneak by is on: sneaking past monsters, fighting only when spotted or attacked.\n"
-                              "Click to turn it off")
+        self.btn_sneakby.bind("<ButtonRelease-1>", lambda e: self.set_combat_mode("fight", why="clicked the badge"))
+        Tip(self.btn_sneakby, "Sneak by is on: sneaking past monsters, fighting only when spotted or attacked — and\n"
+                              "running on when the room's too stacked to win. Click to go back to Fight (Alt+S: Run)")
         self.btn_handsoff = tk.Label(bar, text="✋ Hands off — nothing automatic", background="#a06a00",
                                      foreground="#ffffff", font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
         self.btn_handsoff.bind("<ButtonRelease-1>", lambda e: (self._var("hands_off").set(False),
@@ -1817,7 +1821,70 @@ class App:
             if b is not None:
                 b.pack(side="left", padx=1 if icons else 2)
 
-    def _toolbar_drag_bind(self, b, key):
+    COMBAT_MODES = (("fight", "Fight", "#1f7a4a", "auto_combat"), ("sneak", "Sneak by", "#1f5a7a", "sneak_by"),
+                    ("run", "Run", "#3a2a2a", "auto_combat_off"))
+
+    def _combat_button(self, qbar, icon_dir, use_icons, tip):
+        """Dan, 2026-12-04 (Option A): one Combat button with three ways — Fight, Sneak by, Run — so Combat off can't
+        quietly override Sneak by. Settings: auto_combat + sneak_by (Run = auto_combat off)."""
+        imgs = {}
+        if use_icons:
+            try:
+                for mode, _l, _c, f in self.COMBAT_MODES:
+                    imgs[mode] = self._icon_imgs["combat_" + mode] = tk.PhotoImage(file=os.path.join(icon_dir, f + ".png"))
+            except (tk.TclError, OSError):
+                imgs = {}
+        if imgs:
+            b = tk.Label(qbar, image=imgs["fight"], padx=6, pady=4, borderwidth=0, cursor="hand2")
+        else:
+            b = tk.Label(qbar, text="Fight", width=9, font=("Segoe UI", 9, "bold"), padx=4, pady=3, borderwidth=0,
+                         foreground=TEXT, cursor="hand2")
+        b._combat_imgs = imgs
+        Tip(b, "Combat — " + tip)
+        self.quick["auto_combat"] = b
+        self._toolbar_drag_bind(b, "auto_combat", on_click=self.combat_cycle)
+        for k in ("auto_combat", "sneak_by"):
+            self._var(k).trace_add("write", lambda *a: self._paint_combat())
+        self._paint_combat()
+
+    def combat_mode(self) -> str:
+        cfg = self.s.settings
+        return "run" if not cfg.auto_combat else "sneak" if cfg.sneak_by else "fight"
+
+    def set_combat_mode(self, mode, why="clicked"):
+        if mode == self.combat_mode():
+            return
+        self._var("auto_combat").set(mode != "run")
+        self._var("sneak_by").set(mode == "sneak")
+        self.add_log({"fight": "Combat: Fight — fighting mobs in range",
+                      "sneak": "Combat: Sneak by — sneaking past monsters, fighting only when spotted and it's winnable",
+                      "run": "Combat: Run — Combat off, walking past everything"}[mode] + f" ({why})")
+        self._paint_combat()
+
+    def combat_cycle(self):
+        nxt = {"fight": "sneak", "sneak": "run", "run": "fight"}[self.combat_mode()]
+        self.set_combat_mode(nxt)
+
+    def sneak_run_flip(self):
+        """Alt+S: Sneak by ↔ Run (from Fight: Sneak by)."""
+        self.set_combat_mode("run" if self.combat_mode() == "sneak" else "sneak", why="Alt+S")
+
+    def _paint_combat(self):
+        b = getattr(self, "quick", {}).get("auto_combat")
+        if b is None:
+            return
+        try:
+            mode = self.combat_mode()
+            _m, label, colour, _f = next(x for x in self.COMBAT_MODES if x[0] == mode)
+            if b._combat_imgs:
+                b.configure(image=b._combat_imgs[mode], background=colour)
+            else:
+                b.configure(text=label, background=colour)
+            b._tiptext = f"Combat: {label} now — " + next(t for k, _l, t in QUICK_BUTTONS if k == "auto_combat")
+        except (tk.TclError, StopIteration):
+            pass
+
+    def _toolbar_drag_bind(self, b, key, on_click=None):
         def press(e):
             self._tb_drag = {"key": key, "x": e.x_root, "moved": False}
         def motion(e):
@@ -1829,6 +1896,9 @@ class App:
             d, self._tb_drag = getattr(self, "_tb_drag", None), None
             b.configure(cursor="hand2")
             if not d or not d["moved"]:
+                if on_click is not None:
+                    on_click()
+                    return "break"
                 return None                        # a click: the button switches as usual
             keys = self._toolbar_keys()
             keys.remove(key)
@@ -2111,12 +2181,11 @@ class App:
                      state="readonly").grid(row=3, column=1, sticky="w")
         ttk.Label(stl, text="smart = only into lair rooms (or when solo) — saves a command every step",
                   style="Muted.TLabel").grid(row=3, column=2, sticky="w", padx=8)
-        self._row(stl, 4, "Sneak by lasts", "sneak_by_rooms", frm=1, to=2000, width=6,
-                  hint="rooms (the Sneak by toolbar button)",
-                  tip="Sneak by (toolbar): sneak every step and walk past monsters instead of fighting them. It still "
-                      "fights when the sneak breaks or can't be done, when a monster in the room sees hidden (MME's "
-                      "SeeHidden — it would spot you anyway), or when something attacks. After this many rooms it "
-                      "switches itself off.")
+        ttk.Label(stl, text="Sneak by: click the toolbar's Combat button (Fight → Sneak by → Run) or Alt+S. It sneaks "
+                            "every step and walks past monsters; it fights when the sneak breaks, one sees hidden or "
+                            "something attacks — unless the room would cost more than 60% of your HP (the same check "
+                            "Go to uses for lairs), then it keeps running.", style="Muted.TLabel", wraplength=640
+                  ).grid(row=4, column=0, columnspan=3, sticky="w", pady=3)
         lp = ttk.LabelFrame(f, text="On a loop", padding=8)
         lp.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
         self._row(lp, 0, "Rest outside lair rooms: walk up to", "safe_rest_steps", to=10, width=4,
@@ -5546,11 +5615,12 @@ class App:
                     bm.pack_forget()
             sb = getattr(self, "btn_sneakby", None)
             if sb is not None:
-                if bool(self._var("sneak_by").get()) != bool(cfg.sneak_by):
-                    self._var("sneak_by").set(bool(cfg.sneak_by))    # (it switches itself off after its rooms)
-                left = getattr(self.s.bot, "_sneak_by_left", None)
-                if cfg.sneak_by:
-                    sb.configure(text=f"Sneak by — {left} rooms left" if left is not None else "Sneak by")
+                for k in ("sneak_by", "auto_combat"):
+                    if bool(self._var(k).get()) != bool(getattr(cfg, k)):
+                        self._var(k).set(bool(getattr(cfg, k)))      # (switched by @auto-combat, a mode default…)
+                if cfg.sneak_by and cfg.auto_combat:
+                    sb.configure(text="Sneak by — running from a stacked room" if self.s.bot._sneak_running()
+                                 else "Sneak by")
                     if not sb.winfo_manager():
                         sb.pack(side="left", padx=(12, 0))
                 elif sb.winfo_manager():

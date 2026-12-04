@@ -445,6 +445,13 @@ class Extras:
             d = norm_dir(m.group(2)) or {"above": "U", "below": "D"}.get(m.group(2).lower())
             if d and self.b.ready("helpbash", 2):
                 self.send(cfg.bash_cmd.replace("{dir}", DIR_WORDS[d]))
+        # Sneak by (Dan, 2026-12-04): "You notice Miserable sneak into the room" — a party member's sneak broke here,
+        # so the monsters may have seen them too: the party clears the room (unless it's too stacked)
+        mn = re.match(r"^You notice (\w+) (?:sneak|sneaks|sneaking)\b", t) or \
+            re.match(r"^(\w+) sneaks into the room\b", t)
+        if mn and st.party and mn.group(1).lower() != self.me() and \
+                any(n.lower() == mn.group(1).lower() for n in st.party):
+            self.b._sneak_broke = (st.room, mn.group(1), now)
         # attack what the leader attacks
         ld = self.leader()
         if ld and t.startswith(ld + " ") and st.view:

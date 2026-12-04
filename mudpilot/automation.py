@@ -3861,12 +3861,15 @@ class Automation:
                 if self.fight(mobs) is not False:
                     return
                 # (0.8.201, bug hunt: False = only monsters the weapon can't hurt here — carry on / walk on)
-        if st.in_combat and not ((not cfg.auto_combat or self._rushing()) and self.walking and self.path):
+        if st.in_combat and not ((not cfg.auto_combat or self._rushing() or self._sneak_running())
+                                 and self.walking and self.path):
             self.status = "In combat"
             return
         if st.in_combat and self._rushing() and self.ready("rush_said", 20):
             self.log("Running for the gate before it shuts — not stopping to fight")
-        if st.in_combat and self.ready("combat_off_said", 20):
+        elif st.in_combat and self._sneak_running():
+            self.status = "Sneak by: running from a stacked room"
+        elif st.in_combat and self.ready("combat_off_said", 20):
             # Combat switched off mid-fight while walking: don't stand there finishing it — walk on out
             self.log("Combat is off — walking on out of the fight")
         if not mobs:
@@ -4325,54 +4328,157 @@ class Automation:
     # here sees hidden (MME ability 57: it would spot us anyway, so fight it before more pile up), or we're hit.
     ABIL_SEE_HIDDEN = 57
 
+    def combat_mode(self) -> str:
+        """The Combat button's three ways (Dan, 2026-12-04): 'fight', 'sneak' (Sneak by) or 'run' (Combat off)."""
+        if not self.cfg.auto_combat:
+            return "run"
+        return "sneak" if self.cfg.sneak_by else "fight"
+
     def _sneak_by_count(self):
-        cfg, st = self.cfg, self.st
-        if not cfg.sneak_by:
-            self._sneak_by_left = None
-            return
-        if getattr(self, "_sneak_by_left", None) is None:
-            self._sneak_by_left = max(1, int(cfg.sneak_by_rooms or 100))
-            self._sneak_by_room = st.room
-            self.log(f"Sneak by: sneaking past monsters for the next {self._sneak_by_left} rooms — fighting only if "
-                     "the sneak breaks, one sees hidden, or something attacks")
-            return
-        if st.room and st.room != self._sneak_by_room:
-            self._sneak_by_room = st.room
-            self._sneak_by_left -= 1
-            if self._sneak_by_left <= 0:
-                cfg.sneak_by = False
-                self._sneak_by_left = None
-                self.log(f"Sneak by: {int(cfg.sneak_by_rooms or 100)} rooms done — fighting as usual again")
+        """0.8.227.31: Sneak by stays on until you switch it (it used to switch itself off after sneak_by_rooms)."""
+        cfg = self.cfg
+        on = bool(cfg.sneak_by and cfg.auto_combat)
+        if on and not getattr(self, "_sneak_by_on", False):
+            self.log("Sneak by: sneaking past monsters — fighting only if the sneak breaks, one sees hidden, or "
+                     "something attacks (and not even then when the room's too stacked to win)")
+        self._sneak_by_on = on
+        self._sneak_by_left = None
+        if not on:
+            self._sneak_run = None
+
+    def _sneak_stacked(self, mobs):
+        """(too stacked?, expected damage, HP it's measured on). Dan, 2026-12-04: "sometimes they'll encounter a room
+        with a see hidden monster but its grossly stacked so they'll need to keep running for their life". The same
+        sum as the Go to danger check (lair_danger): what the room hits for a round, for as many rounds as the party
+        takes to kill it, against the lower of your HP now and the party's weakest max HP, at route_danger_pct."""
+        st, d = self.st, self.s.danger
+        pct = int(getattr(self.cfg, "route_danger_pct", 60) or 0)
+        known = st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class
+        hps = [h for h in (st.hp, self._weakest_hp()) if h and h > 0]
+        recs = [r for _sh, r in mobs if isinstance(r, dict)]
+        if not pct or not known or not hps or not recs:
+            return False, 0.0, 0
+        try:
+            dpr = sum(d.mob_dpr(r) for r in recs)
+            hp_all = sum(int(r.get("hp") or 100) for r in recs)
+            try:
+                team = sum(int(i.get("dmg") or 0) for i in self.s.partysync.info().values())
+            except Exception:
+                team = 0
+            mine = d.my_dpr(max(recs, key=lambda r: int(r.get("hp") or 0)))
+            rounds = math.ceil(hp_all / max(mine + team, 1))
+            est = dpr * rounds * 0.5 * d.party_factor()
+        except Exception:
+            return False, 0.0, 0
+        hp = min(hps)
+        return est >= hp * pct / 100, est, hp
+
+    def _sneak_running(self) -> bool:
+        """Sneak by is running from a room too stacked to fight: walk on out, as with Combat off."""
+        r = getattr(self, "_sneak_run", None)
+        return bool(r and r == self.st.room and self.walking and self.cfg.sneak_by)
 
     def _sees_hidden(self, rec) -> bool:
         ab = (rec or {}).get("abils") or {}
         return self.ABIL_SEE_HIDDEN in ab or str(self.ABIL_SEE_HIDDEN) in ab
 
-    def _sneak_by_filter(self, mobs, being_hit):
-        cfg, st = self.cfg, self.st
-        if not mobs or not cfg.sneak_by or not self.walking:
-            return mobs
+    def _member_broke(self):
+        """A party member whose sneak broke in this room in the last 30 s ('You notice X sneak…'), else None."""
+        sb = getattr(self, "_sneak_broke", None)
+        if sb and sb[0] == self.st.room and time.time() - sb[2] < 30:
+            return sb[1]
+        return None
+
+    def _follow_sneak_filter(self, mobs, being_hit, leader):
+        """Following a MudPilot leader that's sneaking by: don't start a fight it's walking past (Dan, 2026-12-04 — a
+        follower attacking breaks everyone's sneak). Fight when hit, when the leader (or the party) is fighting here,
+        or when a sneak broke here and the room isn't too stacked to win."""
+        st = self.st
         key = (st.view_seq, st.room)
-        if being_hit:
-            return mobs                              # something's on us: fight it
-        if not st.sneaking:
+        lt = getattr(self.x, "_leader_target", None)
+        names = ", ".join(sorted({sh for sh, _r in mobs}))
+        if being_hit or st.in_combat:
+            why = "being attacked" if being_hit else "in combat"
+        elif lt and time.time() - lt[1] < 8:
+            why = f"{leader} is fighting"
+        elif self._member_broke():
+            why = f"{self._member_broke()}'s sneak broke"
+            stacked, est, hp = self._sneak_stacked(mobs)
+            if stacked:
+                if getattr(self, "_sneak_by_said", None) != key:
+                    self._sneak_by_said = key
+                    self.log(f"Sneak by ({leader}): {why}, but {names} is too much to fight (~{round(est)} damage "
+                             f"against {hp} HP) — not starting it")
+                return []
+        else:
             if getattr(self, "_sneak_by_said", None) != key:
                 self._sneak_by_said = key
-                self.log("Sneak by: not sneaking here (it broke or couldn't be done) — fighting "
-                         + ", ".join(sorted({sh for sh, _r in mobs})))
-            return mobs
-        seers = sorted({sh for sh, rec in mobs if self._sees_hidden(rec)})
-        if seers:
-            if getattr(self, "_sneak_by_said", None) != key:
-                self._sneak_by_said = key
-                self.log(f"Sneak by: {', '.join(seers)} sees hidden — fighting the room")
-            return mobs
+                self.why("sneak_by_follow", room=st.room, leader=leader, skipped=[sh for sh, _r in mobs])
+                self.log(f"Sneak by ({leader}): not attacking {names}")
+            return []
         if getattr(self, "_sneak_by_said", None) != key:
             self._sneak_by_said = key
-            self.why("sneak_by", room=st.room, skipped=[sh for sh, _r in mobs])
-            self.log(f"Sneak by: sneaking past {', '.join(sorted({sh for sh, _r in mobs}))}"
-                     f" ({self._sneak_by_left} rooms left)")
-        return []
+            self.log(f"Sneak by ({leader}): {why} — fighting {names}")
+        return mobs
+
+    def _follow_sneak(self):
+        """Following a sneaking-by leader: sneak in each room with no monsters, so we move hidden too (once a room)."""
+        cfg, st = self.cfg, self.st
+        if self.walking or not cfg.sneak_cmd or st.sneaking or st.in_combat or st.resting:
+            return
+        if (st.view and st.view.monsters) or not st.room or not self.s.partysync.sneakby_leader():
+            return
+        if getattr(self, "_follow_sneak_room", None) == (st.room, st.view_seq):
+            return
+        self._follow_sneak_room = (st.room, st.view_seq)
+        self.send(cfg.sneak_cmd)
+
+    def _sneak_by_filter(self, mobs, being_hit):
+        cfg, st = self.cfg, self.st
+        if getattr(self, "_sneak_run", None) not in (None, st.room):
+            self._sneak_run = None                   # (out of the stacked room)
+        if not self.walking and cfg.auto_combat:
+            try:
+                leader = self.s.partysync.sneakby_leader()
+            except Exception:
+                leader = None
+            if leader:
+                self._follow_sneak()
+                return self._follow_sneak_filter(mobs, being_hit, leader) if mobs else mobs
+        if not mobs or not cfg.sneak_by or not cfg.auto_combat or not self.walking:
+            return mobs
+        key = (st.view_seq, st.room)
+        names = ", ".join(sorted({sh for sh, _r in mobs}))
+        if being_hit:
+            why = "being attacked"
+        elif self._member_broke():
+            why = f"{self._member_broke()}'s sneak broke (noticed sneaking in)"
+        elif not st.sneaking:
+            why = "not sneaking here (it broke or couldn't be done)"
+        else:
+            seers = sorted({sh for sh, rec in mobs if self._sees_hidden(rec)})
+            why = f"{', '.join(seers)} sees hidden" if seers else None
+        key = key + (why,)                           # (a sneak breaking after we'd walked past: said too)
+        if why is None:
+            if getattr(self, "_sneak_by_said", None) != key:
+                self._sneak_by_said = key
+                self.why("sneak_by", room=st.room, skipped=[sh for sh, _r in mobs])
+                self.log(f"Sneak by: sneaking past {names}")
+            return []
+        stacked, est, hp = self._sneak_stacked(mobs)
+        if stacked and not self._held_now():
+            self._sneak_run = st.room
+            if getattr(self, "_sneak_by_said", None) != key:
+                self._sneak_by_said = key
+                self.why("sneak_run", room=st.room, est=round(est), hp=hp, mobs=[sh for sh, _r in mobs])
+                self.log(f"Sneak by: {why}, but {names} is too much to fight (~{round(est)} damage against {hp} HP) "
+                         "— running on")
+            return []
+        self._sneak_run = None
+        if getattr(self, "_sneak_by_said", None) != key:
+            self._sneak_by_said = key
+            self.log(f"Sneak by: {why} — fighting {names}")
+        return mobs
 
     def _eco_filter(self, mobs):
         """Eco travel: walk past bandits, thugs and little spiders — they'd only scratch you — and stop
@@ -7583,6 +7689,8 @@ class Automation:
             return False                      # the lever gate shuts on a timer: rest on the far side
         if self.in_deadly() and not st.resting:
             return False                      # never sit down where you drown
+        if self._sneak_running() and not st.resting:
+            return False                      # Sneak by running from a stacked room: rest further on
         dh = getattr(self, "_danger_hp", 0) if self.walking else 0
         full = getattr(self, "_rest_full", False) or \
             time.time() - getattr(self, "_msg_rest_full", 0) < 600     # auto-tune / a message rule: rest to full
