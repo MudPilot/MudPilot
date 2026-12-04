@@ -956,6 +956,9 @@ class Session:
         if getattr(self.state, "stat_new", False):
             self.state.stat_new = False
             self.remote.stat_answer()                  # an @lives that was waiting on 'st'
+        if getattr(self.state, "st_exp_new", False):
+            self.state.st_exp_new = False
+            self._exp_from_st()
         self.timeline.tick()
         self.sync.tick()
         self.autotune.tick()
@@ -2095,6 +2098,28 @@ class Session:
         if g and name[:g.start()].strip() and g.group(1) in (f"{k[0]}{k[1]}", f"{k[0]}0{k[1]}"):
             name = name[:g.start()].strip()   # 'Stone Giant Chieftain-1601095' → the name alone
         return name, k, False
+
+    def _exp_from_st(self):
+        """Exp needed for the next level from 'st' (total exp + level) and the class/race exp chart, with no 'exp'
+        command (Grimor, 2026-12-04: the Stats window said "type exp"). Only fills the numbers the Stats window and
+        time-to-level read; training still waits for a real 'exp' line (exp_line_at isn't touched). No chart (class
+        or race not known on this board) = left as it was."""
+        st, cfg = self.state, self.settings
+        try:
+            if st.st_exp is None or not st.level:
+                return
+            if getattr(st, "exp_line_at", 0) and getattr(st, "_exp_line_level", None) == st.level:
+                return                                 # a real 'exp' line at this level already counts kills on
+            from .expcalc import chart_for, exp_needed
+            chart = chart_for(self.world, st.char_class or cfg.char_class, st.race or cfg.char_race)
+            if not chart:
+                return
+            gm = (getattr(cfg, "exp_formula", "") or "") == "greatermud"
+            st.exp_total = int(st.st_exp)
+            st.exp_needed = max(exp_needed(st.level + 1, chart, gm) - st.exp_total, 0)
+            st._exp_since_line = 0
+        except Exception:
+            pass
 
     def known_rooms(self) -> list:
         """[(area, name, (map, room))] — MegaMUD's Rooms.md if imported, plus every path's start/end."""

@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.30
+
+- **Sneak by is easy to find on the toolbar.** If you'd dragged your toolbar buttons into your own order before 0.8.227.25, Sneak by went on the far end, after Hands off. It was also the only button with no icon, so on a narrow window it was off the edge. Buttons added in an update now go next to their neighbour in the usual order (Sneak by right after Sneak), and Sneak by has its own icon: footprints with a ».
+- **Exp needed and time to level fill in by themselves.** The Stats window said "type exp" until you typed 'exp'. MudPilot now works it out from your 'st' (total exp and level, which it already reads) and your class and race exp chart. It sends no extra command. A real 'exp' line still wins, and training still waits for one. On a board whose classes or races MudPilot doesn't know, it says "type exp" as before. Thanks to Grimor.
+
 ## 0.8.227.29
 
 - **The mouse wheel no longer changes settings.** Scrolling down the Settings window, the wheel would change whatever dropdown or number box passed under the pointer, without you noticing. Now the wheel just scrolls the page. To change a value, click its arrows or type in it; an open dropdown list still scrolls with the wheel. Thanks to Qzyphus.

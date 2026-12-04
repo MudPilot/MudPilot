@@ -320,6 +320,8 @@ class GameState:
         self.strength = 0
         self.exp_total = 0
         self.exp_needed = 0
+        self.st_exp = None                  # total exp from the last 'st' (Race: … Exp: N)
+        self.st_exp_new = False
         self.lives = None
         self.wealth = None
         self.enc = None                     # (cur, max, word, pct)
@@ -678,6 +680,7 @@ class GameState:
             self.exp_total, self.level, self.exp_needed = int(m.group(1)), int(m.group(2)), int(m.group(3))
             self._exp_since_line = 0
             self.exp_line_at = time.time()          # (0 needed = ready to level, not 'unknown')
+            self._exp_line_level = self.level        # ('st' doesn't overwrite it at this level: session._exp_from_st)
             self.exp_line_new = True                 # (the session tells a waiting @level)
         low = text.lower()
         if "attempting to sneak" in low and "don't think you're sneaking" not in low:
@@ -718,6 +721,12 @@ class GameState:
         m = re.search(r"\bRace:\s+([A-Za-z-]+)", text)
         if m:
             self.race = m.group(1)
+            # (Grimor, 2026-12-04: "should get exp data automatically, not wait for me to type exp") 'st' shows your
+            # total exp beside Race: — the session works out what's needed for the next level from the exp chart
+            m2 = re.search(r"\bRace:[^\n]*?\bExp:\s+(\d+)", text)
+            if m2:
+                self.st_exp = int(m2.group(1))
+                self.st_exp_new = True
         m = re.search(r"\bClass:\s+([A-Za-z-]+)", text)
         if m:
             self.char_class = m.group(1)

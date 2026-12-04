@@ -1794,10 +1794,19 @@ class App:
 
     # ------------------------------------------------------------ toolbar order (drag a button to move it)
     def _toolbar_keys(self):
-        """The toggle buttons in your order (Settings: toolbar_order); any new ones go on the end."""
+        """The toggle buttons in your order (Settings: toolbar_order). A button added since you saved the order goes
+        right after the one before it in the usual order (Dan, 2026-12-04: Sneak by, new in .25, landed after Hands
+        off at the far end of his dragged toolbar, past the edge of the window), else first."""
         default = [k for k, _l, _t in QUICK_BUTTONS]
-        saved = [k for k in (getattr(self.s.settings, "toolbar_order", None) or []) if k in default]
-        return saved + [k for k in default if k not in saved]
+        out = [k for k in (getattr(self.s.settings, "toolbar_order", None) or []) if k in default]
+        if not out:
+            return default
+        for i, k in enumerate(default):
+            if k in out:
+                continue
+            prev = next((d for d in reversed(default[:i]) if d in out), None)
+            out.insert(out.index(prev) + 1 if prev else 0, k)
+        return out
 
     def _toolbar_pack(self):
         for b in self.quick.values():
