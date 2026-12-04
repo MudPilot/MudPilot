@@ -7060,7 +7060,7 @@ class App:
                 if not quiet:
                     why = updater.explain(e, "check")
                     self.root.after(0, lambda why=why: (
-                        self.add_log("Update check failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
+                        self.s.log("Update check failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
                         messagebox.showwarning("Check for updates", why, parent=self.root)))
                 return
             if not info:
@@ -7133,7 +7133,7 @@ class App:
                     why = updater.explain(e, "download")
                     self.root.after(0, lambda why=why: (
                         ub.configure(state="normal", text="Update"),
-                        self.add_log("Update failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
+                        self.s.log("Update failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
                         messagebox.showerror("Update", why, parent=self.root)))
                     return
                 self.root.after(0, lambda: done(path))

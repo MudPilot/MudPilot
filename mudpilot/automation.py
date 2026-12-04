@@ -5545,13 +5545,33 @@ class Automation:
     def note_quest_cmd(self, cmd):
         """A command that might finish a quest step (said by you or the bot): read 'abil' again shortly. Leading,
         the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up)."""
-        if self.QUEST_CMD_RE.match(cmd or ""):
+        if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd):
             self._quest_poke = time.time()
             if not getattr(self.x, "_following", None):
                 try:
                     self.s.partysync.quest_watch()
                 except Exception:
                     pass
+
+    def _spell_at_monster(self, cmd) -> bool:
+        """'turn fierce zombie' is a Cleric's turn-undead spell at a monster in the room, not a quest step like
+        'turn stand' — it mustn't send 'abil' after every cast (Grimor, 2026-12-04)."""
+        parts = (cmd or "").strip().lower().split(None, 1)
+        if len(parts) < 2:
+            return False
+        verb, rest = parts[0], parts[1].split()[0]
+        try:
+            known = (getattr(self.s, "known_spell_dicts", None) or (lambda: []))()
+            if not any((sp.get("Short") or "").lower() == verb for sp in known) and \
+                    not any((sp.get("Short") or "").lower() == verb for sp in self.s.world.spells.values()):
+                return False
+        except Exception:
+            return False
+        view = getattr(self.st, "view", None)
+        for shown, _rec in (getattr(view, "monsters", None) or ()):
+            if any(w.startswith(rest) for w in str(shown).lower().split()):
+                return True
+        return False
 
     QUEST_WATCH_EVERY = 30        # while a quest watch is on: read 'abil' this often (in a quiet moment)
     LOGIN_QUIET = 20              # the first read of a session: not before this long in the game...
@@ -5963,7 +5983,12 @@ class Automation:
         the recast lined up to it and a second mans went 9 s later (~50 a day across the blesses). A bless cast after
         the 'st' we sent isn't in that answer."""
         tx = getattr(self, "_st_tx_at", 0)
-        return bool(tx and time.time() - tx < 10 and self._buff_cast.get(key, 0) > tx)
+        if tx and time.time() - tx < 10 and self._buff_cast.get(key, 0) > tx:
+            return True
+        # (Grimor, 2026-12-04: "prev double casting after success") a cast that failed ("You attempt to cast
+        # protection from evil, but fail.") left the OLD prev's '(6s)' in the next 'st' — read as a fresh cast:
+        # "Learned prev lasts 6s", so the real recast was followed by another one 6 s later.
+        return getattr(self, "_buff_failed", {}).get(key, 0) >= self._buff_cast.get(key, 0) > 0
 
     def _st_line(self, text):
         """'st' output (time-left lines like 'You feel protected! (216s)'): learn each bless's full duration at
@@ -6592,6 +6617,7 @@ class Automation:
                     if self._rerolls.get(k):
                         self._rerolls[k] -= 1
                     self._buff_cast[k] = time.time() - 3
+                    self.__dict__.setdefault("_buff_failed", {})[k] = time.time()
                     # (Grimor, 2026-12-03: "showing bless active after failed cast") — it never went up: with a
                     # learned length the panel said "recast in 223s". Not up, like a cast with too little mana.
                     self._buff_off[k] = True
@@ -6637,6 +6663,7 @@ class Automation:
                     if self._rerolls.get(k):
                         self._rerolls[k] -= 1
                     self._buff_cast[k] = time.time() - 3
+                    self.__dict__.setdefault("_buff_failed", {})[k] = time.time()
                     self._buff_off[k] = True
         if self.PRELUDE_RE.search(text) and not low.startswith("you"):
             self._prelude_at = time.time()

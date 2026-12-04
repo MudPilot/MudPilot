@@ -44,6 +44,15 @@ def selftest(out):
         bad += 1
         lines.append(f"FAIL keyring: {ex!r}")
     try:
+        # (0.8.227.28) updates/reports fall back to the OS's own certificate check (vendored truststore)
+        from mudpilot import netssl
+        if netssl.os_context() is None:
+            raise RuntimeError("truststore didn't load")
+        lines.append("https: OS certificate check ready")
+    except Exception as ex:
+        bad += 1
+        lines.append(f"FAIL https: {ex!r}")
+    try:
         import tkinter
         lines.append(f"tk {tkinter.TkVersion}")
     except Exception as ex:

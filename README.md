@@ -12,6 +12,8 @@ Big thanks to **syntax53** for **MajorMUD Explorer (MME)** ([github.com/syntax53
 
 Thanks also to **Phrixas** for **pMUD**. Several of MudPilot's features were designed after studying how pMUD does them: the Go to walker, the gather rules for info commands, @spawn boss timers, area-spell safety, Enter on Tick, NoHang, the stall watchdog, room reports, the walked routes for puzzle areas, and the debug bundle. One file comes straight from pMUD: `mudpilot/bundled/megamud_messages.md` (pMUD's MegaMUD messages import, with its decoding of the flag bits). Used with his blessing.
 
+MudPilot ships **truststore** by Seth Michael Larson (MIT licence, `mudpilot/_vendor/truststore/LICENSE`) so update checks and reports use your operating system's own certificate check.
+
 ## License
 
 MudPilot is free software under the **GNU General Public License v3.0**; see [LICENSE](LICENSE). You may use, change and share it, and anything you share that's built on it must be released under the GPL too. MajorMUD is a registered trademark of its owners; MudPilot is a fan-made client and isn't affiliated with them.

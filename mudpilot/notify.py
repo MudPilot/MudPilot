@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.request
 
+from . import netssl
+
 KINDS = {"hangup": "Hang-ups", "pvp": "Attacked by a player", "death": "Died",
          "track": "Tracks of a stranger", "stop": "Stopped (boss room, lost, needs an item)",
          "drop": "Line dropped / back in", "leader": "Leader gone / left behind", "stuck": "Stuck (watchdog)", "boss": "Boss due back",
@@ -84,7 +86,7 @@ class Notifier:
                 req = urllib.request.Request(url, data=msg[:300].encode("utf-8"), method="POST",
                                              headers={"Title": title.encode("ascii", "replace").decode(),
                                                       "Priority": prio, "Tags": "crossed_swords,mudpilot"})
-                with urllib.request.urlopen(req, timeout=10) as r:
+                with netssl.urlopen(req, timeout=10) as r:
                     self.last_result = f"sent ({r.status})"
             except Exception as ex:                    # no network, bad server … never bothers the game
                 self.last_result = f"failed: {ex}"
@@ -136,7 +138,7 @@ class PhoneControl:
             url = f"{server}/{urllib.request.quote(topic, safe='')}/json?since={since}"
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "MudPilot"})
-                with urllib.request.urlopen(req, timeout=120) as r:
+                with netssl.urlopen(req, timeout=120) as r:
                     self.state = "listening"
                     backoff = 5
                     for raw in r:

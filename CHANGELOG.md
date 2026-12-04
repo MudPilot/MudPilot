@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.28
+
+- **No second bless right after a recast that follows a fizzle.** When an early recast failed ("You attempt to cast protection from evil, but fail.") while the old one still had a few seconds left, the 'st' read just after was taken as the new cast's full length ("Learned prev lasts 6s"), so the real recast was followed by another one a few seconds later. A failed or not-enough-mana cast no longer teaches the bless length. Thanks to Grimor.
+- **Clerics: no 'abil' after every turn undead.** 'turn fierce zombie' was taken for a quest command (like 'turn stand'), so MudPilot read your abilities again after nearly every fight and filled the screen with the table. A known spell aimed at a monster in the room no longer counts; room commands like 'turn stand' still do. Thanks to Grimor.
+- **Update check failures are written to the log.** The reason (and the error's details) was only shown in the box and the log pane, so a problem report couldn't show why the check failed. It now goes into the day's log file too.
+- **Check for updates works on PCs that failed the secure-connection check.** Some Windows PCs said "couldn't check for updates" with CERTIFICATE_VERIFY_FAILED ("unable to get local issuer certificate"), even though GitHub opened fine in a browser. Python checks GitHub's certificate against the roots it can read, and Windows only fetches a missing root when its own secure connection asks for it. Now, when that check fails, MudPilot asks the operating system to check the certificate instead (Windows' own check, the same one your browser uses; macOS's on a Mac). It's still a full check, nothing is switched off. The same goes for sending a problem report and phone alerts. This uses truststore (MIT licence), shipped inside MudPilot. Thanks to Qzyphus, who also suggested handing it to the OS.
+
 ## 0.8.227.27
 
 - **Paths without a name show one in the Paths list.** MegaMUD saves many paths with no name and no start or end room written in the file, and the Paths list showed them blank (just an arrow). They're now named after their first and last rooms from the map ("Town Gates → Estwall Street", or "Loop @ …" for a loop), or by their file name if they don't match the map. Paths that do have a name or room labels look the same as before. Thanks to Ajp.

@@ -24,6 +24,7 @@ import urllib.request
 import uuid
 import zipfile
 
+from . import netssl
 from . import __version__, config
 
 REPORTS_DIR = os.path.join(config.DATA_DIR, "reports")
@@ -202,7 +203,7 @@ def send(path: str, text: str, who: str, on_done=None):
             req = urllib.request.Request(url, data=body.getvalue(), method="POST",
                                          headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
                                                   "User-Agent": f"MudPilot/{__version__}"})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with netssl.urlopen(req, timeout=30) as r:
                 ok = 200 <= r.status < 300
             if on_done:
                 on_done(ok, "sent — thanks!" if ok else f"server said {r.status}; the report is saved")

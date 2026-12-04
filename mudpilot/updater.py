@@ -17,6 +17,7 @@ import re
 import sys
 import urllib.request
 
+from . import netssl
 from . import __version__
 
 API = "https://api.github.com/repos/MudPilot/MudPilot/releases/latest"
@@ -63,7 +64,7 @@ def check(timeout=10) -> dict | None:
     a newer release than this one; None when we're up to date. Raises on network trouble."""
     req = urllib.request.Request(API, headers={"User-Agent": f"MudPilot/{__version__}",
                                                "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with netssl.urlopen(req, timeout=timeout) as r:
         rel = json.load(r)
     ver = (rel.get("tag_name") or "").lstrip("vV")
     if not ver or vtuple(ver) <= vtuple(__version__):
@@ -102,7 +103,7 @@ def download(info: dict, progress=None) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": f"MudPilot/{__version__}"})
     import zipfile
     try:
-        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        with netssl.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
             got, total = 0, int(r.headers.get("Content-Length") or info.get("size") or 0)
             while True:
                 chunk = r.read(256 * 1024)
