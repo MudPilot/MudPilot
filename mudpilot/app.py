@@ -7761,6 +7761,11 @@ def main():
         if os.path.exists(conf) and os.path.exists("/etc/fonts/fonts.conf"):
             os.environ["FONTCONFIG_FILE"] = conf
     root = tk.Tk()
+    try:   # the mouse wheel scrolls pages, never changes a dropdown or number box (wheelguard.py)
+        from . import wheelguard
+        wheelguard.install(root)
+    except Exception:
+        pass
     if sys.platform == "darwin":
         try:   # Consolas & co. aren't on a Mac: draw them in Menlo so the game's columns line up (macfonts.py)
             from . import macfonts

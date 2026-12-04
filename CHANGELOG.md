@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.29
+
+- **The mouse wheel no longer changes settings.** Scrolling down the Settings window, the wheel would change whatever dropdown or number box passed under the pointer, without you noticing. Now the wheel just scrolls the page. To change a value, click its arrows or type in it; an open dropdown list still scrolls with the wheel. Thanks to Qzyphus.
+
 ## 0.8.227.28
 
 - **No second bless right after a recast that follows a fizzle.** When an early recast failed ("You attempt to cast protection from evil, but fail.") while the old one still had a few seconds left, the 'st' read just after was taken as the new cast's full length ("Learned prev lasts 6s"), so the real recast was followed by another one a few seconds later. A failed or not-enough-mana cast no longer teaches the bless length. Thanks to Grimor.
