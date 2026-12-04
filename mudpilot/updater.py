@@ -129,5 +129,67 @@ def download(info: dict, progress=None) -> str:
     return dest
 
 
+def explain(e: BaseException, stage: str = "download", folder: str | None = None) -> str:
+    """A plain-words reason an update check / download failed, and what to do about it (Dan, 2026-12-03: Qzyphus's
+    Update failed with a box that didn't tell him why). stage: 'check' or 'download'. The exception's own text goes
+    on a last 'Details:' line for a report."""
+    import errno
+    import socket
+    import ssl
+    import urllib.error
+    where = folder or download_dir()
+    what = "check for updates" if stage == "check" else "download the update"
+    msg = ""
+    inner = getattr(e, "reason", None) if isinstance(e, urllib.error.URLError) else None
+    if isinstance(e, urllib.error.HTTPError):
+        code = e.code
+        if code in (403, 429):
+            msg = ("GitHub is limiting how often it can be asked right now (too many requests from your internet "
+                   "connection). Wait an hour or so and try again.")
+        elif code == 404:
+            msg = ("GitHub doesn't have the file for your system yet. The Mac and Linux files can arrive a few minutes "
+                   "after a release goes up. Try again in 10-15 minutes.")
+        elif code >= 500:
+            msg = "GitHub is having trouble at the moment (not your end). Try again in a few minutes."
+        else:
+            msg = f"GitHub refused the request (error {code}). Try again later."
+    elif isinstance(e, (socket.timeout, TimeoutError)) or isinstance(inner, (socket.timeout, TimeoutError)):
+        msg = ("The connection to GitHub timed out. Your internet may be slow or dropping out. Try again; if it keeps "
+               "happening, a firewall or antivirus may be holding MudPilot's connection.")
+    elif isinstance(inner, ssl.SSLError) or isinstance(e, ssl.SSLError) or "CERTIFICATE" in str(e).upper():
+        msg = ("The secure connection to GitHub couldn't be checked. Usually that's an antivirus or firewall that looks "
+               "inside web traffic, or your computer's date and time being wrong. Check the clock, or allow MudPilot "
+               "in the antivirus, then try again.")
+    elif isinstance(inner, socket.gaierror) or isinstance(e, socket.gaierror):
+        msg = ("MudPilot couldn't find github.com. Check that this computer is online (open a web page), then try "
+               "again.")
+    elif isinstance(inner, (ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError, PermissionError)) or \
+            "10013" in str(e) or "10054" in str(e):
+        msg = ("The connection to GitHub was blocked or cut off. A firewall or antivirus may be stopping MudPilot from "
+               "going online: allow MudPilot.exe in it, then try again.")
+    elif isinstance(e, urllib.error.URLError):
+        msg = "MudPilot couldn't connect to GitHub. Check that this computer is online, then try again."
+    elif isinstance(e, PermissionError) or getattr(e, "errno", None) in (errno.EACCES, errno.EPERM, errno.EROFS):
+        msg = (f"MudPilot isn't allowed to save files in:\n{where}\n\nThat happens when MudPilot sits in a protected "
+               "folder (like Program Files), a synced folder (OneDrive), or the zip is open in another program. Move "
+               "the MudPilot folder somewhere of your own, like Downloads or Documents, or close that program, and "
+               "try again.")
+    elif getattr(e, "errno", None) == errno.ENOSPC:
+        msg = f"The disk is full, so the update couldn't be saved in:\n{where}\n\nFree some space and try again."
+    elif isinstance(e, ValueError) and "isn't a MudPilot zip" in str(e):
+        msg = ("The download came through broken (it was probably cut off part way). Nothing was changed. Try "
+               "Update again.")
+    elif isinstance(e, ValueError) and "not a MudPilot release" in str(e):
+        msg = ("This release has no download for your system. Get it from the GitHub page with What's new → Open on "
+               "GitHub.")
+    elif isinstance(e, OSError):
+        msg = (f"Saving the update in this folder didn't work:\n{where}\n\nTry again; if it keeps failing, move the "
+               "MudPilot folder to Downloads or Documents.")
+    else:
+        msg = "Something unexpected went wrong. Try again; if it keeps happening, send a report (Help → Report a problem)."
+    detail = f"{e.__class__.__name__}: {e}".strip()
+    return f"MudPilot couldn't {what}.\n\n{msg}\n\nDetails: {detail[:200]}"
+
+
 def under_launcher() -> bool:
     return os.environ.get("MUDPILOT_LAUNCHER") == "1"

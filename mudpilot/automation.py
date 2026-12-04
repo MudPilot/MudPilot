@@ -4578,6 +4578,12 @@ class Automation:
             # cast into an empty room ("Your spell has no effect in this room!", 192 times in one of Evolution's runs)
             return
         self._stall_check(now_)
+        ac_ = getattr(self, "_attack_cmd", None)
+        if not st.in_combat and self.x._casts_this_fight and \
+                now_ - max(ac_[1] if ac_ else 0, getattr(self, "_last_spell_at", 0) or 0) > 8:
+            # out of combat and nothing sent at a monster for a while: a new fight, whatever *Combat Off* we missed
+            # (or took for our own) — 'Max casts' starts over rather than opening on melee
+            self.x._casts_this_fight = 0
         # Cast = single-target attack spells, Nuke = area spells (Dan, 2026-11-11: "nuke is aoe spells")
         nuke = (self.cast_on() or cfg.auto_nuke) and self.x.may_cast_attack()
         if not nuke and self.x.last_cast_pending(float(cfg.spell_round_secs or 4.5) + 1.5):
@@ -5034,8 +5040,29 @@ class Automation:
             self._ov_useless = True               # (not 'melee': a magical monster shrugs that off too)
             return False
         cost = int(sp.get("ManaCost") or 0)
-        if st.max_ma and st.ma - cfg.spell_mana_reserve < cost:
-            self.spell_info = f"{rec['name']}: not enough mana for {sp['Name']} — melee"
+        need = cost
+        ac = getattr(self, "_attack_cmd", None)
+        aw = (cfg.attack_cmd or "").split()
+        if st.in_combat and ac and aw and (ac[0] or "").split()[:1] == aw[:1] and st.max_ma:
+            # already swinging this fight (there wasn't the mana for it): switching costs a round (*Combat Off* /
+            # *Engaged*), so only for at least two rounds' worth (Grimor, 2026-12-03: MA 16 → 'aa', a regen tick to
+            # 20 → 'turn', a round later MA 16 → 'aa' again — reserve 15, turn 2 mana × 2 casts a round)
+            need = max(cost, 2 * self._round_mana(sp))
+        if st.max_ma and st.ma - cfg.spell_mana_reserve < need:
+            if need > cost and st.ma - cfg.spell_mana_reserve >= cost:
+                self.spell_info = (f"{rec['name']}: staying on melee this fight — {sp['Name']} needs "
+                                   f"{need} mana over your reserve to be worth switching")
+            elif cfg.spell_mana_reserve >= st.max_ma:
+                # (Grimor, 2026-12-03: "not enough mana for turn undead with max (34) mana" — he'd set 40 meaning 40%;
+                #  it's mana points kept back, and 40 of 34 means no attack spell ever) Say so, not "not enough mana"
+                self.spell_info = (f"{rec['name']}: Min mana for combat spells ({cfg.spell_mana_reserve}) is more "
+                                   f"than your max mana ({st.max_ma}) — melee")
+                if self.ready("reserve_over_max", 600):
+                    self.log(f"No attack spells: Settings → Min mana for combat spells is {cfg.spell_mana_reserve} "
+                             f"mana points, more than your max mana ({st.max_ma}). It's points, not %. Set it lower "
+                             f"(0 = spend it all) to cast {sp['Name']}.")
+            else:
+                self.spell_info = f"{rec['name']}: not enough mana for {sp['Name']} — melee"
             return False
         from .spells import calc
         lvl = st.level or cfg.char_level       # (0.8.201, bug hunt: the game's level wins over a stale setting)
@@ -6553,11 +6580,21 @@ class Automation:
             bc = getattr(self, "_buff_cast", {})
             if bc:
                 k, t = max(bc.items(), key=lambda kv: kv[1])
-                if time.time() - t < 4:
+                mf = re.match(r"^you attempt to cast (.+?),? (?:but|and) fail", low)
+                said = mf.group(1).strip().lower() if mf else ""
+                try:
+                    sp_ = self.spell_for_cast(k) or {}
+                except Exception:
+                    sp_ = {}
+                mine = (sp_.get("Name") or "").strip().lower()
+                if time.time() - t < 4 and not (said and mine and said != mine):
                     # a fizzle isn't a roll: don't count it toward 'max casts in a row', and try again next round
                     if self._rerolls.get(k):
                         self._rerolls[k] -= 1
                     self._buff_cast[k] = time.time() - 3
+                    # (Grimor, 2026-12-03: "showing bless active after failed cast") — it never went up: with a
+                    # learned length the panel said "recast in 223s". Not up, like a cast with too little mana.
+                    self._buff_off[k] = True
         if low.strip() == "your command had no effect.":
             # Dan, 2026-11-18: Revolution (druid) had a 'flux' rule — a mage spell — and sent it 8 times in a row,
             # each 'Your command had no effect.'. Three in a row: leave that rule alone for 10 minutes and say why
@@ -6719,7 +6756,11 @@ class Automation:
         self._disarm_line(text)
         if self.cfg.eco_travel:
             self.eco_note_hit(text)
-        if low.startswith("your ") and re.search(r"\bfor \d+ damage", low):
+        if (low.startswith("your ") and re.search(r"\bfor \d+ damage", low)) or \
+                re.match(r"^you cast .+? (?:at|on) .+? for \d+ damage", low):
+            # (Grimor, 2026-12-03: Paradigm's "You cast turn undead ON fierce zombie for 19 damage!" never counted as
+            #  landing, so ~10 s after the cast _cast_pick re-sent it — *Combat Off* / *Engaged*, a lost round — and
+            #  every re-send counted against Max casts: 'turn', 'turn', then melee after one more round)
             self._last_hit_at = time.time()           # our spell/attack is landing
         mh_ = self.HEALED_RE.match(low) if low.startswith("you cast ") else None
         if mh_ and mh_.group(2) == (self.cfg.my_name or "").lower():

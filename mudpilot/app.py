@@ -1272,7 +1272,7 @@ class App:
         # (Discord, 12-02: "where is the min mana% for combat spell?" — warlocks / gypsies look for it by that name)
         self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999, hint="mana points kept back",
                   tip="Attack spells stop when casting one would leave less mana than this; MudPilot melees "
-                      "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast.\n"
+                      "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast. It's mana points, not %.\n"
                       "0 = spend it all on attack spells."); r += 1
         self._check(f, "spell_fallback_melee", "Melee when no spell is effective enough").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
@@ -7058,8 +7058,10 @@ class App:
                 info = updater.check()
             except Exception as e:
                 if not quiet:
-                    self.root.after(0, lambda e=e: messagebox.showinfo(
-                        "Check for updates", f"Couldn't reach GitHub to check ({e.__class__.__name__}).", parent=self.root))
+                    why = updater.explain(e, "check")
+                    self.root.after(0, lambda why=why: (
+                        self.add_log("Update check failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
+                        messagebox.showwarning("Check for updates", why, parent=self.root)))
                 return
             if not info:
                 if not quiet:
@@ -7107,6 +7109,13 @@ class App:
             bar.destroy()
 
         def update():
+            if updater.frozen() and not info.get("asset"):
+                # (Dan, 2026-12-03) a compiled copy told it "runs from source" when the release just had no zip for
+                # its system yet (Mac/Linux zips land a few minutes after Windows)
+                messagebox.showinfo("Update", f"MudPilot {info['version']} doesn't have a download for your system "
+                                    "yet. The Mac and Linux files can arrive a few minutes after a release goes up.\n\n"
+                                    "Try Update again in 10-15 minutes (Help → Check for updates).", parent=self.root)
+                return
             if not (updater.frozen() and info.get("asset")):
                 messagebox.showinfo("Update", "This copy runs from source (MudPilot.bat), so it can't update itself.\n\n"
                                     "Download the new version from GitHub and unzip it over this one.", parent=self.root)
@@ -7121,9 +7130,11 @@ class App:
                     path = updater.download(info, progress=lambda g, t: self.root.after(
                         0, lambda: ub.configure(text=f"Downloading… {g * 100 // t}%" if t else "Downloading…")))
                 except Exception as e:
-                    self.root.after(0, lambda e=e: (ub.configure(state="normal", text="Update"),
-                                                messagebox.showerror("Update", f"The download didn't work: {e}",
-                                                                     parent=self.root)))
+                    why = updater.explain(e, "download")
+                    self.root.after(0, lambda why=why: (
+                        ub.configure(state="normal", text="Update"),
+                        self.add_log("Update failed: " + why.split("\n\n", 1)[-1].replace("\n", " ")),
+                        messagebox.showerror("Update", why, parent=self.root)))
                     return
                 self.root.after(0, lambda: done(path))
             import threading

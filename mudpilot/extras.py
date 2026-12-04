@@ -469,11 +469,25 @@ class Extras:
         if m and self.pvp_target and m.group(1).lower() == self.pvp_target.lower():
             self.b.log(f"PvP: {self.pvp_target} is down")
             self.stop_pvp()
-        if self._cast_unresolved and re.match(r"^you cast .+ at |^you attempt to cast ", low.strip()):
-            self._cast_unresolved = 0.0          # the cast's round went off (hit or fizzle): melee may take over now
+        if re.match(r"^you cast .+ (?:at|on) |^you attempt to cast ", low.strip()):
+            # (Paradigm says "You cast turn undead ON fierce zombie" — 'at' alone held melee the whole wait)
+            if self._cast_unresolved:
+                self._cast_unresolved = 0.0      # the cast's round went off (hit or fizzle): melee may take over now
+                self._cast_round_at = now
+            elif st.in_combat and now - getattr(self, "_cast_round_at", 0) > 2.5 and self._repeating(low):
+                # the game cast our attack spell again by itself, a new round: that's a cast too. 'Max casts 2' =
+                # two rounds of it, then melee (Grimor, 2026-12-03) — not two times we typed it, which only a
+                # re-send could reach (turn undead casts twice a round: one count a round, not a line)
+                self._casts_this_fight += 1
+                self._cast_round_at = now
         if "*combat off*" in low:
             ac = getattr(self.b, "_attack_cmd", None)
             sent_at = ac[1] if isinstance(ac, tuple) and len(ac) > 1 else 0
+            # any command of ours that stops combat counts, not only the attack: a mid-fight bless / prev / heal
+            # (Grimor 12-03: 'turn skeleton', 'bles', *Combat Off* → the count started over and turn went out
+            # again after Max casts) or one you typed
+            sent_at = max(sent_at, float(getattr(self.b, "_last_spell_at", 0) or 0),
+                          float(getattr(self.b.s, "_user_sent_at", 0) or 0))
             if not (self._casts_this_fight and now - sent_at < 2.5 and getattr(self.b, "_kill_at", 0) < sent_at):
                 # (not the *Combat Off* our own switch to melee / new cast just caused — the fight goes on, and
                 #  'Max casts' with it: Grimor 12-02, Max casts 1 cast again every time it switched to melee)
@@ -879,6 +893,18 @@ class Extras:
     def may_cast_attack(self) -> bool:
         n = int(self.cfg.max_off_casts or 0)
         return not n or self._casts_this_fight < n
+
+    def _repeating(self, low: str) -> bool:
+        """This cast line is the attack spell we last sent (the game repeating it), not a bless / heal of ours."""
+        ac = getattr(self.b, "_attack_cmd", None)
+        if not ac or not ac[0]:
+            return False
+        try:
+            sp = self.b._cmd_spell(ac[0], ac[0].split())
+        except Exception:
+            sp = None
+        name = ((sp or {}).get("Name") or "").strip().lower()
+        return bool(name) and re.match(rf"^you (?:cast|attempt to cast) {re.escape(name)}\b", low.strip()) is not None
 
     def counted_cast(self):
         self._casts_this_fight += 1

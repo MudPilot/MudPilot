@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.27
+
+- **Paths without a name show one in the Paths list.** MegaMUD saves many paths with no name and no start or end room written in the file, and the Paths list showed them blank (just an arrow). They're now named after their first and last rooms from the map ("Town Gates → Estwall Street", or "Loop @ …" for a loop), or by their file name if they don't match the map. Paths that do have a name or room labels look the same as before. Thanks to Ajp.
+
+## 0.8.227.26
+
+- **Update errors say what went wrong, in plain words.** When Check for updates or Update fails, the box now says why and what to do: GitHub is limiting requests (wait an hour), your system's file isn't up yet (Mac and Linux files can arrive a few minutes after a release, try again in 10-15 minutes), no internet, a firewall or antivirus is blocking MudPilot, the computer's clock is wrong, MudPilot isn't allowed to save in its folder (Program Files, OneDrive, or the zip open in another program: it names the folder), the disk is full, or the download came through broken. The raw error is still at the bottom for reports, and it's also written to the log now. A compiled copy whose system has no file in the release yet no longer gets told it "runs from source". Thanks to Qzyphus.
+- **A bless that fails to cast no longer shows as up.** After "You attempt to cast bless, but fail." the bless panel counted it as cast ("recast in 223s") and nothing recast it until then. Now it's not up, and it's cast again straight away. Another spell failing at the same moment doesn't count against the bless. Thanks to Grimor.
+- **"Min mana for combat spells" set above your max mana says so.** It's mana points kept back, not a percent. Set to 40 with 34 max mana, no attack spell could ever go off, and the monster line just said "not enough mana for turn undead". Now it says the setting is more than your max mana, the log says how to fix it, and the setting's tip says it's points, not %. Thanks to Grimor.
+- **No more flipping between a spell and melee in one fight.** Thanks to Grimor, who sent four reports on this:
+  - Spell lines like "You cast turn undead on fierce zombie for 19 damage!" ("on", not "at") weren't seen as our spell landing. About 10 s in, MudPilot re-sent the spell, which restarts combat and loses a round.
+  - A bless cast mid-fight (its *Combat Off*) wiped the Max casts count, so the spell went out again after the casts were used up.
+  - **Max casts now counts rounds the spell goes off, not commands sent.** The game repeats your spell every round, so counting sends meant a Max casts of 2 or more almost never switched to melee. A spell that casts twice a round counts once.
+  - Once it's swinging, switching back to the spell waits until there's mana for two rounds of it above "Min mana for combat spells". Before, one regen tick over the line sent the spell, and the next round put it back to melee.
+  - A Max casts count left over from the last fight no longer opens the next one on melee.
+
 ## 0.8.227.25
 
 - **New: Sneak by** (toolbar button). Turn it on before a long walk and MudPilot sneaks every step and walks past monsters instead of fighting them, for the next 100 rooms (Settings → Combat → Stealth: "Sneak by lasts"), then switches itself off. It still fights when the sneak breaks or can't be done, when a monster in the room sees hidden (MME's SeeHidden flag — it would spot you anyway, so it's fought before a pile builds up behind it), or when something attacks. A blue badge shows the rooms left; click it to stop early.

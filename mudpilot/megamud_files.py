@@ -82,6 +82,8 @@ class MPath:
     filename: str = ""
     resolved: bool = False
     resolve_note: str = ""
+    room_start: str = ""       # MME's names for its first / last room (resolve_path) — only for the title
+    room_end: str = ""
 
     @property
     def is_loop(self) -> bool:
@@ -91,9 +93,18 @@ class MPath:
     def title(self) -> str:
         if self.name:
             return self.name
+        # (report 2026-12-03, Ajp: MegaMUD paths written as '[][Author]' with no [code:area:room] lines had the
+        #  title ' → ', so the Paths list showed no names — 126 of 4,510 in a real paths folder. MME's room names
+        #  when the path matched the map, else its file name; the file's own labels still win)
+        s = self.start_label or self.room_start
+        e = self.end_label or self.room_end
         if self.is_loop:
-            return f"Loop @ {self.start_label}"
-        return f"{self.start_label} → {self.end_label}"
+            if s:
+                return f"Loop @ {s}"
+        elif s or e:
+            return f"{s or '?'} → {e or '?'}"
+        base = os.path.splitext(os.path.basename(self.filename or ""))[0]
+        return base or ("loop" if self.is_loop else "path")
 
     def rooms(self) -> list:
         return [s.room for s in self.steps if s.room]
@@ -262,6 +273,8 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     for s, (r, d) in zip(mp.steps, best):
         s.room, s.dest = r, d
     mp.resolved = True
+    a, b = world.room(best[0][0]), world.room(best[-1][1] or best[-1][0])
+    mp.room_start, mp.room_end = (a.name if a else ""), (b.name if b else "")
     mp.bridges = [b[:3] for b in best_bridges]
     mp.guessed_bridges = [b[:3] for b in best_bridges if not b[3]]
     for src, move, dst, exact in best_bridges:
