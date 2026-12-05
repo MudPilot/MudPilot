@@ -3694,6 +3694,7 @@ class Automation:
             # (hunt 12-01 gear_flap: not when our own eq / remove just took off +max HP gear. The regen set going on
             #  read as a hit and started a fight with the lone crab we'd sat down beside, then the gear swapped back)
             self._attacked_at = now
+            self._attacked_room = st.room
         self._last_hp = st.hp
         if self.regen.feed(st.resting, st.hp, st.max_hp, st.ma, st.max_ma,
                            healed_recently=now - self._cool.get("heal", 0) < 6, now=now) and st.resting:
@@ -4397,6 +4398,11 @@ class Automation:
         key = (st.view_seq, st.room)
         lt = getattr(self.x, "_leader_target", None)
         names = ", ".join(sorted({sh for sh, _r in mobs}))
+        if being_hit and getattr(self, "_attacked_room", st.room) != st.room and not st.in_combat:
+            being_hit = False                        # (hit in the last room: the party walked on — 2026-12-04, the
+                                                     #  basilisk's bites started a fight with the next room's monster)
+        if lt and lt[0] and not any(sh.lower() == str(lt[0]).lower() for sh, _r in mobs):
+            lt = None                                # (the leader's last target was in the room we left)
         if being_hit or st.in_combat:
             why = "being attacked" if being_hit else "in combat"
         elif lt and time.time() - lt[1] < 8:
@@ -4650,6 +4656,7 @@ class Automation:
                 #  back — every swing missed, and 'being hit' was only an HP drop; with min mobs 3 a lone crab
                 #  wasn't worth starting on.) A swing at you, hit or miss, is being attacked.
                 self._attacked_at = time.time()
+                self._attacked_room = self.st.room
 
     FRIENDLY_VERBS = FRIENDLY_VERBS
 

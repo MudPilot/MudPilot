@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.34
+
+- **Casting a spell breaks your sneak, and MudPilot now knows it.** It used to cast (mana flux, an area spell, stoneskin) and then step on thinking it was still hidden, which walked the party into monsters it meant to sneak past. Now it sneaks again before the next step.
+- **Sneak by followers don't carry a fight into the next room.** A swing from the last room's monster, or the leader's last target from there, no longer counts as "being attacked" or "the leader is fighting" here. Followers hold fire in the new room unless something there attacks them or the leader fights there.
+- **"You notice Miserable sneaking out…" isn't a broken sneak.** Only a member seen sneaking *in* makes the party fight the room.
+
 ## 0.8.227.33
 
 - **Followers sneak too.** A MudPilot follower whose leader is in Sneak by now sneaks in every room it can (no monsters there), even with its own Combat set to Run. A follower with its own Sneak on (or told `@auto-sneak on`) also sneaks in each room now. Before, a follower never sneaked on its own, because it never walks a step itself. It doesn't try when sneaking can't work: Stealth 0 or less, a raft, failing over and over, or "You may not sneak right now". The leader already sneaks every step in Sneak by, so you don't need to click Sneak first.

@@ -107,6 +107,27 @@ b._sneak_by_filter([], False)
 check(f"Sneak on while following: sneaks ({fsent})", fsent == [fc.sneak_cmd])
 fc.auto_sneak = False
 F.partysync.command("Miserable", "sneakby on")
+# 2026-12-04 run: hit in the last room doesn't start a fight in the next one
+g.candidates = [(1, 30)]; g.in_combat = False
+b._attacked_room = (1, 29)
+check("hit in the last room: holds fire here", b._sneak_by_filter([orc], True) == [])
+b._attacked_room = (1, 30)
+check("hit here: fights", b._sneak_by_filter([orc], True) == [orc])
+g.candidates = [(1, 31)]
+b.x._leader_target = ("basilisk", __import__("time").time())
+check("leader's last target was in the last room: holds fire", b._sneak_by_filter([orc], False) == [])
+b.x._leader_target = None
+F.bot.x.note_line("You notice Miserable sneaking out to the southwest.")
+check("a member sneaking OUT isn't a broken sneak", b._sneak_by_filter([orc], False) == [])
+# casting breaks a sneak
+F.known_spell_dicts = lambda: [{"Short": "ston"}, {"Short": "flux"}]
+check("ston is a cast", F._casts("ston") and F._casts("magm crab") is False and not F._casts("sn"))
+g.sneaking = True
+Session.send(F, "ston")
+check("casting: not sneaking any more", g.sneaking is False)
+g.sneaking = True
+Session.send(F, "n")
+check("a move: still sneaking", g.sneaking is True)
 # following someone else: ignored
 b.x._following = "Buddy"; g.party = {"Buddy": {}, "Revolution": {}, "Miserable": {}}
 check("following someone else: fights as usual", b._sneak_by_filter([orc], False) == [orc])

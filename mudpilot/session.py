@@ -641,6 +641,8 @@ class Session:
             # cursor-drawn box may never send its marker as a line (0.8.200)
             self.begin_form_hold()
             self.leave_realm("training stats")
+        if self.state.sneaking and self._casts(cmd):
+            self.state.sneaking = False              # casting breaks a sneak: sneak again before the next step
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
         self.routerec.note_sent(cmd)
@@ -665,6 +667,18 @@ class Session:
             # typed or automatic: once the game says who it really was ("invite re" → Revolution),
             # tell them to @join — by their full name, so a short name can't hit the wrong player
             self._invite_pending = time.time()
+
+    def _casts(self, cmd) -> bool:
+        """A spell from your own spell list ('flux', 'magm crab', 'ston') — casting breaks a sneak (Sneak by, Dan
+        2026-12-04: Miserable cast flux / chao between steps and walked on unhidden; Revolution's stoneskin the same)."""
+        w = (cmd or "").strip().split()[:1]
+        if not w or w[0].startswith(("/", "@", ".")):
+            return False
+        n = w[0].lower()
+        try:
+            return any((sp.get("Short") or "").lower() == n for sp in (self.known_spell_dicts() or []))
+        except Exception:
+            return False
 
     def decide(self, what: str, **info):
         """Note a decision (spell picked, step sent, route changed…) for Copy diagnostics and the recording."""
