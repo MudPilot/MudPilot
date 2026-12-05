@@ -87,6 +87,26 @@ b._sneak_by_filter([], False)
 check(f"empty room: sneaks ({fsent})", fsent == [fc.sneak_cmd])
 b._sneak_by_filter([], False)
 check("…once", fsent == [fc.sneak_cmd])
+# Combat off (Run) on the follower: still sneaks with the leader
+fc.auto_combat = False; g.candidates = [(1, 13)]; fsent.clear()
+b._sneak_by_filter([], False)
+check(f"Combat off: still sneaks ({fsent})", fsent == [fc.sneak_cmd])
+fc.auto_combat = True
+# can't sneak (Stealth 0): doesn't try
+g.stealth_read, g.stealth = True, 0; g.candidates = [(1, 14)]; fsent.clear()
+b._sneak_by_filter([], False)
+check("Stealth 0: doesn't try", fsent == [])
+g.stealth = 103
+# Dan's '@auto-sneak on' on a follower with no Sneak by word: sneaks each room too
+F.partysync.sneakby_from = None
+fc.auto_sneak = False; g.candidates = [(1, 15)]; fsent.clear()
+b._sneak_by_filter([], False)
+check("Sneak off, no word: doesn't sneak", fsent == [])
+fc.auto_sneak = True
+b._sneak_by_filter([], False)
+check(f"Sneak on while following: sneaks ({fsent})", fsent == [fc.sneak_cmd])
+fc.auto_sneak = False
+F.partysync.command("Miserable", "sneakby on")
 # following someone else: ignored
 b.x._following = "Buddy"; g.party = {"Buddy": {}, "Revolution": {}, "Miserable": {}}
 check("following someone else: fights as usual", b._sneak_by_filter([orc], False) == [orc])

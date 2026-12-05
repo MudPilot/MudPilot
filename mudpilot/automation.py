@@ -4422,13 +4422,22 @@ class Automation:
         return mobs
 
     def _follow_sneak(self):
-        """Following a sneaking-by leader: sneak in each room with no monsters, so we move hidden too (once a room)."""
+        """Following a sneaking-by leader — or following with our own Sneak on (Dan, 2026-12-04: Revolution got
+        '@auto-sneak on' and still walked in unhidden; a follower never walks a step, so it never sneaked): sneak in
+        each room with no monsters, so we move hidden too (once a room). Not when it can't work (Stealth 0 or less,
+        a raft, failing over and over, 'You may not sneak right now')."""
         cfg, st = self.cfg, self.st
         if self.walking or not cfg.sneak_cmd or st.sneaking or st.in_combat or st.resting:
             return
-        if (st.view and st.view.monsters) or not st.room or not self.s.partysync.sneakby_leader():
+        if (st.view and st.view.monsters) or not st.room:
             return
-        if getattr(self, "_follow_sneak_room", None) == (st.room, st.view_seq):
+        try:
+            told = self.s.partysync.sneakby_leader()
+        except Exception:
+            told = None
+        if not told and not (cfg.auto_sneak and (getattr(self.x, "_following", None) or self.x.leader())):
+            return
+        if getattr(self, "_follow_sneak_room", None) == (st.room, st.view_seq) or                 getattr(self, "_no_sneak_room", None) == st.room or self._sneak_hopeless():
             return
         self._follow_sneak_room = (st.room, st.view_seq)
         self.send(cfg.sneak_cmd)
@@ -4437,13 +4446,14 @@ class Automation:
         cfg, st = self.cfg, self.st
         if getattr(self, "_sneak_run", None) not in (None, st.room):
             self._sneak_run = None                   # (out of the stacked room)
+        if not self.walking:
+            self._follow_sneak()
         if not self.walking and cfg.auto_combat:
             try:
                 leader = self.s.partysync.sneakby_leader()
             except Exception:
                 leader = None
             if leader:
-                self._follow_sneak()
                 return self._follow_sneak_filter(mobs, being_hit, leader) if mobs else mobs
         if not mobs or not cfg.sneak_by or not cfg.auto_combat or not self.walking:
             return mobs

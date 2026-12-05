@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.33
+
+- **Followers sneak too.** A MudPilot follower whose leader is in Sneak by now sneaks in every room it can (no monsters there), even with its own Combat set to Run. A follower with its own Sneak on (or told `@auto-sneak on`) also sneaks in each room now. Before, a follower never sneaked on its own, because it never walks a step itself. It doesn't try when sneaking can't work: Stealth 0 or less, a raft, failing over and over, or "You may not sneak right now". The leader already sneaks every step in Sneak by, so you don't need to click Sneak first.
+
 ## 0.8.227.32
 
 - **Sneak by works for the whole party.** A leader in Sneak by now tells its MudPilot followers, so they don't start a fight with the monsters the party is sneaking past. A follower still fights when it's attacked or the leader starts fighting. It also fights when a party member's sneak breaks in the room ("You notice Miserable sneak into the room…"), unless the room's too stacked to win. The leader fights the room in that case too. Followers also sneak in each room with no monsters, so they move hidden with the leader. This is handy when a mage, who often breaks sneak at level 40-50, walks with the party: you can cross the realm fast without watching every room. Followers on an older MudPilot, or on MegaMUD, fight as before.
