@@ -193,6 +193,8 @@ class MessageRules:
         for cond, c in list(self.conditions.items()):
             if c.get("end_rx") and c["end_rx"].search(t):
                 self._clear(cond, "wore off")
+                if not chat and getattr(self.s, "spellclock", None) is not None:
+                    self.s.spellclock.note()        # a curse/condition wore off: a spell round went off
             elif now - c["since"] > CONDITION_SECS:
                 self._clear(cond, "timed out")
         for r, srx, _erx in self.active:

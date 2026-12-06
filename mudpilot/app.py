@@ -5295,6 +5295,13 @@ class App:
                                      highlightbackground="#3a4556")
         self.sb_roundbar.pack(side="left", padx=(0, 6))
         Tip(self.sb_round, "Next combat round (learned from when the hits land)")
+        sf, self.sb_sround = cell(5, "e")
+        self.sb_sroundbar = tk.Canvas(sf, width=50, height=10, background="#0f1318", highlightthickness=1,
+                                      highlightbackground="#3a4556")
+        self.sb_sroundbar.pack(side="left", padx=(0, 6))
+        Tip(self.sb_sround, "Next spell round — every 3 s, separate from combat rounds: blesses, curses and heals "
+                            "over time wear off / tick on it (learned from when spells wear off)")
+        Tip(self.sb_sroundbar, "Next spell round (3 s; blesses/curses/heals tick on it)")
         self.root.after(200, self._round_tick)
         _f, self.sb_state = cell(26)
         _f, self.sb_mode = cell(None)
@@ -5322,6 +5329,16 @@ class App:
                 self.sb_round.configure(text=f"{rem:.1f}s")
             else:
                 self.sb_round.configure(text="")
+            r = self.s.spellclock.left()
+            cv = self.sb_sroundbar
+            cv.delete("all")
+            if r:
+                rem, frac = r
+                col = "#ff5c5c" if rem < 0.5 else "#e6b450" if rem < 1.0 else "#a070e0"
+                cv.create_rectangle(1, 1, 1 + int(48 * frac), 10, fill=col, outline="")
+                self.sb_sround.configure(text=f"{rem:.1f}s")
+            else:
+                self.sb_sround.configure(text="")
         except (tk.TclError, AttributeError):
             pass
         self.root.after(100, self._round_tick)

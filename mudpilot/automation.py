@@ -7212,6 +7212,9 @@ class Automation:
             msg = (b.get("off_msg") or "").strip().lower()
             if msg and msg in low:
                 self._buff_off[b.get("cast", "")] = True
+                sc = getattr(self.s, "spellclock", None)
+                if sc is not None:
+                    sc.note()                       # a bless wore off: a spell round went off
 
     # ---------------------------------------------------------- loot
     def loot(self) -> bool:

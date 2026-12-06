@@ -168,6 +168,9 @@ class Session:
         from .combatclock import CombatClock
         self.clock = CombatClock(os.path.join(config.DATA_DIR, "round_clock.json")
                                  if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # tests: no saved beat
+        from .spellclock import SpellClock
+        self.spellclock = SpellClock(os.path.join(config.DATA_DIR, "spell_clock.json")
+                                     if not os.environ.get("MUDPILOT_NO_RECORD") else None)
         from .tick import ServerTick
         self.servertick = ServerTick(self)
         self.state.on_room.append(self.safety.on_room)
@@ -1517,6 +1520,7 @@ class Session:
             self.settings.my_name = m.group(1)
         self.safety.feed_line(text)
         self.clock.feed(text)
+        self.spellclock.feed(text)
         mf = re.match(r"^(\w+) (?:started to follow|is now following) you\b", text.strip())
         if mf:
             # they joined — the game says so; no 'par' needed (Dan, 2026-10-30)

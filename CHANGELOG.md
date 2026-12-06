@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.38
+
+- **New: spell round countdown.** A second bar on the status line, purple, next to the combat round bar. Spell rounds are every 3 seconds, separate from the 5-second combat rounds: blesses, curses and heals over time wear off and tick on them. MudPilot learns the beat from when your spells wear off, so it shows up after the first couple of wear-offs.
+
 ## 0.8.227.37
 
 - **New: @update.** A friend can update your MudPilot to the newest release by telepath: `/Grimor @update`. Only players on your Remote tab ticked **Update** (or already allowed to @relog you) can, never just anyone in your party. It only ever installs the newest official release, and only if it's newer than yours. It waits for a safe moment (out of fights and danger rooms), restarts, logs back in and carries on, and tells them how it went. Works on the ready-to-run build opened from its shortcut.
