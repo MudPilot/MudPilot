@@ -1046,6 +1046,7 @@ class App:
         mp = self._selected_path()
         if not mp:
             return
+        self.s.bot.user_walk()
         here = self.s.state.room
         on_it = bool(here) and any(st.room == here for st in mp.steps)
         if not on_it and mp.resolved and mp.steps and mp.steps[0].room:
@@ -4398,7 +4399,8 @@ class App:
         self.rp_tree.heading("#0", text="Player")
         self.rp_tree.column("#0", width=100)
         short = {"query": "Status", "location": "Where", "inventory": "Inv", "invite": "Invite", "move": "Move",
-                 "execute": "@do", "settings": "Settings", "hangup": "Hangup", "divert": "Divert"}
+                 "execute": "@do", "settings": "Settings", "hangup": "Hangup", "divert": "Divert",
+                 "update": "Update"}
         for c in cols:
             self.rp_tree.heading(c, text=short[c])
             self.rp_tree.column(c, width=48, anchor="center")
@@ -6042,6 +6044,7 @@ class App:
             return
         mp = self._selected_path()
         if mp:
+            self.s.bot.user_walk()
             self.s.bot.start_path(mp, loop=True if loop else None)
 
     def goto_then_run(self):

@@ -2478,6 +2478,11 @@ class Automation:
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
                 self._goto_by_user = (tuple(target), time.time())   # (its 'no route' pops up; nobody else's does)
                 self._called_off = None
+                # (Dan, 2026-12-05: Goto 13/354 picked while already there left Rego aimed at the Go to before it,
+                #  13/13 — Rego then fetched a runic key from the Negative Power Plane, 244 rooms away)
+                self.resume = None
+                if getattr(self, "errands", None) is not None and self.errands.active:
+                    self.errands.cancel("Errand dropped — your Go to takes over")
                 tr_ = getattr(self.s, "trips", None)
                 if tr_ is not None and tr_.trip:
                     # (0.8.201, realm walk: a bank/shop trip left running finished a few seconds into your own Go to
@@ -3311,6 +3316,15 @@ class Automation:
         if (getattr(self, "_boat", None) or {}).get("goto"):
             self._boat = None                        # (a Go to waiting for the ship to land)
         self._stop_seq = getattr(self, "_stop_seq", 0) + 1
+
+    def user_walk(self):
+        """You picked a loop or path: whatever was parked or still being worked out (a Rego, an errand's Go to)
+        never starts, and Rego won't go back to it (Dan, 2026-12-05: a Rego still planning 'Go to 13/13' came back a
+        second after the Tidepool loop was picked and sent the party off for a runic key instead)."""
+        self.drop_parked()
+        self.resume = None
+        if getattr(self, "errands", None) is not None and self.errands.active:
+            self.errands.cancel("Errand dropped — your loop takes over")
 
     def parked(self) -> bool:
         """A Go to waiting to go on (an answer to 'i', 'abil' or 'who', the room, or the planner's thread)."""
@@ -5669,13 +5683,31 @@ class Automation:
     def note_quest_cmd(self, cmd):
         """A command that might finish a quest step (said by you or the bot): read 'abil' again shortly. Leading,
         the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up)."""
-        if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd):
+        if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd) and not self._routine_cmd(cmd):
             self._quest_poke = time.time()
             if not getattr(self.x, "_following", None):
                 try:
                     self.s.partysync.quest_watch()
                 except Exception:
                     pass
+
+    def _routine_cmd(self, cmd) -> bool:
+        """Auto-search's bare 'search' in every room and 'use <weapon>' (a bless off something worn or wielded) are
+        routine, not quest steps: each one re-read 'abil' (Grimor, 2026-12-05: 26 'abil's in one screen, every one
+        after an auto-search or 'use black flail'). An ability-gated text exit on a route still re-reads (walk)."""
+        c = (cmd or "").strip().lower()
+        if c in ("search", "sea", "sear", "searc"):
+            return True
+        mu = re.match(r"^use\s+(.+)$", c)
+        if mu:
+            from .gamestate import worn_list
+            want = mu.group(1).split()
+            for n, _slot in worn_list(getattr(self.st, "carrying", "") or ""):
+                words = n.lower().split()
+                if n.lower() == mu.group(1) or (want and words and words[-1] == want[0]) or \
+                        all(any(w.startswith(x) for w in words) for x in want):
+                    return True
+        return False
 
     def _spell_at_monster(self, cmd) -> bool:
         """'turn fierce zombie' is a Cleric's turn-undead spell at a monster in the room, not a quest step like

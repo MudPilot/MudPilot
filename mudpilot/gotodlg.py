@@ -424,6 +424,7 @@ class Picker(tk.Toplevel):
             self.s.log(f"Goto: asking {val} where they are, then walking there")
         else:
             recent_add(self.s, "loop", val.title or val.start_label)
+            bot.user_walk()
             here = self.s.state.room
             if here and val.resolved and val.steps and val.steps[0].room and not any(st.room == here for st in val.steps):
                 self.app.plan_route(lambda ask: bot.goto(val.steps[0].room, then=val, ask=ask), "to the loop's start")

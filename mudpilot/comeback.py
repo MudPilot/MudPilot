@@ -496,6 +496,15 @@ class Comeback:
             back = ("goto", b._goto_target, b.after_goto)   # a Go to: pick it up again once they're back
             # — and what it was for: '@loop' walking to the loop's start lost the loop and Evolution sat at
             # 17/183 resting for 18 min (Revolution's PVE party, 2026-11-03)
+        er = getattr(getattr(b, "errands", None), "active", None)
+        if er and er.get("then") and er["then"][0] is not None:
+            # on an errand (fetching a key): afterwards, where it was for — its Go to fetches the key again if still
+            # needed (Dan, 2026-12-05: Revolution was fetched on the runic key detour; the party walked on to
+            # 8/1040, took the key and stood there for 10 h — the Go to it was for was forgotten)
+            if er.get("target"):
+                back = ("goto", tuple(er["target"]), er.get("after"))
+            elif er["then"][1]:
+                back = (er["then"][0], True)
         prev = self.fetch
         if prev and prev.get("name") and prev["name"].lower() != name.lower():
             # a second member's @comeback while we're fetching the first (a three-character party broke): fetch this

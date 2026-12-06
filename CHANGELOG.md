@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.37
+
+- **New: @update.** A friend can update your MudPilot to the newest release by telepath: `/Grimor @update`. Only players on your Remote tab ticked **Update** (or already allowed to @relog you) can, never just anyone in your party. It only ever installs the newest official release, and only if it's newer than yours. It waits for a safe moment (out of fights and danger rooms), restarts, logs back in and carries on, and tells them how it went. Works on the ready-to-run build opened from its shortcut.
+- **Fewer 'abil' reads.** The bot's own room search and a bless from your worn weapon ('use black flail') were treated as quest steps, so 'abil' went out after nearly every room. They don't count any more; quest commands like 'use lion key', 'turn stand' or 'ask ...' still re-read your quest flags.
+- **A loop you pick isn't taken over by an older Go to.** A Rego or Go to that was still being worked out (or waiting on an inventory check) could start a second after you picked a loop, and walk off somewhere else (in one case across the realm to fetch a key for a Go to you'd already stopped).
+- **Your own Go to replaces what Rego remembers.** Picking a Go to while you're already standing there left Rego aimed at the trip before it.
+- **A party pickup on the way to fetch a key doesn't forget where the key was for.** After fetching the member, it carries on to the real destination, not just to the key room.
+
 ## 0.8.227.35
 
 - **Search each room N times does all N searches.** It used to stop at the first find, so in rooms that always have something hidden (the Crypt's coins) it only ever searched once. A 2nd search can turn up more.
