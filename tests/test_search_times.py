@@ -44,12 +44,17 @@ sent.clear(); b.misc_tick()
 b._cool["search"] = time.time() - 2.1
 sent.clear()
 check(f"no answer → 2nd search after 2 s ({sent})", b.misc_tick() and sent == ["search", ""])
-# found something on the 1st: no 2nd search
+# found something on the 1st: the 2nd still goes, straight away (Dan, 2026-12-05: always all N)
 g.candidates = [plain[2]] if g.candidates[0] != plain[2] else [plain[0]]
 sent.clear(); b.misc_tick()
 b._search_line("You notice copper amulet here.")
 sent.clear()
-check(f"found on the 1st → no 2nd ({sent})", not b.misc_tick() and "search" not in sent)
+check(f"found on the 1st → 2nd search anyway, then a look ({sent})", b.misc_tick() and sent == ["search", ""])
+# mode defaults never switch Search off (Dan, 2026-12-05: on until you turn it off)
+st.mode_defaults = {"auto": {"auto_search": False, "auto_light": True}}
+s.on_settings_changed = lambda: None
+b._mode = "manual"; b.set_mode("auto")
+check("walk starts: mode default leaves Search on", st.auto_search is True and st.auto_light is True)
 check("'Your search revealed nothing.' counts as a miss", b.SEARCH_NONE_RE.search(NOTHING))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

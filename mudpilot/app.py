@@ -46,7 +46,7 @@ QUICK_BUTTONS = (
     ("eco_travel", "Eco", "Travelling somewhere (Go to / a path that isn't a loop): walk past small fry that can't "
                           "hurt you; still fight anything worth the exp or that hits hard"),
     ("auto_sneak", "Sneak", "Sneak before each step"), ("auto_hide", "Hide", "Hide while resting"),
-    ("auto_search", "Search", "Search each room once for hidden gold and items (hidden exits on the way are always searched)"),
+    ("auto_search", "Search", "Search each room for hidden gold and items (hidden exits on the way are always searched)"),
     ("look_on_sound", "Listen", "Look toward movement you hear (once per direction every few seconds)"),
     ("hangup_on_pvp", "PvP", "Hang up the moment a player attacks you"),
     ("hangup_on_player", "Users", "Hang up when ANY player shows up (normally off: right-click a name → "
@@ -58,7 +58,7 @@ QUICK_BUTTONS = (
     ("hands_off", "Hands off", "Hands off: switch everything automatic off — no fighting, walking, spells, resting, "
                                "looting or party replies. Low-HP / PvP hang-ups still work"),
 )
-MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by")
+MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search")
 SETTINGS_TABS = ("General", "BBS", "Health", "Spells", "Combat", "Bless", "Loot", "Party", "PvP", "Responses",
                  "Talk", "Phone alerts", "Auto-roam", "Events", "Other")
 

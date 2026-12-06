@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.35
+
+- **Search each room N times does all N searches.** It used to stop at the first find, so in rooms that always have something hidden (the Crypt's coins) it only ever searched once. A 2nd search can turn up more.
+- **Manual/auto mode defaults no longer switch Search off.** Search stays on until you turn it off. It's gone from the mode-defaults boxes in Settings.
+
 ## 0.8.227.34
 
 - **Casting a spell breaks your sneak, and MudPilot now knows it.** It used to cast (mana flux, an area spell, stoneskin) and then step on thinking it was still hidden, which walked the party into monsters it meant to sneak past. Now it sneaks again before the next step.

@@ -5608,8 +5608,9 @@ class Automation:
         d = (cfg.mode_defaults or {}).get(mode) or {}
         changed = False
         for k, v in d.items():
-            if k in ("no_hang", "no_wait", "hands_off", "sneak_by"):
-                continue                              # never switched by a mode — only by you
+            if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search"):
+                continue                              # never switched by a mode — only by you (Search: Dan,
+                                                      # 2026-12-05 — stays on until you turn it off)
             if hasattr(cfg, k) and getattr(cfg, k) != v:
                 setattr(cfg, k, v)
                 changed = True
@@ -9959,10 +9960,10 @@ class Automation:
         t = text.strip()
         if getattr(self, "_search_left", 0) and (self.SEARCH_FOUND_RE.search(t) or
                                                  re.match(r"^you notice (?!nothing)", t, re.I)):
-            # auto Search turned something up: no more searches here, look so the Get button takes it (Dan,
-            # 2026-11-08: Buddy, half-ogre, low int — 'Search each room 4 times', but not once it's found)
-            self._search_left = 0
-            self.send("")
+            # auto Search turned something up: the next search can go now. Every one of the N searches is done —
+            # a 2nd can turn up more (Dan, 2026-12-05, Grimor: the Crypt's coins stopped it at 1 every room); the
+            # look after the last one shows the lot for the Get button
+            self._search_answered = True
         if self.SEARCH_NONE_RE.search(t):
             self._search_answered = True             # auto Search: the next one can go now
         sw = getattr(self, "_search_wait", None)
