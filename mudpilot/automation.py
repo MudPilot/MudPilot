@@ -4757,8 +4757,15 @@ class Automation:
             self._npc_turned = (st.room, time.time(), twin, t[1])
 
     def _attacked_me(self, shown) -> bool:
-        t = getattr(self, "_aggro", {}).get(shown.lower())
-        return bool(t and time.time() - t < 120)
+        # (Qzyphus 12-07: one male slave he hit himself punched back, and for 2 minutes every male slave — the rest of
+        # that room, then a lone one two streets away — was 'attacking us'. It's by name, so: this room only, and
+        # the fight's *Combat Off* clears it; one still swinging is noted again at its next swing)
+        sl = shown.lower()
+        t = getattr(self, "_aggro", {}).get(sl)
+        if not (t and time.time() - t < 120):
+            return False
+        r = getattr(self, "_aggro_room", {}).get(sl)
+        return r is None or self.st.room is None or r == self.st.room
 
     def _note_aggro(self, text):
         """Remember a non-hostile mob that hits or attacks us, so we defend ourselves."""
@@ -4778,6 +4785,7 @@ class Automation:
                 if low.startswith((sl, "the " + sl, "a " + sl, "an " + sl)):
                     self._aggro = getattr(self, "_aggro", {})
                     self._aggro[sl] = time.time()
+                    self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
                     self._note_npc_turned(sl)
             return
         if not re.search(r"\byou\b.*(?:damage|!)|attacks you|at you", low):
@@ -4795,6 +4803,7 @@ class Automation:
                     # for it, turning in the chalice (Dan, 2026-11-05)
                 self._aggro = getattr(self, "_aggro", {})
                 self._aggro[sl] = time.time()
+                self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
                 self._note_npc_turned(sl)
                 # (0.8.227.11, Dan: meditating, a crab walked in and swung for three rounds before MudPilot fought
                 #  back — every swing missed, and 'being hit' was only an HP drop; with min mobs 3 a lone crab
@@ -6108,6 +6117,11 @@ class Automation:
         if not onward and not retry:
             self.x.on_flee()
             self._flee_tried = set()
+            if count:
+                try:
+                    self.s.stats.runs += 1               # Session stats → Had to run
+                except Exception:
+                    pass
         tried = getattr(self, "_flee_tried", set())
         here = st.room
         last = st.history[-2] if len(st.history) >= 2 else None
@@ -7429,6 +7443,8 @@ class Automation:
                 # it was meleeing, and a later "no effect" got blamed on the monster we'd killed earlier)
                 self._melee_on = False
                 self._melee_target = None
+                # the fight's over: nothing's swinging at us now (one that still is gets noted at its next swing)
+                getattr(self, "_aggro", {}).clear()
         # attack last: a party member has started the fight — melee, a targeted spell, or an area
         # spell with no target ("Revolution makes a sweeping gesture!") all count
         if st.party and text[:1].isupper():
@@ -9253,6 +9269,12 @@ class Automation:
             self._opening_dir = d
             self._door_wait_until = now + 3.0
             return
+        dca_ = getattr(st, "door_closed_at", None)
+        if st.door_closed_dir and dca_ and ((dca_[0] and st.room and tuple(dca_[0]) != tuple(st.room))
+                                         or now - dca_[1] > 120):
+            # a bump from another room, or long ago (Qzyphus 12-07: typed 'n' into a closed door, opened it by hand,
+            # and 40 min later the next Go to sent 'pick north' at a plain exit in Small Path 16/340)
+            st.door_closed_dir = None
         if st.door_closed_dir:
             d = st.door_closed_dir
             st.door_closed_dir = None

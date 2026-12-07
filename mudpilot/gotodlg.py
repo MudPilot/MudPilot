@@ -61,8 +61,13 @@ def loop_matches(q, grp, label, item) -> bool:
 class Picker(tk.Toplevel):
     def __init__(self, app, mode="goto"):
         super().__init__(app.root)
+        # 'run' (Dan, 2026-12-07, MegaMUD's Run): the Goto list, but picking a room runs there — Combat set to Run
+        # (walk past everything) for the trip, back to what it was on arrival
+        self.run = mode if mode in ("run", "sneak") else False      # (the Sneak button: same, Combat on Sneak by)
+        mode = "goto" if self.run else mode
         self.app, self.s, self.mode = app, app.s, mode
-        self.title("Goto location…" if mode == "goto" else "Run a loop…")
+        self.title({"run": "Run to location…", "sneak": "Sneak to location…"}.get(self.run, "Goto location…")
+                   if mode == "goto" else "Run a loop…")
         self.geometry("560x560")
         self.configure(background="#151a21")
         self.transient(app.root)
@@ -70,7 +75,7 @@ class Picker(tk.Toplevel):
         e = ttk.Entry(self, textvariable=self.q)
         e.pack(fill="x", padx=8, pady=(8, 4))
         e.focus_set()
-        e.bind("<Return>", lambda ev: self.go())
+        e.bind("<Return>", lambda ev: self.go(run=self.run))
         e.bind("<Down>", lambda ev: (self.tree.focus_set(), self._first()))
         self.q.trace_add("write", lambda *a: self._schedule())
         fr = ttk.Frame(self)
@@ -80,14 +85,28 @@ class Picker(tk.Toplevel):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.bind("<Double-1>", lambda ev: self.go())
-        self.tree.bind("<Return>", lambda ev: self.go())
+        self.tree.bind("<Double-1>", lambda ev: self.go(run=self.run))
+        self.tree.bind("<Return>", lambda ev: self.go(run=self.run))
         self.tree.bind("<KeyPress>", self._type_jump)
         self._typed = ("", 0.0)
         b = ttk.Frame(self)
         b.pack(fill="x", padx=8, pady=8)
         if mode == "goto":
-            ttk.Button(b, text="Go", style="Accent.TButton", command=self.go).pack(side="left")
+            order = [self.run or False] + [h for h in (False, "run", "sneak") if h != (self.run or False)]
+            names = {False: "Go", "run": "Run", "sneak": "Sneak"}
+            tips = {False: "Go: walk there with your usual Combat setting",
+                    "run": "Run: go there with Combat on Run (walking past everything), then back to your usual "
+                           "Combat setting",
+                    "sneak": "Sneak: go there with Combat on Sneak by, then back to your usual Combat setting"}
+            for i, h in enumerate(order):
+                bt = ttk.Button(b, text=names[h], style="Accent.TButton" if i == 0 else "TButton",
+                                command=lambda r=h: self.go(run=r))
+                bt.pack(side="left", padx=(6 if i else 0, 0))
+                try:
+                    from .app import Tip
+                    Tip(bt, tips[h])
+                except Exception:
+                    pass
         else:
             ttk.Button(b, text="Run", style="Accent.TButton", command=self.go).pack(side="left")
         if mode == "goto":
@@ -401,7 +420,7 @@ class Picker(tk.Toplevel):
         self.tree.focus(iid)
         self.tree.see(iid)
 
-    def go(self):
+    def go(self, run=False):
         sel = self.tree.selection()
         if not sel or sel[0] not in self._items:
             self._first()
@@ -413,12 +432,15 @@ class Picker(tk.Toplevel):
         try:
             from . import uilog
             label = self.tree.item(sel[0], "text").strip()
-            uilog.you(f"picked '{label}' in {'Goto' if self.mode == 'goto' else 'Loop'}"
+            uilog.you(f"picked '{label}' in {({'sneak': 'Sneak'}.get(run, 'Run') if run else 'Goto') if self.mode == 'goto' else 'Loop'}"
                       + (f" (searched '{self.q.get().strip()}')" if self.q.get().strip() else ""))
         except Exception:
             pass
         if kind == "room":
-            self.app.goto_room(val)
+            if run:
+                self.app.run_to_room(val, "sneak" if run == "sneak" else "run")
+            else:
+                self.app.goto_room(val)
         elif kind == "routine":
             self.s.log(bot.peruse.start())
         elif kind == "player":

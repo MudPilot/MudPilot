@@ -432,6 +432,14 @@ class App:
             self._goto_img = None
         ttk.Button(top, text=" Goto", image=self._goto_img or "", compound="left",
                    command=lambda: self.open_picker("goto")).pack(side="left", padx=(0, 4))
+        rb = ttk.Button(top, text="» Run", command=lambda: self.open_picker("run"))
+        rb.pack(side="left", padx=(0, 4))
+        Tip(rb, "Run to a room: pick it like Goto — MudPilot walks there with Combat on Run (past everything), "
+                "then puts Combat back the way it was")
+        sb_ = ttk.Button(top, text="◌ Sneak", command=lambda: self.open_picker("sneak"))
+        sb_.pack(side="left", padx=(0, 4))
+        Tip(sb_, "Sneak to a room: pick it like Goto — MudPilot walks there with Combat on Sneak by, "
+                 "then puts Combat back the way it was")
         ttk.Button(top, text="⟳ Loop", command=lambda: self.open_picker("loop")).pack(side="left", padx=(0, 6))
         ttk.Button(top, text="↶ Back", command=lambda: self.s.bot.backstep()).pack(side="left", padx=(0, 6))
         ttk.Button(top, text="⚙ Settings", command=self.open_settings).pack(side="left")
@@ -6959,6 +6967,39 @@ class App:
         recent_add(self.s, "room", tuple(key))
         self.plan_route(lambda ask: self.s.bot.goto(tuple(key), ask=ask), f"to {r.name if r else 'there'}")
 
+    def run_to_room(self, key, how="run"):
+        """MegaMUD's Run (Dan, 2026-12-07): Go to a room with Combat on Run — walking past everything — and put
+        Combat back the way it was when the trip's over (arrived, stopped, or it couldn't go). how='sneak': the same
+        with Combat on Sneak by (the Sneak button)."""
+        prev = self.combat_mode()
+        word = "Sneak" if how == "sneak" else "Run"
+        if prev != how:
+            self.set_combat_mode(how, why=f"{word} to {key[0]}/{key[1]}")
+        self._run_trip = {"prev": prev, "key": tuple(key), "t": time.time(), "seen_walk": False, "how": how}
+        self.goto_room(key)
+        self.root.after(1000, self._run_trip_watch)
+
+    def _run_trip_watch(self):
+        rt = getattr(self, "_run_trip", None)
+        if not rt:
+            return
+        b = self.s.bot
+        how = rt.get("how", "run")
+        if self.combat_mode() != how:
+            self._run_trip = None                       # you changed Combat yourself meanwhile: that stands
+            return
+        busy = bool(b.walking or getattr(b, "_planning", False))
+        rt["seen_walk"] = rt["seen_walk"] or busy
+        if busy or time.time() - rt["t"] < 3:
+            self.root.after(1000, self._run_trip_watch)
+            return
+        self._run_trip = None
+        prev = rt["prev"]
+        if prev != how:
+            r = self.s.state.room
+            end = "arrived" if r and tuple(r) == rt["key"] else "trip over"
+            self.set_combat_mode(prev, why=f"{'Sneak' if how == 'sneak' else 'Run'} {end}")
+
     PLANNING = "Calculating route — one moment please…"
 
     def plan_route(self, fn, where=""):
@@ -7164,6 +7205,12 @@ class App:
 
     def quit(self):
         self._quitting = True
+        rt = getattr(self, "_run_trip", None)
+        if rt and rt["prev"] != rt.get("how", "run") and self.combat_mode() == rt.get("how", "run"):
+            # closing (or a restart for an update) mid-Run: don't come back with Combat left on Run
+            self._run_trip = None
+            cfg = self.s.settings
+            cfg.auto_combat, cfg.sneak_by = True, rt["prev"] == "sneak"
         self._remember_layout()
         try:
             g = dict(self.s.settings.window_geom or {})

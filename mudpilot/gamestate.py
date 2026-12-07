@@ -312,6 +312,7 @@ class GameState:
         self.history: deque = deque(maxlen=200)
         self.pending: deque = deque()       # queued ("move", dir|cmd, room_before) / ("look",) / ("peek",)
         self.door_closed_dir: str | None = None
+        self.door_closed_at = None          # (room, when) of that bump — it's only good there, and for a while
         self.need_refresh = False
         self.move_failed = 0                # counter
         self.gate_refused = None            # (room, dir, the game's line, when) — a gate that said no
@@ -1156,6 +1157,7 @@ class GameState:
                     self.gate_refused = (tuple(self.room) if self.room else None, e[1], text.strip(), time.time())
                 if DOOR_CLOSED_RE.search(text) and norm_dir(str(e[1])):
                     self.door_closed_dir = e[1]
+                    self.door_closed_at = (tuple(self.room) if self.room else None, time.time())
                 self._event("move_failed", e[1])
                 return
 

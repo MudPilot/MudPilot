@@ -436,6 +436,8 @@ class StatsPane(ttk.Frame):
             ("kills", "Kills"), ("avg", "Average exp per kill"), ("deaths", "Deaths"), ("rests", "Rests"),
             ("cash", "Cash looted (copper)"), ("steps", "Rooms walked"), ("lag", "Board lag (last 10 min)"),
             ("world", "MME data"))
+    MON_ROWS = (("m_killed", "Killed"), ("m_rtk", "RTK (avg)"), ("m_rtc", "RTC (avg)"), ("m_run", "Had to run"),
+                ("m_hplow", "Health low"), ("m_malow", "Mana low"))
 
     def __init__(self, master, app):
         super().__init__(master, padding=10)
@@ -461,6 +463,15 @@ class StatsPane(ttk.Frame):
         ttk.Label(right, text="Where the time went", style="Head.TLabel").pack(anchor="w")
         self.time_canvas = tk.Canvas(right, width=275, height=120, background=PANEL, highlightthickness=0)
         self.time_canvas.pack(anchor="w", pady=4)
+        # MegaMUD's Monsters box (Dan, 2026-12-07)
+        ttk.Label(right, text="Monsters", style="Head.TLabel").pack(anchor="w", pady=(8, 0))
+        mon = ttk.Frame(right)
+        mon.pack(anchor="w")
+        for i, (k, label) in enumerate(self.MON_ROWS):
+            ttk.Label(mon, text=label, style="Muted.TLabel").grid(row=i, column=0, sticky="w", pady=1)
+            l = ttk.Label(mon, text="—", style="Head.TLabel")
+            l.grid(row=i, column=1, sticky="w", padx=14)
+            self.lbl[k] = l
         ttk.Label(self, text="Why it rested", style="Head.TLabel").pack(anchor="w", pady=(10, 2))
         self.rtree = ttk.Treeview(self, columns=("n", "avg", "tot", "brk"), show="tree headings", height=4)
         self.rtree.heading("#0", text="Reason")
@@ -611,6 +622,21 @@ class StatsPane(ttk.Frame):
                 "rests": f"{ss.rests}" + (f"  (avg {sum(r['secs'] for r in ss.rest_log) / len(ss.rest_log):.0f} s)"
                                           if ss.rest_log else ""), "cash": f"{st.copper_looted:,}", "steps": st.steps_walked,
                 "world": f"{len(s.world.rooms):,} rooms · board {s.settings.board}" if s.world.loaded else "not imported"}
+        lp = ss.level_plan() if hasattr(ss, "level_plan") else None
+        if lp:
+            # MegaMUD: 'Exp. needed: 53,161,654 (L50)', 'Will level in: +2 in 13-14 hours'
+            n_, tl, plus, secs_ = lp
+            vals["need"] = f"{n_:,} (L{tl})" + (f"  ·  L{tl - 1} ready to train" if plus > 1 else "")
+            vals["ttl"] = f"+{plus} in {fmt_dur(secs_)}" if secs_ else f"+{plus} — no exp rate yet"
+
+        def _avg(x):
+            return f"{x:.2f} rounds" if x is not None else "—"
+
+        def _low(x):
+            return f"{x[0]:,} ({100 * x[0] / x[1]:.0f}%)" if x and x[1] else "—"
+        vals.update({"m_killed": f"{st.kills:,}", "m_rtk": _avg(ss.rtk()), "m_rtc": _avg(ss.rtc()),
+                     "m_run": f"{ss.runs:,} time{'s' if ss.runs != 1 else ''}" if ss.runs else "Never",
+                     "m_hplow": _low(ss.hp_low), "m_malow": _low(ss.ma_low)})
         ls = ss.lag_stats(600)
         vals["lag"] = f"avg {ls[0]:.2f} s · 90% under {ls[1]:.2f} s · worst {ls[2]:.1f} s" if ls else "—"
         for k, v in vals.items():
