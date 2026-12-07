@@ -35,5 +35,28 @@ check("'turn stand' still re-reads abil", poked("turn stand"))
 check("'ask commander orb' still re-reads abil", poked("ask commander orb"))
 g.carrying = ""
 check("'use black flail' with no inventory read still counts", poked("use black flail"))
+
+# Grimor 12-07 ('push sarcophagus') and Dan 12-07 (Buddy 'abil' 3-4 times a minute in the Lost City treetops after
+# 'turn knot' / 'push knot' / 'tear bark'): a map action that opens the way on from this room is walking, not a quest
+g.carrying = ""
+for room, cmd in (((6, 859), "push sarcophagus"), ((16, 547), "turn knot"), ((16, 567), "push knot"),
+                  ((16, 569), "tear bark")):
+    g.candidates = [room]
+    check(f"'{cmd}' in {room[0]}/{room[1]} (opens the way on) doesn't re-read abil", not poked(cmd))
+g.candidates = [(16, 356)]
+check("'go hatch' (an exit's own text) doesn't re-read abil", not poked("go hatch"))
+g.candidates = [(1, 1)]
+check("'push sarcophagus' somewhere it opens nothing still re-reads abil", poked("push sarcophagus"))
+check("'drop 5 silver nobles' (coin weight) doesn't re-read abil", not poked("drop 5 silver nobles"))
+check("'drop golden lion key' still re-reads abil", poked("drop golden lion key"))
+# a way on that's behind a quest flag still re-reads
+gated = next(((k, ex) for k, r in s.world.rooms.items() for ex in r.exits.values()
+              if ex.kind == "text" and ex.text_commands and s.world.ABIL_GATE_RE.search(ex.etype or "")
+              and __import__("re").match(r"^(say|ask|give|push|pull|press|turn|touch|use)", ex.text_commands[0], 2)), None)
+if gated:
+    g.candidates = [gated[0]]
+    check(f"'{gated[1].text_commands[0]}' in {gated[0]} (behind a quest flag) still re-reads abil",
+          poked(gated[1].text_commands[0]))
+g.candidates = []
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

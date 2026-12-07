@@ -2798,11 +2798,22 @@ class Automation:
         didn't go, and says so like any refusal (the popup for your own Go to, @goto's reply)."""
         if getattr(self, "_gave_up_at", 0) >= t0 and not self.walking and self.no_route_msg:
             self._goto_refused_at = time.time()      # (regression sweep: callers don't give up a second time)
-            gu = getattr(self, "_goto_by_user", None)
-            if gu and not isinstance(target, (set, frozenset)) and gu[0] == tuple(target) and time.time() - gu[1] < 600:
-                self.s.on_no_route(self.no_route_msg)
+            if getattr(self, "_popped_at", 0) < t0:      # (give_up already showed it)
+                self._own_goto_popup(target, self.no_route_msg)
             return False
         return True
+
+    def _own_goto_popup(self, target, msg):
+        """The 'No route' popup, for a Go to you started yourself (in the last 10 min) only. give_up shows it too:
+        a refusal that comes after the inventory re-check ('Checking your inventory again before getting rope and
+        grapple') happens a tick later, outside _started_after — Qzyphus 12-07: the first Go to popped up, every
+        retry only logged it, so the Go to looked like it silently did nothing."""
+        gu = getattr(self, "_goto_by_user", None)
+        if not target or isinstance(target, (set, frozenset)) or not gu:
+            return
+        if gu[0] == tuple(target) and time.time() - gu[1] < 600:
+            self._popped_at = time.time()
+            self.s.on_no_route(msg)
 
     HURT_PICK_PCT = 50       # a run of rooms that hurts for at least this % of your max HP (and past the hang-up line)
     HURT_PICK_EXTRA = 120    # …and a way round that's at most this many rooms more, and not over twice as long
@@ -3554,6 +3565,8 @@ class Automation:
             self.stop(why)
             self.no_route_msg = why                  # (0.8.225, walks: @goto said "walking to…", @status nothing)
             self.s.on_alert(why)
+            self._own_goto_popup(target or getattr(self, "_goto_target", None) if mp is not None and
+                                 str(getattr(mp, "title", "")).startswith("Go to ") else None, why)
             return False
         self.stop(f"{why} — back to {back.title} instead")
         self.s.on_alert(why)
@@ -5840,6 +5853,10 @@ class Automation:
         c = (cmd or "").strip().lower()
         if c in ("search", "sea", "sear", "searc"):
             return True
+        if self._map_cmd_here(c):
+            return True
+        if re.match(r"^drop\s+\d+\s+(?:copper|silver|gold|platinum|runic)", c):
+            return True                       # (the coin-weight drop on the way: Buddy 12-07 'drop 5 silver nobles')
         mu = re.match(r"^use\s+(.+)$", c)
         if mu:
             from .gamestate import worn_list
@@ -5849,6 +5866,46 @@ class Automation:
                 if n.lower() == mu.group(1) or (want and words and words[-1] == want[0]) or \
                         all(any(w.startswith(x) for w in words) for x in want):
                     return True
+        return False
+
+    def _map_cmd_here(self, c) -> bool:
+        """A command the map knows as a way on from this room — an exit's own text ('go hatch', 'climb rope') or an
+        action that opens one ('push sarcophagus', 'pull lever') — is walking, not a quest step. Each one re-read
+        'abil', and leading, put the whole party on a 10-minute quest watch ('abil' every 30 s): Grimor 12-07 after
+        'push sarcophagus'; Dan 12-07, Buddy typing 'abil' 3-4 times a minute after the Lost City hatch. A way on
+        that's behind a quest flag (Ability: … gate) still counts — that's where a flag can change."""
+        w = self.s.world
+        rooms = set()
+        if self.st.room:
+            rooms.add(tuple(self.st.room))
+        try:
+            if self.walking and self.path is not None and 0 <= self.idx < len(self.path.steps):
+                stp = self.path.steps[self.idx]
+                if stp.room:
+                    rooms.add(tuple(stp.room))
+        except Exception:
+            pass
+        if not rooms:
+            return False
+        try:
+            gate = w.ABIL_GATE_RE
+            if rooms & set(w.action_rooms(c)):
+                # the exits those actions open: any behind a quest flag → not routine
+                for key, r in w.rooms.items():
+                    for ex in r.exits.values():
+                        for a in getattr(ex, "actions", None) or []:
+                            at = tuple(a["at"]) if a.get("at") else key
+                            if at in rooms and any((x or "").strip().lower() == c for x in a.get("cmds") or []):
+                                if gate.search(ex.etype or ""):
+                                    return False
+                return True
+            for rm in rooms:
+                r = w.room(rm)
+                for ex in (r.exits.values() if r else ()):
+                    if ex.kind == "text" and ex.accepts(c):
+                        return not gate.search(ex.etype or "")
+        except Exception:
+            return False
         return False
 
     def _spell_at_monster(self, cmd) -> bool:
@@ -10744,12 +10801,33 @@ class Automation:
         if not here or len(hist) < 2:
             self.log("Back: I don't know where you came from")
             return False
-        prev = next((h for h in reversed(hist[:-1]) if h != here), None)
+        # Back again (and again) walks further back along the way you came, not to and fro between the last two
+        # rooms: the history holds the Back moves too (Grimor 12-07: six Backs went w, e, w, e, w, e). A Back
+        # pressed in the room the last Back went to carries on down the same trail.
+        bk = getattr(self, "_back_trail", None)
+        if bk and bk["expect"] == tuple(here) and time.time() - bk["t"] < 300:
+            trail, pos = bk["trail"], bk["pos"]
+        else:
+            trail = []
+            for h in hist:
+                h = tuple(h)
+                if not trail or trail[-1] != h:
+                    trail.append(h)
+            if trail[-1] != tuple(here):
+                trail.append(tuple(here))
+            pos = len(trail) - 1
+        if pos < 1:
+            self.log("Back: that's as far back as I know")
+            self._back_trail = None
+            return False
+        prev = trail[pos - 1]
         r = w.room(here)
-        ex = next((e for e in (r.exits.values() if r else []) if e.to == prev), None)
+        ex = next((e for e in (r.exits.values() if r else []) if tuple(e.to) == prev), None)
         if not ex:
             self.log("Back: no exit from here leads back")
+            self._back_trail = None
             return False
+        self._back_trail = {"trail": trail, "pos": pos - 1, "expect": prev, "t": time.time()}
         self.send(ex.text_command if ex.kind == "text" and ex.text_command else ex.dir.lower())
         return True
 

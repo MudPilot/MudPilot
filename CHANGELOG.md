@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.42
+
+- **Less 'abil' spam.** Map commands that open the way on from the room you're in (push sarcophagus, the Lost City treetops' turn knot / push knot / tear bark, go hatch…) are walking, not quest steps, so they no longer re-read 'abil' — or, leading, put the whole party on a quest watch that read 'abil' every 30 s. Dropping coins for weight doesn't either. A command at a quest-flag gate still re-reads.
+- **A Go to that can't go always says why.** Picking the same Go to again after "you need rope and grapple…" only logged the reason (the inventory re-check made the refusal come a moment later); now it pops up every time, for your own Go tos.
+- **Back keeps going back.** Pressing Back again walks further back the way you came, instead of to and fro between the last two rooms.
+- **Stats window at a level you've earned** says "0 — ready to train" instead of "type exp".
+
 ## 0.8.227.41
 
 - **Credits: MudPlay.** Thanks to Tehshortbus for MudPlay (github.com/Tehshortbus/MudPlay, MIT licence): several MudPilot features were built after studying it and a few of its formulas were ported. The credit is in the README, Help → Credits and the About box; the MIT notice is in THIRD_PARTY_NOTICES.txt, which now ships with every download (with LICENSE).

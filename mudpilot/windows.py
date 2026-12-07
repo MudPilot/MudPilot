@@ -600,10 +600,12 @@ class StatsPane(ttk.Frame):
         st, ss = s.state, s.stats
         secs = int(ss.elapsed())
         ttl = ss.time_to_level()
-        need = max(0, st.exp_needed - st._exp_since_line) if st.exp_needed else None
+        # (Grimor 12-07: at 143% the game says "Exp needed for next level: 0" — that's known, not "type exp")
+        known = bool(st.exp_needed or getattr(st, "exp_total", 0))
+        need = max(0, st.exp_needed - st._exp_since_line) if known else None
         vals = {"time": fmt_dur(secs) if secs >= 60 else f"{secs}s", "exp": f"{st.exp_gained:,}",
                 "eph": f"{ss.exp_rate():,.0f}", "eph30": f"{ss.exp_rate(1800):,.0f}",
-                "need": f"{need:,}" if need is not None else "type exp", "ttl": fmt_dur(ttl) if ttl else "—",
+                "need": (f"{need:,}" if need else "0 — ready to train") if need is not None else "type exp", "ttl": fmt_dur(ttl) if ttl else "—",
                 "kills": st.kills, "avg": f"{st.exp_gained / st.kills:,.0f}" if st.kills else "—",
                 "deaths": st.deaths,
                 "rests": f"{ss.rests}" + (f"  (avg {sum(r['secs'] for r in ss.rest_log) / len(ss.rest_log):.0f} s)"
@@ -657,7 +659,9 @@ class ExpChartPane(ttk.Frame):
         ttl = ss.time_to_level()
         self.head.configure(text=f"{st.exp_gained:,} exp this session  ·  {ss.exp_rate():,.0f}/hr")
         self.sub.configure(text=f"Last 30 min: {ss.exp_rate(1800):,.0f}/hr" +
-                                (f"  ·  level in {fmt_dur(ttl)}" if ttl else "  ·  type exp in the game for time to level"))
+                                (f"  ·  level in {fmt_dur(ttl)}" if ttl else
+                                 "  ·  ready to train" if getattr(st, "exp_total", 0) and not st.exp_needed else
+                                 "  ·  type exp in the game for time to level"))
         c = self.c
         c.delete("all")
         W, H = c.winfo_width(), c.winfo_height()
