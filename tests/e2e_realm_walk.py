@@ -473,6 +473,8 @@ def main():
     ap.add_argument("--out", default=REPORT, help="--merge: the report file")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--debug", action="store_true")
+    ap.add_argument("--knock", default="", help="sim_walks: 'show' / 'silent' — once a walk, after a random number of "
+                    "moves, the next move lands 1-3 rooms off the way (a stumble / flee / teleport)")
     a = ap.parse_args()
     if a.merge:
         return merge(a.tag, a.out)
@@ -531,6 +533,36 @@ def main():
                                "move_delay": a.move_delay, "bash_rate": a.bash_rate,
                                "search_rate": a.search_rate})
     g = sim.gates
+    KNOCK.update(mode=a.knock, rng=random.Random(a.seed * 31 + 5))
+    if a.knock:
+        _gcmd = g.command
+
+        def command(p, cmd, low, parts, d, user):
+            k = KNOCK
+            if d and k.get("at") is not None and sim.players and p is sim.players[-1]:
+                k["moves"] += 1
+                if k["moves"] >= k["at"] and not p.combat:
+                    r_ = real.room(tuple(p.room))
+                    seen, fr = {tuple(p.room)}, [tuple(p.room)]
+                    for _ in range(k["rng"].choice([1, 2, 3])):
+                        nf = []
+                        for rk in fr:
+                            for e in real.room(rk).exits.values():
+                                if e.to in real.rooms and e.to not in seen and e.kind in ("normal", "") and e.visible:
+                                    seen.add(e.to); nf.append(e.to)
+                        fr = nf or fr
+                    opts = sorted(set(fr) - {tuple(p.room)})
+                    if opts and r_ is not None:
+                        dest = k["rng"].choice(opts)
+                        k["at"] = None
+                        k["done"] = (tuple(p.room), dest)
+                        p.room = dest
+                        lines = [sim.render(p)]
+                        if k["mode"] == "show":
+                            lines.insert(0, "You stumble and fall, and find yourself somewhere else!")
+                        return lines
+            return _gcmd(p, cmd, low, parts, d, user)
+        g.command = command
     party = None
     if a.party or a.party_random:
         spec = a.party if ":" in a.party else ";".join(f"{n.strip()}:" for n in a.party.split(",") if n.strip())
@@ -694,8 +726,12 @@ def party_setup(s, party, run, first=False):
     party.events, party.sent = [], []
 
 
+KNOCK = {"mode": "", "at": None, "moves": 0}
+
+
 def walk_one(s, sim, g, w, wk, seq, run, a):
     b = s.bot
+    KNOCK.update(at=None, moves=0, done=None)
     start, target = tuple(wk["start"]), tuple(wk["target"])
     res = {**wk, "issues": [], "notes": [], "ok": False}
     try:
@@ -765,6 +801,13 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
                 drift["events"].append((drift["room"][0], drift["room"][1], drift["since"]))
         else:
             drift["since"] = None
+    if KNOCK.get("mode"):
+        try:
+            n_ = len(w.route(start, target, level=a.level) or [])
+        except Exception:
+            n_ = 0
+        if n_ >= 6:
+            KNOCK["at"] = KNOCK["rng"].randint(2, max(3, int(n_ * 0.7)))
     try:
         tg0 = time.time()
         if os.environ.get("REALM_WALK_PROFILE"):
@@ -790,7 +833,8 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
     # (with a party: the '@have' / '@flags' rounds before setting off hold the walk too)
     busy = lambda: (b.walking or b.errands.active or b.parked() or getattr(b, "_await_inv", None)
                     or getattr(b.errands, "asking", None) or getattr(b.errands, "asking_key", None)
-                    or getattr(getattr(b, "partyflags", None), "asking", None) or getattr(b, "_planning", False))
+                    or getattr(getattr(b, "partyflags", None), "asking", None) or getattr(b, "_planning", False)
+                    or getattr(s.comeback, "fetch", None))
     limit = a.max_secs
     monster = [False]
     stall = [False]
@@ -867,6 +911,8 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
         nr = next((l for l in reversed(logs) if "Not walking" in l or "No walkable" in l or "Stopped" in l), "")
         res["issues"].append(("stopped short", f"at {rname(w, pl.room)} (status: {b.status}) {nr[:300]}"))
     res["ok"] = pl.room == goal and not res["issues"]
+    if KNOCK.get("done"):
+        res["notes"].append(f"knocked {rname(w, KNOCK['done'][0])} -> {rname(w, KNOCK['done'][1])}")
     if stuck[0] > 25:
         res["issues"].append(("stuck", f"no move for {stuck[0]:.0f} s at {rname(w, stuck[1])}"))
     cnt = collections.Counter(trail)

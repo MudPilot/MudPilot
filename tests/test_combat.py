@@ -26,6 +26,7 @@ now[0] = T + 5.05
 check("predicted beat just passed, round not in yet: no bless", not b.just_after_round())
 check("…and no heal window either", not b.early_in_round())
 clock.feed("The scorpion crab lunges at you!", now=T + 5.2)
+clock.anchor = T                                 # (12-06: every round re-anchors — keep the beat at T + n × 5 below)
 now[0] = T + 5.4
 check("the round landed: bless ok", b.just_after_round())
 check("…heal window open", b.early_in_round())

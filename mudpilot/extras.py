@@ -370,6 +370,10 @@ class Extras:
                     self.b.stop(f"Joined {self._following}'s party — stopping my own walk to follow them")
                     self.b.resume = None
             if not mf:
+                if self._sent_wait:
+                    # the @ok is still owed (hunt 12-06 rbox_live: Revolution's '@wait (confused)', then the fear split
+                    # the party - 'You are not in a party' wiped it, no @ok ever went, Miserable sat to the 2-min lapse)
+                    self._ok_owed = (getattr(self, "_wait_to", None) or self.leader(), time.time())
                 self._sent_wait = False
         self._leader_lines(t, now)
         md = re.match(r"^([A-Z][a-z]+) drops to the ground!", t)
@@ -389,8 +393,9 @@ class Extras:
                 if name == "stunned":
                     self.ailments[name] = now        # stunned again: the clock starts over
                 else:
-                    if name not in self.ailments:
-                        self.care.report_mine(name, True)
+                    # (once a bout: report_mine remembers. Not 'if new here' — a Messages rule on the same line runs
+                    #  first and marks it, so the shipped 'blind' rule kept '@blind' from ever going out. Hunt 12-06)
+                    self.care.report_mine(name, True)
                     self.ailments.setdefault(name, now)
         self.care.feed_line(t)
         # bless start / wear-off messages: the line right after "You cast ..." is the start
@@ -693,6 +698,10 @@ class Extras:
             on = (b.get("on_msg") or "").strip().lower().rstrip("!. ")
             key = b.get("cast", "")
             if on and key in self._bless_active and on not in sb["seen"] and not str(b.get("ability") or "").strip():
+                if self._bless_active[key] >= sb["t"]:
+                    # (pve_live hunt, 2026-12-06: Miserable PVE ~13 a day) it went up after this 'st' was read —
+                    # "You are blurred!" came between the listing and this check: not missing, just newer
+                    continue
                 self._bless_active.pop(key, None)
                 self.b._buff_off[key] = True
                 self.b.log(f"'{b.get('name') or key}' isn't in your effects list — recasting")
@@ -835,6 +844,7 @@ class Extras:
                 self._sent_wait = True
                 self._wait_sent_at = time.time()
                 self._wait_to = ld
+                self._ok_owed = None
                 self.b.log(f"Told {ld} to wait ({why_txt})" + (" — still" if again else ""))
 
     def release_hold(self, why):
@@ -842,21 +852,34 @@ class Extras:
         reasons.discard(why)
         self.__dict__.setdefault("_hold_labels", {}).pop(why, None)
         now_ = time.time()
-        if self._sent_wait and not reasons and any(now_ - float((self.ailments or {}).get(k) or 0) < 60
+        if (self._sent_wait or self._owed_ok()) and not reasons and any(now_ - float((self.ailments or {}).get(k) or 0) < 60
                                                    for k in ("held", "knocked")):
             # (0.8.224.2, review: the live condition, a minute at most — the reported set outlived a reconnect or a
             #  death and no @ok ever went out again)
             return                               # (0.8.224, real logs — 83 times: still flat on our back, the leader
                                                  #  walked off on our @ok and the party broke; the next tick tries again)
-        if self._sent_wait and not reasons:
+        owed = self._owed_ok()
+        if (self._sent_wait or owed) and not reasons:
             # whoever we told @wait hears the @ok — even with the party broken for the moment (a telepath gets there
             # anyway): Revolution's confusion wore off while the fear had split the party, nothing was said, and
             # Miserable sat 2 min on the @wait (Dan, 2026-11-10: "that shoulda came before I even scooped him back up")
-            ld = getattr(self, "_wait_to", None) or self.leader()
+            ld = getattr(self, "_wait_to", None) or owed or self.leader()
             if ld and (self.cfg.party_resume_msg or "").strip():
                 self.send(f"/{ld} {self.cfg.party_resume_msg}")
                 self.b.log(f"Told {ld} @ok — ready to go")
             self._sent_wait = False
+            # out of the party, a MudPilot leader turns a non-member's @ok away: say it again once we're back in
+            self._ok_owed = None if self.st.party else ((ld, time.time()) if ld else None)
+
+    OK_OWED_SECS = 300
+
+    def _owed_ok(self):
+        """Whom we still owe an @ok after the party broke on a '@wait' (5 min at most), else None."""
+        o = getattr(self, "_ok_owed", None)
+        if not o or time.time() - o[1] > self.OK_OWED_SECS:
+            self._ok_owed = None
+            return None
+        return o[0]
 
     def full_tick(self) -> bool:
         cfg, st = self.cfg, self.st
@@ -884,6 +907,8 @@ class Extras:
                            else "confused")
         elif "ailment" in self.__dict__.get("_hold_reasons", ()) and not self.blocked_by_ailment():
             self.release_hold("ailment")
+        elif st.party and not self._sent_wait and not self.__dict__.get("_hold_reasons") and self._owed_ok():
+            self.release_hold("ailment")         # back in the party: the @ok it turned away while we were out
         if not st.max_hp or st.in_combat:
             return False
         full_hp = st.hp >= st.max_hp

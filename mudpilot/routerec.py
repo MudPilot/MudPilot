@@ -89,8 +89,11 @@ class RouteRecorder:
             # not one exit away (a teleport, a missed room display): the shortest way MME knows, if it's short
             legs = w.route(frm, here, max_nodes=4000) if hasattr(w, "route") else None
             if not legs or len(legs) > 6:
-                self.s.log(f"Recording: couldn't tell how you got from {frm[0]}/{frm[1]} to {here[0]}/{here[1]} — "
-                           "not recorded; Undo or walk back")
+                if getattr(self, "_lost", None) != (frm, here):
+                    # (bug hunt 2026-12-06: said again every tick — 20 lines a second — until you walked back)
+                    self._lost = (frm, here)
+                    self.s.log(f"Recording: couldn't tell how you got from {frm[0]}/{frm[1]} to {here[0]}/{here[1]} — "
+                               "not recorded; Undo or walk back")
                 self._last = frm
                 return
         self.route += self._doors + legs

@@ -44,7 +44,9 @@ def fresh():
 
 
 def go(mobs):
-    sent.clear(); b._cool.clear(); b._attack_sent_at = 0; b.fight(mobs)   # (time doesn't pass here)
+    sent.clear(); b._cool.clear(); b._attack_sent_at = 0
+    b._last_spell_at = 0     # (each go() is a new round: the spell slot is free — fight_openers 12-06 waits for it)
+    b.fight(mobs)   # (time doesn't pass here)
     return list(sent)
 
 

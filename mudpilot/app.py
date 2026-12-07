@@ -96,6 +96,10 @@ def setting_var_kind(key: str, val) -> str:
 class Tip:
     def __init__(self, w, text):
         self.w, self.text, self.tw = w, text, None
+        try:
+            w._mp_tip = text                     # Settings search reads tooltips too (settings_basic)
+        except AttributeError:
+            pass
         w.bind("<Enter>", self.show)
         w.bind("<Leave>", self.hide)
 
@@ -319,7 +323,7 @@ class App:
         om.add_command(label="Hang up now", command=self.hangup_now, accelerator="Alt+H")
         om.add_command(label="Resume (walk into the boss room)", command=self.resume_boss, accelerator="Alt+R")
         om.add_separator()
-        for name in SETTINGS_TABS:
+        for name in ("Basic",) + SETTINGS_TABS:
             om.add_command(label=f"{name}…", command=lambda n=name: self.open_settings(n))
         om.add_separator()
         for name in ("Map", "Paths", "Bosses", "Stats"):
@@ -1329,6 +1333,14 @@ class App:
                     var.set(", ".join(val) if isinstance(val, list) else val)
             except tk.TclError:
                 pass
+        # the Manual/Auto mode default boxes too (bug hunt 2026-12-06: after Alt+2 they still showed slot 1's ticks)
+        for (mode, key), var in (getattr(self, "mode_vars", None) or {}).items():
+            want = ((st.mode_defaults or {}).get(mode) or {}).get(key)
+            try:
+                if want is not None and var.get() != bool(want):
+                    var.set(bool(want))
+            except tk.TclError:
+                pass
         self.refresh_buffs()
         self.refresh_remote()
 
@@ -1359,14 +1371,23 @@ class App:
         w.geometry("1000x760")
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
         w.withdraw()
+        from . import settings_basic
+        self.settings_tabs = {}
+        settings_basic.search_bar(self, w).pack(fill="x", padx=10, pady=(8, 0))
         nb = ttk.Notebook(w)
         nb.pack(fill="both", expand=True, padx=6, pady=6)
+        self.settings_nb = nb
+        # Basic first (selected on open), then the Advanced tabs, unchanged (SETTINGS_BASIC_PLAN.md, Dan 12-06)
+        t = self._scrolled(nb, lambda p: settings_basic.build(self, p))
+        nb.add(t, text="Basic")
+        self.settings_tabs["Basic"] = t
+        nb.add(ttk.Frame(nb), text="Advanced ›", state="disabled")
+        nb.bind("<<NotebookTabChanged>>", lambda e: [f() for f in getattr(self, "_basic_refresh", [])], add="+")
         builders = {"General": self._general_tab, "BBS": self._bbs_tab, "Health": self._health_tab,
                     "Combat": self._combat_all_tab, "Spells": self._heal_spells_tab,
                     "Auto-roam": self._roam_tab, "Responses": self._responses_tab, "Bless": self._bless_tab,
                     "Loot": self._loot_tab, "PvP": self._pvp_tab, "Party": self._party_tab, "Other": self._other_tab, "Talk": self._remote_tab, "Events": self._events_tab,
                     "Phone alerts": self._alerts_tab}
-        self.settings_tabs = {}
         for name in SETTINGS_TABS:
             t = self._scrolled(nb, builders[name])
             nb.add(t, text=name)
@@ -1439,6 +1460,7 @@ class App:
                 sb.pack_forget()
         inner.bind("<Configure>", fit)
         cv.bind("<Configure>", fit)
+        outer._cv, outer._inner = cv, inner          # Settings search scrolls to a row (settings_basic.jump_to)
 
         def wheel(e):
             if inner.winfo_reqheight() > cv.winfo_height():
@@ -6940,6 +6962,13 @@ class App:
         if getattr(self.s.bot, "_planning", False) and getattr(self.s.bot, "_pilot_plan", False):
             self.root.after(100, lambda: self.plan_route(fn, where))   # (the walk's own re-plan: yours after it)
             return
+        b_ = self.s.bot
+        if getattr(b_, "_planning", False) and getattr(b_, "_stop_seq", 0) != getattr(b_, "_plan_seq", -1):
+            # (review 12-06) the plan being worked out was dropped (a loop picked while Rego's Go to was planning —
+            # user_walk): it won't go, so yours goes when it's done — unless you Stop meanwhile
+            seq0 = getattr(b_, "_stop_seq", 0)
+            self.root.after(100, lambda: getattr(b_, "_stop_seq", 0) == seq0 and self.plan_route(fn, where))
+            return
         if getattr(self.s.bot, "_planning", False):
             self.add_log("Still working out the last route — one moment")
             return
@@ -7030,8 +7059,12 @@ class App:
         left.pack(anchor="w", pady=(8, 0))
         res = {"v": False}
 
-        def done(v):
+        def done(v, timed=False):
             res["v"] = v
+            if not timed:
+                # (danger_routing 12-06: the answer wasn't logged — the party's 12-05 Go to through Black Wasteland
+                #  left no trace in the log of whether you'd said Yes)
+                self.s.log(f"Route prompt: you said {'Yes' if v else 'No'} — {text.splitlines()[0][:120]}")
             d.destroy()
         b = ttk.Frame(fr)
         b.pack(fill="x", pady=(10, 0))
@@ -7043,8 +7076,8 @@ class App:
             if not d.winfo_exists():
                 return
             if n["t"] <= 0:
-                self.add_log(f"Route prompt: no answer in {secs} s — {timeout_note.split('→ ')[-1]}")
-                done(False)
+                self.s.log(f"Route prompt: no answer in {secs} s — {timeout_note.split('→ ')[-1]}")
+                done(False, True)
                 return
             left.configure(text=f"{timeout_note} in {n['t']} s")
             n["t"] -= 1
@@ -7244,7 +7277,13 @@ class App:
             if updater.under_launcher():
                 if messagebox.askyesno("Update", f"MudPilot {info['version']} is downloaded.\n\nRestart now to install "
                                        "it? (MudPilot logs back in and carries on.)", parent=self.root):
-                    self._restart_quit()
+                    # (hunt 12-06: the control folder's safe restart — it writes resume.json; closing here didn't)
+                    if self.s.control.restart_for_update(info["version"]):
+                        lbl.configure(text=f"Restarting into MudPilot {info['version']} at a safe moment…")
+                        ub.destroy()
+                    else:
+                        self.s.control.write_resume()
+                        self._restart_quit()
                     return
                 lbl.configure(text=f"MudPilot {info['version']} installs the next time MudPilot opens.")
             else:

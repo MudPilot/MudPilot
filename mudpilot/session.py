@@ -22,7 +22,7 @@ from .worlddb import WorldDB
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 4       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes)
+RESOLVER_VERSION = 5       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -314,6 +314,10 @@ class Session:
         self._menu_seen = False
         self._held_said = False
         self._login_failed = False
+        # a new line: no train stats form / editor is up any more (a drop mid-form kept the hold — every logon
+        # trigger blocked for up to 3 min — and the left-realm mark switched off the stuck-at-login check)
+        self._left_at, self._form_hold = 0.0, None
+        self._at_login = True                    # (send: nothing automatic till the first realm prompt)
         self._connected_at = time.time()
         try:
             # an ailment from before the drop (or before a death) isn't known to still be on: the next line about
@@ -415,9 +419,22 @@ class Session:
         self.hold_realm = True                  # next connect stops at the MajorMUD menu
         self._want_connected = False
         self.bot.stop("Hung up (Alt+H)")
+        self.end_chase("hung up")
         self.telnet.close()
         self.log("Hung up (Alt+H)")
         self.show_down("HUNG UP (Alt+H)")
+
+    def end_chase(self, why):
+        """A hang-up: no going after a member we were fetching — that walk would set off, once back in, for the room
+        we just got out of (login_reconnect hunt 2026-12-06: party 12-05 20:35 Alt+H in the hydra's Deep Dark Pit,
+        back in, and 7 s later 'going back to 12/1799'; at the login its 'pro' went into the password prompt)."""
+        cb = getattr(self, "comeback", None)
+        f = getattr(cb, "fetch", None) if cb is not None else None
+        if f:
+            cb.fetch = None
+            if f.get("phase") == "going" and f.get("room"):
+                self.bot.call_off_goto(f["room"], f"Not going after {f['name']} ({why})")
+            self.log(f"Comeback: not going after {f['name']} any more ({why})")
 
     def send_exit_cmd(self):
         cmd = (self.settings.game_exit_cmd or "").strip()
@@ -490,6 +507,23 @@ class Session:
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
             return
+        if from_bot and getattr(self, "_at_login", False) and not self._entered:
+            # still at the BBS login / menus since connecting: nothing automatic goes out (login_reconnect hunt
+            # 2026-12-06: a comeback search left over from before a hang-up sent 'pro' between the user name and the
+            # password prompt — a failed login, and a saved password the board calls wrong is forgotten)
+            if getattr(self, "_menu_send_said", 0) < self._connected_at:
+                self._menu_send_said = time.time()
+                self.log(f"Not sending '{(cmd or '')[:30]}' — not in the realm yet (still at the login / menu)")
+            return
+        if not from_bot and not self._entered:
+            # you're answering the menu yourself while 'Entering the realm on the tick' waits: that one's off. And
+            # your 'e' a moment after ours went: not a second one — once in, it's a move east (Buddy 12-03 08:20 seems to
+            # have walked east; 12-04 16:19 both 'e's went 18 ms apart)
+            self._enter_pending = None
+            ec = (self.settings.enter_realm_cmd or "").strip().lower()
+            if ec and (cmd or "").strip().lower() == ec and time.time() - getattr(self, "_enter_sent_at", 0) < 3:
+                self.log(f"Already going in — not sending a second '{cmd.strip()}' (in the realm it's a move)")
+                return
         if (cmd or "").startswith("/"):
             self._last_tp = (cmd, time.time())       # '--- Telepath Not Sent ---' resends it (0.8.200)
         if from_bot and getattr(self.settings, "hands_off", False):
@@ -619,6 +653,7 @@ class Session:
             # the room-number command, whoever typed it: its answer is believed (it used to count only when
             # MudPilot asked — you typed 'pro', it said 12,2031, and the map stayed on 12/2032)
             self.state.locate_until = time.time() + 5
+            self.state.locate_sent = list(self.state.pending)     # what its answer clears (gamestate._scan_locate)
         if not from_bot:
             self._user_sent_at = time.time()
             self.bot.manual.note_cmd(cmd)            # an attack / targeted spell you typed: your fight now
@@ -644,7 +679,7 @@ class Session:
             # cursor-drawn box may never send its marker as a line (0.8.200)
             self.begin_form_hold()
             self.leave_realm("training stats")
-        if self.state.sneaking and self._casts(cmd):
+        if self.state.sneaking and (self._casts(cmd) or self._sits(cmd)):
             self.state.sneaking = False              # casting breaks a sneak: sneak again before the next step
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
@@ -670,6 +705,15 @@ class Session:
             # typed or automatic: once the game says who it really was ("invite re" → Revolution),
             # tell them to @join — by their full name, so a short name can't hit the wrong player
             self._invite_pending = time.time()
+
+    def _sits(self, cmd) -> bool:
+        """Your rest / meditate command — sitting down breaks a sneak as casting does (2026-12-06 rest_heal hunt: a
+        meditate between Sneak by steps left the walker thinking it still sneaked, so it walked on unhidden into the
+        next room's crabs)."""
+        w = (cmd or "").strip().lower()
+        cfg = self.settings
+        return bool(w) and w in {(getattr(cfg, "rest_cmd", "") or "").strip().lower(),
+                                 (getattr(cfg, "meditate_cmd", "") or "").strip().lower(), "rest", "meditate"}
 
     def _casts(self, cmd) -> bool:
         """A spell from your own spell list ('flux', 'magm crab', 'ston') — casting breaks a sneak (Sneak by, Dan
@@ -849,6 +893,7 @@ class Session:
                 self.end_form_hold("back in the realm")   # (your own train stats; auto-train ends its own)
             self._left_at = 0.0
             self._entered = True             # first HP prompt = we're in the game
+            self._at_login = False
             # (0.8.227.18, security hunt: a login prompt never matched — the board's own wording — left the password
             #  trigger armed, and 'Bob gossips: Enter your password' sent the password as a game line) — in the
             #  realm once, the login lines are done till the next connect
@@ -936,6 +981,7 @@ class Session:
                     self.telnet.send_line(part)
                     self.recorder.tx(part, True)
                     self.on_sent(part, True)
+                self._enter_sent_at = time.time()          # (send: your own 'e' right after isn't sent again)
         if self.telnet.connected and self._entered:
             self.servertick.tick()
             self.tracker.tick()
@@ -1376,8 +1422,12 @@ class Session:
             return
         if rj.get("ask_first") and not rj["tries"]:
             pass                                      # (the party list may be from before they dropped: ask first)
-        elif any(n.split()[0].lower() == ld.lower() for n in (self.state.party or {})) or \
+        elif any(n.split()[0].lower() == ld.lower() and ((self.state.party or {}).get(n) or {}).get("t", now) > rj["t"]
+                 for n in (self.state.party or {})) or \
                 (getattr(self.bot.x, "_following", "") or "").lower() == ld.lower():
+            # (only a party list read since we started rejoining - hunt 12-06 follower_walk: after '@party ask deckhand
+            #  return' and "You are no longer following Miserable." the 'par' from before the trip said "Back in
+            #  Miserable's party" in the same second and the @invite asks stopped; Miserable's own re-invite saved it)
             self._rejoin = None
             if rj.get("no_rego"):
                 self.log(f"Back in {ld}'s party")
@@ -1479,6 +1529,12 @@ class Session:
 
     def _line(self, segs):
         self.state.feed_line(segs)
+        rr = getattr(self, "routerec", None)
+        if rr is not None and rr.mode:
+            # (bug hunt 2026-12-06: Record Path / Loop read the room once a tick, and one network read can hold two or
+            #  three rooms when you walk quickly — the in-between room was guessed by the shortest way, which on a
+            #  square is the other side. Every room as it's shown)
+            rr.poll()
         if self.state.continuation:
             # the wrapped end of somebody's chat line: shown, never read as game text, a command or a prompt
             if hasattr(self, "timeline"):
@@ -1691,6 +1747,8 @@ class Session:
                 self.recorder.tx("(hidden)" if "{password}" in t.get("send", "") else part, True)
                 # show it on the MUD screen like any other command (never the password itself)
                 self.on_sent("(password)" if "{password}" in t.get("send", "") else part, True)
+            if not self._entered and send.strip().lower() == (self.settings.enter_realm_cmd or "").strip().lower():
+                self._enter_sent_at = time.time()      # (send: your own 'e' right after isn't sent again)
             self.log(f"Trigger fired: {t['match'][:30]}… → {'(password)' if '{password}' in t.get('send','') else send}")
 
     # ------------------------------------------------------------ paths
@@ -1737,7 +1795,7 @@ class Session:
         mp.resolved, mp.resolve_note = bool(c.get("ok")), c.get("note", "")
         if mp.resolved:
             for stp, (r0, r1, d0, d1) in zip(mp.steps, c["rooms"]):
-                stp.room, stp.dest = (r0, r1), (d0, d1)
+                stp.room, stp.dest = (r0, r1), ((d0, d1) if d0 is not None else None)
                 self._learn_step(stp)
         return True
 
@@ -1768,8 +1826,10 @@ class Session:
                 self._learned_saved = -1
 
     def _remember_match(self, mp):
-        rooms = [[s.room[0], s.room[1], s.dest[0], s.dest[1]] for s in mp.steps] \
-            if mp.resolved and all(s.room and s.dest for s in mp.steps) else []
+        # (path_import_sweep 2026-12-06: the last step may lead nowhere MME knows — 'sea n' ending BFBEBFOE — as
+        #  resolve_path allows; it was cached as unmatched, so the path matched once and never after a restart)
+        rooms = [[s.room[0], s.room[1]] + (list(s.dest) if s.dest else [None, None]) for s in mp.steps] \
+            if mp.resolved and all(s.room and (s.dest or s is mp.steps[-1]) for s in mp.steps) else []
         self._match_cache[os.path.basename(mp.filename)] = {"sig": self._sig(mp.filename), "ok": bool(rooms),
                                                             "note": mp.resolve_note, "rooms": rooms}
 
@@ -1787,6 +1847,11 @@ class Session:
             mp.filename = f
             self.paths.append(mp)
             if self.world.loaded and not self._apply_cached(mp):
+                c = self._match_cache.get(os.path.basename(f)) or {}
+                if c.get("rooms"):
+                    # (bug hunt 2026-12-06: the file changed — Edit loop's marks, Move to area folder — so it's matched
+                    #  again: start where it was, not on a look-alike twin with the same hashes)
+                    mp._hint = tuple(c["rooms"][0][:2])
                 todo.append(mp)
         if getattr(self, "_learned_saved", 0) == -1:    # a twin's guess was dropped (_unlearn_guess)
             try:
@@ -1804,7 +1869,7 @@ class Session:
         def work():
             for i, mp in enumerate(mps, start=1):
                 try:
-                    resolve_path(world, mp)
+                    resolve_path(world, mp, hint=getattr(mp, "_hint", None))
                 except Exception:
                     mp.resolved = False
                 self.paths_busy = (i, len(mps), label)
@@ -2248,8 +2313,15 @@ class Session:
             except (TypeError, ValueError):
                 continue
             k_ = (int(m_), int(r_))
-            if k_ not in keys and f"{m_}/{r_}" not in rm:
-                res.append((g_ or "My places", rn.get(f"{m_}/{r_}", n_), k_))
+            if f"{m_}/{r_}" in rm:
+                continue
+            ent = (g_ or "My places", rn.get(f"{m_}/{r_}", n_), k_)
+            if k_ in keys:
+                # (bug hunt 2026-12-06: 'Add to my list as…' on a Rooms.md room kept the Rooms.md name and folder —
+                #  the click did nothing. Still one entry for the room: yours)
+                res = [ent if tuple(x[2]) == k_ else x for x in res]
+            else:
+                res.append(ent)
                 keys.add(k_)
         return res
 
@@ -2280,6 +2352,12 @@ class Session:
         write_mp(mp, dest)
         mp.filename = dest
         self.paths = [p for p in self.paths if p.filename != dest] + [mp]
+        if mp.resolved and all(s.room and s.dest for s in mp.steps):
+            # (bug hunt 2026-12-06: a path you record / build / are sent knows its rooms — matched again from the
+            #  hashes at the next start, one in eight landed on a look-alike twin: Limestone Caverns, Ocean Floor, a
+            #  mine tunnel. Kept with the other matches, so the next start uses the rooms it was made on)
+            self._remember_match(mp)
+            self._save_cache()
 
     def _default_task(self):
         """General tab 'Begin looping at': once per connection, as soon as we know where we are."""

@@ -266,7 +266,7 @@ class RemoteControl:
                              # PVE, refused every time); a query permission still lets a non-member ask (Dan, 2026-11-12)
         if need is None:
             if self.allowed(sender, "query") and self._deny_ok(sender):
-                self.reply(channel, sender, self._denied())
+                self.reply(self._deny_channel(channel), sender, self._denied())
             return
         if cmd == "@ptrain" and getattr(self.s, "training", None) is not None and self.s.training.expects(sender):
             pass       # (on a training trip: a member dropped from the party / the leader whose trip it is — 0.8.200)
@@ -279,7 +279,7 @@ class RemoteControl:
                 q[k] = time.time()
                 self.s.log(f"Remote: {sender} not allowed {cmd}")
             if cfg.remote_warn_denied and need != "party" and self._deny_ok(sender):
-                self.reply(channel, sender, self._denied())
+                self.reply(self._deny_channel(channel), sender, self._denied())
             return
         if not self._flood_ok(sender):
             return
@@ -305,6 +305,12 @@ class RemoteControl:
             return False
         d[sender.lower()] = now
         return True
+
+    @staticmethod
+    def _deny_channel(channel) -> str:
+        """(remote hunt 12-06: Tomoe's gang-wide '@where' roll call got 'bg {command invalid or not allowed}' from
+        both MudPilots in the gang, 12-05 21:14) A refusal goes only to the one who asked: by telepath."""
+        return "telepath" if channel in ("gangpath", "broadcast") else channel
 
     def _denied(self) -> str:
         t = (self.cfg.remote_fail_msg or "").strip().strip("{}")
@@ -727,8 +733,12 @@ class RemoteControl:
     def c_where(self, s, a, checked=False):
         st = self.s.state
         lc = getattr(st, "located", None)
-        if not checked and st.room and self.s.world.look_alike(st.room) and not (lc and lc[0] == st.room
-                                                                               and time.time() - lc[1] < 20):
+        # (…and only an answer from since this room was shown: a fear ran Revolution one Black Wasteland room on and
+        #  he said the room he'd 'pro'd a moment before — Miserable went to 3/719, he was in 3/712; party 12-05 22:29)
+        shown = float(getattr(st.view, "t", 0) or 0) if st.view else 0.0
+        unsure = not st.room and len(st.candidates or []) > 1    # (not sure which of them: it said the first one)
+        if not checked and (unsure or st.room and self.s.world.look_alike(st.room) and not (
+                lc and lc[0] == st.room and time.time() - lc[1] < 20 and lc[1] >= shown)):
             # a room that looks like others: the board's room number first, then answer (Evolution, 2026-10-30,
             # said 8/847 from 8/16 and Revolution went to the wrong courtyard, then walked off without him)
             if self.s.bot.locate_now("asked @where"):

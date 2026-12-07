@@ -16,6 +16,11 @@ import time
 from .gamestate import parse_item_list
 
 STEP_GAP = 1.3          # seconds between commands at the counter
+# the counter saying no: the rest of that buy / sell list would only get the same answer (shop_bank hunt, 2026-12-06:
+# 'buy rope and grapple' ×10 with cash for 5 sent five more after "You cannot afford", 1.3 s each; up to 20 buys /
+# 40 sells after the first refusal). Wording: the game's (errands / scrolls), the sell ones from the practice server.
+REFUSED_RE = re.compile(r"^(?:You cannot afford\b|You cannot (?:buy|sell) .+ here\b|You cannot (BUY|SELL) if you are not "
+                        r"in a shop|The shopkeeper won't buy\b)", re.I)
 
 
 def buy_rules(text: str) -> list:
@@ -160,6 +165,11 @@ class ShopTrips:
         best = None
         # (errands_sim 2026-12-01: weighing every bank wrote "Go to: careful — … 8 dangerous lair(s), e.g. Dirt Path
         #  17/4" for a bank 5 rooms away, and used up that note's 2 minutes for the real walk)
+        # (goto_sweep 2026-12-06: a whole Go to plan for every bank — 8 on Paradigm — took 2-5 s here, 12-20 s cold,
+        #  at every lap end while 'deposit' was due and no bank was within reach (Tidepool 13/503: none is), on the
+        #  window's thread. A room more than `limit` exits away by any exit at all can't be within `limit`: not planned)
+        near = self._within(here, limit)
+        rooms = [r for r in rooms if r == here or near is None or tuple(r) in near]
         b._quiet_plan = True
         try:
             for r in rooms:
@@ -171,6 +181,33 @@ class ShopTrips:
         finally:
             b._quiet_plan = False
         return best if best else (None, None)
+
+    def _within(self, here, limit) -> set | None:
+        """Rooms at most `limit` exits from here over every exit the map has (any door, gate, item teleport or random
+        drop counted as open) — no route can take fewer steps than this. None = no limit worth checking."""
+        w = self.s.world
+        rooms = getattr(w, "rooms", None)
+        r0 = rooms.get(tuple(here)) if rooms else None
+        if not r0 or not r0.exits or limit is None or limit >= 5000:
+            return None                              # (a room the map has no way out of: leave it to the planner)
+        extra = {}
+        for d_ in (getattr(w, "item_casts", None) or {}, getattr(w, "scatter", None) or {}):
+            for cur, pairs in d_.items():
+                extra.setdefault(cur, []).extend(ex.to for ex, _x in pairs)
+        seen, front = {tuple(here)}, [tuple(here)]
+        for _ in range(int(limit)):
+            nxt = []
+            for cur in front:
+                r = rooms.get(cur)
+                for to in [ex.to for ex in (r.exits.values() if r else ())] + extra.get(cur, []):
+                    to = tuple(to)
+                    if to not in seen:
+                        seen.add(to)
+                        nxt.append(to)
+            if not nxt:
+                break
+            front = nxt
+        return seen
 
     # ------------------------------------------------------------ what's needed
     def carried(self) -> dict:
@@ -459,7 +496,8 @@ class ShopTrips:
             return
         if t["phase"] == "doing" and now >= t["next_at"]:
             if t["cmds"]:
-                s.send(t["cmds"].pop(0), from_bot=True)
+                t["last"] = t["cmds"].pop(0)
+                s.send(t["last"], from_bot=True)
                 t["next_at"] = now + STEP_GAP
             elif not t.get("checked"):
                 t["checked"] = True                   # see what you're carrying now (cash for the toll)
@@ -469,6 +507,23 @@ class ShopTrips:
                 t["next_at"] = now + 1.0
             else:
                 self._back(f"{t['kind']} done")
+
+    def note_line(self, text):
+        """At the counter: a refusal of the last buy / sell drops the rest of the same — they'd only be refused too.
+        Not being in a shop at all drops every one."""
+        t = self.trip
+        if not t or t.get("phase") != "doing" or not t.get("cmds") or t.get("checked"):
+            return
+        m = REFUSED_RE.match((text or "").strip())
+        if not m:
+            return
+        if m.group(1):
+            left = [c for c in t["cmds"] if not c.lower().startswith(("buy ", "sell "))]
+        else:
+            left = [c for c in t["cmds"] if c != t.get("last")]     # (a sell list can hold other things this shop takes)
+        if len(left) < len(t["cmds"]):
+            self.s.log(f"Trip: {text.strip()} — not sending the other {len(t['cmds']) - len(left)}")
+            t["cmds"] = left
 
     def _back(self, why):
         t, self.trip = self.trip, None

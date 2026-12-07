@@ -185,6 +185,11 @@ class Sim:
         from .mmetext import block_lines, is_trigger
         g = self.gates
         tb = g.room_tb.get(tuple(p.room)) if g is not None else None
+        # (and a hidden exit's own action — 'say midnight reveals secret knowledge' at 6/2563, 'say faith' at 10/3:
+        # eaten as chat since 12-01, so every walk through them stopped 'no exit w … no other way' — sim_walks 12-06)
+        if any(low == (c or "").strip().lower() for _rk, _d, e in self.action_exits(p.room)
+               for a in (getattr(e, "actions", None) or []) for c in (a.get("cmds") or [])):
+            return True
         return bool(tb) and any(s and is_trigger(s[0]) and s[0].strip().lower() == low
                                 for s in block_lines(self.world.textblocks, tb))
 
@@ -308,7 +313,7 @@ class Sim:
                 self.drop_follower(p)
             for q in self.players:
                 if q.online and q is not p and q.name:
-                    self.tell(q, f"{p.name} just {'left the Realm' if getattr(p, 'quit', False) else 'disconnected!!!'}.")
+                    self.tell(q, f"{p.name} just {'left the Realm.' if getattr(p, 'quit', False) else 'disconnected!!!'}")
         if p in self.players:
             self.players.remove(p)
 
@@ -1385,7 +1390,15 @@ async def handle(sim: Sim, reader, writer):
                     w("\n" + "\n".join(msg) + "\n" + sim.prompt(p))
                     await writer.drain()
 
-        tk = asyncio.create_task(ticker())
+        async def ticker_quiet():
+            # (2026-12-06: a dropped line ended the ticker with 'Task exception was never retrieved … Connection lost',
+            #  and runall reads any 'Traceback' as a failed test — test_party_regroup drops lines on purpose)
+            try:
+                await ticker()
+            except (ConnectionError, OSError):
+                pass
+
+        tk = asyncio.create_task(ticker_quiet())
         while True:
             cmd = await line()
             low = cmd.strip().lower()
@@ -1424,9 +1437,15 @@ async def handle(sim: Sim, reader, writer):
             elif low == "" or low in ("l", "look"):
                 out.append(sim.render(p))
             elif len(parts) == 2 and parts[0] in ("l", "look") and norm_dir(parts[1]):
-                e = sim.world.room(p.room).exits.get(norm_dir(parts[1]))
+                pd_ = norm_dir(parts[1])
+                e = sim.world.room(p.room).exits.get(pd_)
                 if not e or not e.visible or e.to not in sim.world.rooms:
-                    out.append("There is no exit in that direction!")
+                    # (the realm's own words for a peek, Revolution's trace 12-05 - hunt 12-06 follower_walk)
+                    out.append("There are no exits " + ({"U": "upwards", "D": "downwards"}.get(pd_) or
+                                                        f"to the {DIR_WORDS[pd_]}") + "!")
+                elif e.door and not (sim.gates.door_open(p.room, pd_, e) if getattr(sim, "gates", None) is not None
+                                     else (p.room, pd_) in p.open_doors):
+                    out.append("The door is closed in that direction!")
                 else:
                     here = p.room
                     p.room = e.to

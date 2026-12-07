@@ -62,7 +62,12 @@ sent.clear(); s.remote.feed_line("Dan telepaths: @where")
 check(f"@where gives map and room ({sent[-1] if sent else ''})", sent and f"map {start[0]} room {start[1]}" in sent[-1])
 s.state.candidates = [start, (1, 2)]
 sent.clear(); s.remote.feed_line("Dan telepaths: @where")
-check(f"…and when unsure, the likely rooms ({sent[-1] if sent else ''})", sent and "not sure which" in sent[-1])
+# (party regroup hunt 12-06: unsure which room → the board's number first; no answer in 6 s → the likely rooms)
+check(f"…and when unsure, asks the board first ({sent})", sent and sent[-1] == "pro")
+wa = s.remote._where_ask; s.remote._where_ask = (wa[0], wa[1], wa[2] - 7, wa[3])
+sent.clear(); s.remote.tick()
+check(f"…and with no number back, the likely rooms ({sent[-1:] if sent else ''})",
+      any("not sure which" in x for x in sent))
 s.state.candidates = [start]
 sent.clear(); s.remote.feed_line("Dan telepaths: @ac")
 check(f"@ac types 'stat all' ({sent})", "stat all" in sent)

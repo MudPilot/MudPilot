@@ -79,7 +79,7 @@ class Errands:
                     # the farm loop is long enough that it never stands waiting for one room to refill
                     ref = tuple(near or here or (0, 0))
                     extra_ = [tuple(k) for k in w.lair_rooms(n) if tuple(k) not in spawns]
-                    spawns = sorted(spawns + extra_, key=lambda k: (k[0] != ref[0], abs(k[1] - ref[1])))[:12]
+                    spawns = self._near_lairs(spawns + extra_, ref, here, num, extra, without)
                 for rm in spawns:
                     cands.append(("monster", tuple(rm), what, {}))
                 if not mon.get("spawn_rooms") and not (getattr(w, "summons", {}) or {}).get(n):
@@ -89,7 +89,7 @@ class Errands:
                     # (0.8.227.10, Dan: "build itself a path with regen rooms where it's never waiting for mobs to
                     #  regen… if 3 rooms is enough great, if it's 10 then loop 10": up to 12, nearest first — the
                     #  farm tour keeps the ones close together)
-                    lairs = sorted(w.lair_rooms(n), key=lambda k: (k[0] != ref[0], abs(k[1] - ref[1])))[:12]
+                    lairs = self._near_lairs(w.lair_rooms(n), ref, here, num, extra, without)
                     for rm in lairs:
                         cands.append(("monster", tuple(rm), what + " (its lair)", {}))
                     if not lairs and near:
@@ -146,6 +146,31 @@ class Errands:
                         "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round {len(tour)} of its rooms for the "
                                 f"{w.item_name(num)}", "mon": mon, "drop": best[3]}   # (drop: its %, for _item_cost)
         return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[0][1], **best[4]}
+
+    def _near_lairs(self, rooms, ref, here, num, extra=(), without=()):
+        """The 12 rooms of a dropper to weigh: nearest by room number on ref's map — the ones you can walk to first
+        (2026-12-06 hunt: from Silvermere the 12 lowest-numbered magma golem lairs, 16/1902-1945, are all behind the
+        magma key's own doors; 'can't fetch magma key' with 100+ reachable lairs at 16/1983-16/9936)."""
+        key = lambda k: (k[0] != ref[0], abs(k[1] - ref[1]))
+        rooms = sorted(rooms, key=key)
+        if len(rooms) <= 12 or not here:
+            return rooms[:12]
+        try:
+            st, bot, w = self.s.settings, self.bot, self.s.world
+            avoid = bot.avoid_set() or None
+            if avoid and tuple(here) in avoid:
+                avoid = None
+            # (the same maps _rank searches — memoised: with what you carry, else as if you had every other key)
+            haves = [set(bot.held_items() or set()) | set(extra)]
+            if st.auto_get_items or st.bash_key_doors:
+                haves.append((set(bot.every_item()) | set(extra)) - set(without) - {num})
+            for have in haves:
+                d = w.dist_map(tuple(here), level=bot.route_level(), have=have, avoid=avoid)
+                if any(k in d for k in rooms):
+                    return sorted(rooms, key=lambda k: (k not in d,) + key(k))[:12]
+        except Exception:
+            pass
+        return rooms[:12]
 
     def _rank(self, cands, here, toward, num, lvl, avoid, have):
         """The nearest source by the walk there and on (shops and asks before monsters): (score, kind, room, what,

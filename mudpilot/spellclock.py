@@ -31,8 +31,10 @@ WEAR_RE = re.compile(r"\b(?:wears off|wear off|has worn off|fades(?: away)?|diss
                      r"vulnerable|exposed|your (?:\w+ )?(?:protection|shield)s? (?:fade|vanish))|your skin (?:softens|"
                      r"returns to normal)|you can see again|you are no longer (?:blind|confused|held|poisoned|"
                      r"stunned|slowed))\b", re.I)
-NOT_WEAR_RE = re.compile(r"no longer following|dissipates as|corpse|falls to the ground|crumbles|dies\b|is killed",
-                         re.I)
+# (review 12-06: monster deaths on Miserable's 12-04/05 traces — "The chilling cloud dissipates into nothing!",
+#  "The spectre shrieks in fury, and fades from view!", "The flame elemental utters an eerie wail, and dissipates!")
+NOT_WEAR_RE = re.compile(r"no longer following|dissipates as|corpse|falls to the ground|crumbles|dies\b|is killed|"
+                         r", and (?:dissipates|fades)|fades from view|dissipates into nothing", re.I)
 
 
 class SpellClock:

@@ -69,6 +69,9 @@ ps.run([ld, fo], 120, lambda: together(ld, fo) and ld.b.walking and time.time() 
 check(f"knocked off: back together and walking in {time.time() - t1:.0f} s", together(ld, fo) and ld.b.walking
       and time.time() - t1 < 75)
 behind = fo.said("haven't been in this room")
+# (hunt 12-06 exceptions: the leader can reach us and walk on a tick before our next room view shows it - the @ok
+#  follows a moment later; checking at that very instant failed ~1 run in 2 under the parallel suite)
+ps.run([ld, fo], 8, lambda: not behind or fo.said("Told Miserable @ok"))
 check(f"the follower's left-behind @wait got its @ok ({behind[:1]} {fo.said('Told Miserable @ok')[:1]})",
       not behind or fo.said("Told Miserable @ok"))
 check(f"no 'never sent @ok' stand ({ld.said('never sent @ok')[:1]})", not ld.said("never sent @ok"))

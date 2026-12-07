@@ -279,6 +279,10 @@ class LoopBuilder:
         from .megamud_files import path_from_route
         import re
         mp = path_from_route(self.s.world, cand["start"], cand["route"], name=name)
+        # (bug hunt 2026-12-06: Loop builder / Best spots' Build loops went in a "MudPilot" folder — the area's folder,
+        #  as Record Loop and the Path builder do; nothing nearby in one → the area's own name)
+        from .areafolder import folder_for, area_name
+        mp.start_group = mp.end_group = folder_for(self.s, cand["start"]) or area_name(self.s.world, cand["start"]) or ""
         fn = re.sub(r"[^A-Za-z0-9 _-]+", "", name).strip().replace(" ", "_")[:40] or "built_loop"
         self.s.save_path(mp, fn + ".mp")
         self.s.on_paths_changed()

@@ -58,6 +58,7 @@ def plan(session, fn, done=None, ask=None, after=None, ask_in_thread=False):
         out["end"] = time.time()
 
     session.bot._planning = True
+    session.bot._plan_seq = getattr(session.bot, "_stop_seq", 0)   # (a Stop / user_walk since: this plan's dead)
     t = threading.Thread(target=work, name="route-plan", daemon=True)
     t.start()
 

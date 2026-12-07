@@ -39,7 +39,10 @@ def quick(session, mon) -> dict:
     out = {"name": mon.get("name"), "exp": int(mon.get("exp") or 0), "hp": int(mon.get("hp") or 0)}
     best = 0
     try:
-        cands = list(s.spell_candidates())
+        # (calc_tools 2026-12-06: only the Spells tab's list with 'Choose spells automatically' off, as the bot and
+        #  Simulate do — Buddy only smashes, but this sized him up casting godstrike)
+        cands = list(s.spell_candidates()) if cfg.auto_spells else \
+            [x for x in (s.spellbook.find(n) for n in cfg.attack_spells or []) if x]
         rows = s.spellbook.evaluate(cands, mon, lvl, s.bot.spellcasting(), cfg.spell_dmg_bonus) if cands else []
         best = max([eff for _sp, _r, eff, ratio, _c, _src in rows if ratio >= cfg.spell_min_pct / 100] or [0])
     except Exception:
@@ -64,9 +67,12 @@ def quick(session, mon) -> dict:
     avg = None
     try:
         from . import monattack
-        user = {"ac": getattr(st, "ac", 0) or 0, "dr": getattr(st, "dr", 0) or 0, "dodge": 0,
+        from .simulate import your_dodge, _abil_total
+        # (calc_tools 2026-12-06: your dodge and protection from evil, as Simulate counts them since sim_calibrate —
+        #  with 0 the room panel's "You vs it" and Best spots' monster list ran ~2-3x high for a high-dodge mage)
+        user = {"ac": getattr(st, "ac", 0) or 0, "dr": getattr(st, "dr", 0) or 0, "dodge": your_dodge(s),
                 "mr": getattr(st, "magic_res", 0) or 50, "rfir": 0, "rcol": 0, "rlit": 0, "rsto": 0, "rwat": 0,
-                "antimagic": False, "prot_evil": 0}
+                "antimagic": False, "prot_evil": _abil_total(st, 24)}
         sim = monattack.simulate(w, mon["num"], user, rounds=600, seed=1, greatermud=(cfg.exp_formula == "greatermud"))
         avg = sim["avg"] if sim else None
     except Exception:

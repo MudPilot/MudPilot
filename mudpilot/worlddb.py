@@ -1941,6 +1941,36 @@ class WorldDB:
                     route = route[:i] + seg + route[j:]
         return route
 
+    BOUNCE_ONLY = ("races", "abil", "abil_eq", "no_abil", "items", "no_items", "level", "maxlevel", "monster",
+                   "nomonsters", "good", "evil", "price")
+
+    def class_bounced(self, room) -> bool:
+        """(teleports hunt 2026-12-06) The room's spell throws your class — or a party member's — straight back out: the
+        Grand Hallway's 'battle filter' (17/2991 and 22 more rooms: 'class 5:teleport 2982 17' … class 13), 'thief /
+        magic / spellcaster filter'. A Mage Go to walked S into 17/2991 eight times, bounced back to 17/2982 each time,
+        and stopped "'S' from 17/2982 isn't getting anywhere". Only branches that check nothing but the class count."""
+        sp = (self.__dict__.get("room_spells") or {}).get(room)
+        c = self.char or {}
+        if not sp or c.get("gate_any"):
+            return False
+        mine = {x for x in [c.get("class")] + list(c.get("party_classes") or ()) if x}
+        if not mine:
+            return False
+        cache = self.__dict__.setdefault("_bounce_cls", {})
+        b = cache.get(room)
+        if b is None:
+            b = set()
+            try:
+                from . import mmetext
+                for req, _ch, to, _op in mmetext.run(getattr(self, "textblocks", {}) or {}, self.spells,
+                                                     [f"cast {int(sp)}"], room[0]):
+                    if to and tuple(to) != tuple(room) and req.get("classes") and                             not any(req.get(k) for k in self.BOUNCE_ONLY):
+                        b |= set(req["classes"])
+            except Exception:
+                pass
+            b = cache[room] = frozenset(b)
+        return bool(b & mine)
+
     def _cast_moves_you(self, ex) -> bool:
         """A 'Cast: pre-N, post-M' exit whose spell teleports you (gloomy teleport → the Black Moat): it
         doesn't really lead where the map says."""
@@ -2717,6 +2747,8 @@ class WorldDB:
         rs = self.__dict__.get("room_spells")
         if rs and rs.get(to) and not in_goal and self._sea(to):
             return False                             # pMUD: sea rooms throw you somewhere random — boats only
+        if rs and rs.get(to) and self.class_bounced(to):
+            return False                             # its spell throws your class straight back out (battle filter)
         if kind == "cast" and self._cast_moves_you(ex):
             return False                             # pMUD: the spell sends you somewhere else (Ebon Blade maze)
         if kind == "hidden":
@@ -2750,7 +2782,7 @@ class WorldDB:
         rd = self.refused_doors
         gate_any = (self.char or {}).get("gate_any")
         rs = self.__dict__.get("room_spells") or {}
-        sea, hp_wall, now = self._sea, self.hp_wall, _time.time
+        sea, hp_wall, now, bounced = self._sea, self.hp_wall, _time.time, self.class_bounced
         hc = self.__dict__.get("_hc")                # room → danger / (sea, HP wall): this search, or this route()
         dz, rsx = (hc.setdefault("_dz", {}), hc.setdefault("_rsx", {})) if hc is not None else ({}, {})
 
@@ -2777,8 +2809,8 @@ class WorldDB:
                 m = rsx.get(to)
                 if m is None:
                     # (a plain exit's HP wall is the room's: hp_wall only looks past the room for traps)
-                    m = rsx[to] = (bool(rs[to] and sea(to)), bool(hp_wall(ex, have)))
-                if (m[0] and not in_goal) or m[1]:
+                    m = rsx[to] = (bool(rs[to] and sea(to)), bool(hp_wall(ex, have)), bool(rs[to] and bounced(to)))
+                if (m[0] and not in_goal) or m[1] or m[2]:
                     return False
             return True
         return ok

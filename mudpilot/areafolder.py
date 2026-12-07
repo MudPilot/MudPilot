@@ -82,6 +82,9 @@ def set_folder(mp, folder: str) -> bool:
     if not fn or not os.path.exists(fn):
         return False
     folder = folder.replace(":", " ").replace("]", " ").strip()
+    # (bug hunt 2026-12-06, path_import_sweep: a '–' in the name failed the latin-1 write after the file was opened —
+    #  the path was left empty)
+    folder = folder.encode("latin-1", "replace").decode("latin-1")
     with open(fn, encoding="latin-1", newline="") as f:
         lines = f.read().split("\n")
     old = mp.start_group

@@ -442,9 +442,11 @@ def search(session, text: str, limit: int = 40) -> list:
             add(f"{n} — {k[0]}/{k[1]}", k)
     for mon in w.monsters.values():
         if q in (mon.get("name") or "").lower():
-            for k in (mon.get("spawn_rooms") or [])[:3]:
+            # (bug hunt 2026-12-06: only set spawn rooms — 'nightshade', 'hill troll', any lair monster found nothing
+            #  here while Goto's search found them. Where Goto looks: its NPC room, set spawn, then its lairs)
+            for k, how in w.monster_rooms(mon["num"], limit=3):
                 r = w.room(tuple(k))
-                add(f"{mon['name']} (spawns) — {r.name if r else ''} {k[0]}/{k[1]}", k)
+                add(f"{mon['name']} ({'spawns' if how == 'spawns here' else how}) — {r.name if r else ''} {k[0]}/{k[1]}", k)
         if len(out) >= limit:
             break
     names = sorted(((r.name, k) for k, r in w.rooms.items() if q in r.name.lower()),

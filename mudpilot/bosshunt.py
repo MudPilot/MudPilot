@@ -30,12 +30,16 @@ class BossHunt:
 
     # ------------------------------------------------------------ which boss, where
     def _room_for(self, mon, rec):
-        kills = [k for k in rec.get("kills") or [] if k.get("room")]
+        # 2026-12-06 hunt: only where it comes back — a boss that wanders or comes after you dies somewhere else (Miserable
+        # PVE killed the Bloody Executioner on the Northern Road 17/161, his rooms are 17/591-594; Mayor Godfrey killed at
+        # 1/766): a hunt went to the kill room, "wasn't there", and booked the next look a whole respawn later
+        sp = mon.get("spawn_rooms") or []
+        home = {tuple(r) for r in sp} | set(self.lairs(mon))
+        kills = [k for k in rec.get("kills") or [] if k.get("room") and (not home or tuple(k["room"]) in home)]
         if kills:
             return tuple(kills[-1]["room"])
-        if rec.get("seen_room"):
+        if rec.get("seen_room") and (not home or tuple(rec["seen_room"]) in home):
             return tuple(rec["seen_room"])
-        sp = mon.get("spawn_rooms") or []
         return tuple(sp[0]) if sp else None
 
     def lairs(self, mon) -> list:
@@ -122,6 +126,10 @@ class BossHunt:
         if not due:
             return
         here = st.room
+        if not here:
+            # 2026-12-06 hunt (Evolution 12-04 19:00:18, 1 s after entering the realm, a look-alike room not confirmed
+            # yet): ranked from nowhere = "no route to 1/1797 from here", and the golem's next look booked 30 h off
+            return                                     # a later tick, once we know where we are
         # nearest due boss first
         ranked = self._ranked_for(due, here)
         if ranked is None:
@@ -303,6 +311,14 @@ class BossHunt:
             if now - a["killed"] < 4:
                 return                                 # let the pick-ups land
             return self._done(f"{a['name']} killed")
+        if getattr(b, "_user_stop_at", 0) > a["t"]:
+            # 2026-12-06 hunt (Buddy 11-22 21:01: Hunt now Mayor Godfrey, Stop 15 s later, his own Go to Fulgore — when
+            # that arrived the hunt said "the walk there stopped" and walked him back to the loop). The status check
+            # below misses a Stop made while resting or followed by your own Go to: your Stop ends the hunt
+            self.active = None
+            b._boss_ok = None
+            s.log("Boss hunt: cancelled (you stopped it)")
+            return
         if now - a["t"] > GIVE_UP + SWEEP_LEG_SECS * a.get("lairs", 0) + a.get("trip", 0):
             return self._done("took too long")
         if st.in_combat or st.resting:
@@ -387,9 +403,17 @@ class BossHunt:
         except Exception:
             names = set()
         got = []
+        from .gamestate import coin_kind
         for _q, name in v.items:
             nm = name.lower().strip()
             if not nm or "chest" in nm or nm in got:
+                continue
+            # (shop_bank hunt, 2026-12-06: Miserable 12-05 picked up the slave-master's, guardian golem's and Bloody
+            #  Executioner's silver and copper, then dropped them the same second — his cash rules skip both. Coins are
+            #  the loot's job (cash rules, encumbrance); an item rule's 'never' / 'drop' (the usual junk) is never got)
+            rule = s.bot.item_rule(name)
+            if coin_kind(nm) or ((rule.get("never") or (rule.get("drop") and not rule.get("get")))
+                                 and nm not in s.bot.errands.wanted()):
                 continue
             if any(nm == d or nm.rstrip("s") == d or nm == d + "s" for d in names):
                 s.send(f"get {name}", from_bot=True)

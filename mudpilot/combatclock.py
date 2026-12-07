@@ -85,10 +85,12 @@ class CombatClock:
         if not self.anchor:
             self.anchor = now
             return
-        n = round((now - self.anchor) / self.period)
-        err = now - (self.anchor + n * self.period)
-        if abs(err) > RESYNC or n <= 0:
-            self.anchor = now                       # off the beat (or a stale saved one): re-sync on this round
+        # (hunt 12-06 combat_spells: every round re-anchors. Paradigm's rounds come ~5.06 s apart and every ~16th
+        #  one ~1 s early (a 5.000 s beat in the long run), so the learned length is ~5.056 and an anchor kept until
+        #  a round was 0.8 s off drifted: 13-32% of rounds landed ≥0.3 s from the prediction (Miserable / Buddy
+        #  12-05). From the last round it's ≤0.15 s off 91-93% of the time — the bar, 'same round' for blesses and
+        #  heals, and the late-cast guard all read it)
+        self.anchor = now
         self.save(now)
 
     def _fresh(self, now) -> bool:

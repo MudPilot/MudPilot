@@ -54,11 +54,12 @@ class LoopStats:
         return (self.s.settings.my_name or self.s.settings.profile or "?").lower()
 
     # ------------------------------------------------------------ recording
-    def lap_start(self, loop):
+    def lap_start(self, loop, part=False):
         st = self.s.state
         self._lap = {"key": self.s.bot.x.loop_key(loop), "title": loop.title, "t": time.time(),
                      "exp": st.exp_gained, "kills": st.kills, "rests": self.s.stats.rests,
-                     "deaths": getattr(self, "_deaths", 0), "lairs_full": 0, "lairs_empty": 0, "seen": set()}
+                     "deaths": getattr(self, "_deaths", 0), "lairs_full": 0, "lairs_empty": 0, "seen": set(),
+                     "part": part}
 
     def reset_baseline(self):
         """Exp counters were just reset (new loop) — measure from here."""
@@ -89,7 +90,10 @@ class LoopStats:
         rec = None
         if lap and lap["key"] == self.s.bot.x.loop_key(loop):
             secs = time.time() - lap["t"]
-            if secs >= 20:                        # ignore half laps (resumed mid-way etc.)
+            # ignore half laps (resumed mid-way etc.) — (bug hunt 2026-12-06: the 20 s test alone let a loop restarted
+            #  mid-way by a comeback count its last stretch as a lap — party 12-06 'Lap 17: 0.6 min, lairs 5 / 1' — and
+            #  lap_secs' quickest-of-5 then read 25 s for a 3-minute Tidepool lap)
+            if secs >= 20 and not lap.get("part"):
                 rec = {"t": round(time.time()), "secs": round(secs), "exp": max(0, st.exp_gained - lap["exp"]),
                        "kills": max(0, st.kills - lap["kills"]), "rests": max(0, self.s.stats.rests - lap["rests"]),
                        "deaths": max(0, getattr(self, "_deaths", 0) - lap["deaths"]),

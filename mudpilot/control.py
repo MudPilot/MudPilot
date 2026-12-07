@@ -253,6 +253,19 @@ class ControlBox:
         if self.on_restart:
             self.on_restart()
 
+    def restart_for_update(self, ver) -> bool:
+        """The Update button's 'Restart now': this folder's own safe restart, the one @update uses — it waits out a
+        fight, @stops the leader we follow and writes resume.json, so MudPilot logs back in and carries on as the box
+        says. (Hunt 12-06: the button closed straight away with no resume.json — Miserable PVE and Buddy (no
+        auto-connect) sat offline 2-11 min after each update on 12-04/05 until Dan clicked Connect.)"""
+        try:
+            with open(self._p("restart.request"), "w") as f:
+                f.write("Update button" + chr(10))
+        except OSError:
+            return False
+        self.s.log(f"Updating to MudPilot {ver} — restarting at a safe moment")
+        return True
+
     def ready_note(self) -> bool:
         """Say the PvP lair wait once a minute, not every check."""
         now = time.time()
@@ -306,7 +319,18 @@ class ControlBox:
     # ------------------------------------------------------------ files
     def write_resume(self):
         s, bot = self.s, self.s.bot
+        # (soak 12-06: on the comeback's Go to a member's room the loop lives in comeback.fetch['back'] — the restart
+        #  carried on to their room and stood there, loop forgotten. Carry on with what the fetch was for instead;
+        #  the regroup after the restart re-invites them)
+        cbb = (getattr(getattr(s, "comeback", None), "fetch", None) or {}).get("back")
+        if not (cbb and bot.walking and bot.path and bot.path.title.startswith("Go to ")):
+            cbb = None
         mp = bot.path if bot.walking and bot.path and not bot.path.title.startswith("Go to ") else None
+        if cbb and cbb[0] != "goto":
+            if getattr(cbb[0], "filename", ""):
+                mp = cbb[0]
+            else:
+                cbb = None                      # (a loop with no file can't be found again: as before)
         if mp is None and bot.walking and bot.after_goto is not None:
             mp = bot.after_goto                 # on the way to the loop: carry on to it
         if mp is None:
@@ -327,6 +351,9 @@ class ControlBox:
         er = getattr(getattr(bot, "errands", None), "active", None)
         if er and er.get("target"):
             goto, after = er["target"], er.get("after")
+        elif cbb:
+            if cbb[0] == "goto":
+                goto, after = cbb[1], (cbb[2] if len(cbb) > 2 else None)
         elif bot.walking and bot.path and bot.path.title.startswith("Go to ") and getattr(bot, "_goto_target", None):
             goto, after = bot._goto_target, bot.after_goto
         elif not bot.walking and not getattr(bot, "resume", None) and (getattr(s, "_drop_resume", None) or {}).get("target"):

@@ -415,6 +415,7 @@ class Safety:
         in_party = any(n.lower() != me_ for n in (self.s.state.party or {}))
         self.s.remember_party()
         self.s.bot.stop(f"Hung up ({reason})")
+        self.s.end_chase("hung up")
         self.s.telnet.close()
         self.s.show_down(f"HUNG UP — {reason}")
         if self.is_pvp_reason(reason) and not manual:

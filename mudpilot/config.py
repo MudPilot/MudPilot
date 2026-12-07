@@ -735,6 +735,12 @@ class Settings:
                      "remote_players", "pvp_friends", "last_path", "spellcasting", "window_geom", "open_windows",
                      "layout_main", "layout_right", "map_minimized", "raft_stash",
                      "lair_camp_rooms", "aliases",   # (0.8.201: the marked lairs are the character's, not a config slot's)
+                     # (bug hunt 2026-12-06: the BBS login and what MudPilot learned were per slot — Alt+2 on a slot
+                     #  made earlier brought back no logon steps (stuck at the BBS menu), no quest flags, pvp_realm off)
+                     "logon_steps", "user_prompt", "pass_prompt", "hide_password", "enter_realm_prompt",
+                     "enter_realm_cmd", "known_abils", "smart_rest_rates", "swap_owed", "last_worn", "party_say_cmds",
+                     "cleanup_time", "route_token_dest", "pvp_realm", "talk_slow", "mpsync_peers", "last_room",
+                     "last_loop", "party_stash_room",
                      "settings_version"}   # (bug hunt 2026-11-29: a slot saved months ago carried its old version back
     #                                        in, so the next start re-ran the old migrations over your own choices)
 
@@ -787,7 +793,9 @@ class Settings:
             try:
                 with open(APP_STATE, "r", encoding="utf-8") as f:
                     profile = json.load(f).get("profile", "Default")
-            except (OSError, ValueError):
+                if not isinstance(profile, str) or not profile.strip():
+                    raise ValueError("no profile name")   # ('null' / a number: profile_path() crashed start-up)
+            except (OSError, ValueError, AttributeError):
                 # app.json missing or damaged (a power cut left 25 zero bytes on Revolution's PC, 2026-10-30, and he
                 # came up on a blank Default — no login, no realm): open the profile saved most recently instead
                 profile = cls._last_saved_profile() or "Default"
@@ -850,15 +858,17 @@ class Settings:
             if int(data.get("settings_version") or 0) < 9 and data.get("run_pct", 20) == 20:
                 s.run_pct = 0                   # 0.8.7 and older ran at 20% HP by default
             for bf in (s.buffs or []) if int(data.get("settings_version") or 0) < 10 else []:
-                if (bf.get("cast") or "").strip().lower() in ("flux", "ntap", "nity") and "while_resting" not in bf:
+                if not isinstance(bf, dict):
+                    continue                        # (a hand-edited old file: a crash at start-up, bug hunt 2026-12-06)
+                if str(bf.get("cast") or "").strip().lower() in ("flux", "ntap", "nity") and "while_resting" not in bf:
                     bf["while_resting"] = True      # mana regen is most useful while you rest
-                if (bf.get("cast") or "").strip().lower() in ("flux", "ntap", "nity") and bf.get("min_mana_pct", 25) == 25:
+                if str(bf.get("cast") or "").strip().lower() in ("flux", "ntap", "nity") and bf.get("min_mana_pct", 25) == 25:
                     bf["min_mana_pct"] = 5          # don't hold the mana-regen spell back when mana is low
             if data.get("stash_hide_cmd") == "hide {item}":
                 s.stash_hide_cmd = "hide {qty} {item}"   # hide from the pack, don't drop first
             if data.get("rank_cmd") == "rank {rank}":
                 s.rank_cmd = "{rank}rank"       # 0.8.x default was wrong: MajorMUD uses frontrank/midrank/backrank
-            if int(data.get("settings_version") or 0) < 12 and not (data.get("command_splitter") or "").strip():
+            if int(data.get("settings_version") or 0) < 12 and not str(data.get("command_splitter") or "").strip():
                 s.command_splitter = ";"        # MegaMUD's ';' = Enter on the command line
             if int(data.get("settings_version") or 0) < 11 and isinstance(s.ntfy_kinds, list):
                 for k in ("drop", "leader"):     # new alerts that matter overnight: on for everyone
@@ -894,7 +904,7 @@ class Settings:
             if int(data.get("settings_version") or 0) < 20:
                 s.chat_show_bot = False         # 0.8.137 showed all the party-sync chatter (Dan: "excessive"); your own
                 #                                 @ questions and their answers show anyway
-            if int(data.get("settings_version") or 0) < 18 and float(data.get("layout_right", 0.4) or 0) < 0.3:
+            if int(data.get("settings_version") or 0) < 18 and float(s.layout_right or 0) < 0.3:
                 s.layout_right = 0.4         # saved squeezed (Dan: the conversations box opened at two lines)
             s.settings_version = Settings.settings_version     # migrations above run once
         except (OSError, ValueError):

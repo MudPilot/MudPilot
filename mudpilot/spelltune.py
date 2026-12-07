@@ -45,8 +45,15 @@ DMG_RE = re.compile(r"\bfor (\d+) (?:points of )?damage", re.I)
 CAST_VERBS = (r"(?:makes?|raises?|chants?|utters?|weaves?|traces?|waves?|claps?|points?|gestures?|draws?|summons?|"
               r"calls?|invokes?|casts?|throws?|flings?|hurls?|intones?|thrusts?|lifts?|extends?|spreads?|focus(?:es)?|"
               r"concentrates?|stretch(?:es)?|clench(?:es)?|sings?|whispers?|shouts?|speaks?|motions?|channels?)")
-ACTOR_ME_RE = re.compile(rf"^You {CAST_VERBS}\b", re.I)
-ACTOR_RE = re.compile(rf"^([A-Z][a-z]+) {CAST_VERBS}\b")
+# (hunt 12-06 combat_spells: Paradigm's own cast lines for comet "You move your hands about in an intricate pattern!",
+#  chain lightning "You move your hands in a mystical pattern!", hellstorm "You scatter some ashes…" and death touch
+#  "You reach out and touch X!" matched none of these — ~12,000 lines in 2 days of Miserable's traces. The damage line
+#  after them wasn't ours, so a single-target comet was re-sent every 9.9 s mid-fight (*Combat Off* / *Engaged*: PVE
+#  ~70 a day, every "You don't see X here!" PVE had) and spell efficiency never saw our comet / lightning kills.
+#  Not 'moves to attack' — only hands, ashes, reaching out)
+OWN_CAST = r"(?:move|moves) (?:your|his|her|its|their) hands|scatters? some|reach(?:es)? out and touch"
+ACTOR_ME_RE = re.compile(rf"^You (?:{CAST_VERBS}|{OWN_CAST})\b", re.I)
+ACTOR_RE = re.compile(rf"^([A-Z][a-z]+) (?:{CAST_VERBS}|{OWN_CAST})\b")
 ACTOR_SECS = 2.0
 # size / mood words in front of a monster's name: tune "large drooling geist" and "nasty drooling geist" together
 VARIANT_WORDS = {"large", "small", "big", "little", "nasty", "tall", "short", "fat", "thin", "young", "old", "giant",

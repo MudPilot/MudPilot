@@ -2,6 +2,35 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.39
+
+- **New: a Basic page in Settings.** The everyday settings on one page, MegaMUD style: character, combat (melee, jumpkick or spells), heals, blesses, rest, party, loot and safety. Everything else is still on the Advanced tabs, each Basic section has a "more…" link to its tab, and a search box finds any setting by name.
+- **A loop starting switches Sneak by to Fight.** Sneak by gets you there; the loop is where you fight. Go tos, errands and boss trips keep sneaking.
+- **Nuke straight after mist.** After the last "Dangerous fight: curse first" spell, the attack spell goes 0.4 s later instead of waiting for the next round. A curse refused with "already cast a spell this round" is cast again, not skipped. The pre-attack spell waits for a free spell slot.
+- **Fewer lost rounds.** Comet, chain lightning, hellstorm and death touch casts are recognised as yours, so they aren't re-sent mid-fight. The round clock keeps closer to the server's beat. Attack last no longer re-sends the opening attack before its first round.
+- **Rests:** no rest or meditate next to monsters Sneak by is walking past. Resting ends a sneak and MudPilot now knows it. Regen gear stays on through a spell cast mid-rest. No sitting down while a step is still in flight.
+- **Loops:** a loop started again part-way picks up at the right step when it passes a room twice. Part laps aren't counted as laps.
+- **Party:**
+  - A member who rejoins while the leader rests isn't waited on forever.
+  - @blind and @held are told to the party.
+  - A follower's pyramid timer ends at level 3 too.
+  - Comebacks stop on a disconnect or a hang-up.
+  - Owed @oks are sent after a party break.
+  - @command refusals asked to the whole gang go only to the asker.
+- **Logins:** nothing automatic goes out at the BBS login (a leftover 'pro' could land in the password prompt). Your own 'e' at the realm menu isn't doubled.
+- **Pathing:**
+  - A refused boat passage doesn't hold the walk "at sea" for 10 minutes.
+  - Class filter rooms (Grand Hallway) are walls for classes they bounce.
+  - A random drop into a look-alike room asks where you are.
+  - Key-only doors fetch their key first.
+  - A pickable door needs picklocks.
+  - Dark rooms don't carry monsters into the next room.
+  - Better MegaMUD path matching: '@party go portal' steps, look-alike start rooms and random drops.
+- **Stock boards:** 'Your command had no effect.' after `abil` isn't read as a failed step, and `abil` stops being sent when the board doesn't have it.
+- **Boss drops** don't pick up coins your cash rules would drop. Shop trips stop after the shop refuses.
+- **Simulate and Best case:** single-monster rooms run 300 fights (one roll used to decide win or die). Best case counts every cast's mana and honours "Choose spells automatically" being off.
+- **Settings:** config slots keep login steps and quest flags with the character. Start-up survives odd settings files.
+
 ## 0.8.227.38
 
 - **New: spell round countdown.** A second bar on the status line, purple, next to the combat round bar. Spell rounds are every 3 seconds, separate from the 5-second combat rounds: blesses, curses and heals over time wear off and tick on them. MudPilot learns the beat from when your spells wear off, so it shows up after the first couple of wear-offs.

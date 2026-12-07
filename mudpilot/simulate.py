@@ -349,7 +349,10 @@ def run(session, room, opts: dict | None = None) -> dict:
     rng = random.Random(1)
     tot = {"rounds": 0.0, "lost": 0.0, "mana": 0.0, "exp": 0.0}
     worst, wins, dies, broke = 0.0, 0, 0, 0
-    samples = SAMPLES if len(pool) > 1 or n > 1 else 1
+    # (calc_tools 2026-12-06: every sample, even one monster of one kind — the fights are rolled since sim_calibrate,
+    #  so a single sample was one lucky or unlucky roll: rotting beholder 17/2019 said "wins every spawn" for Miserable
+    #  PVE where 82% of rolls lose)
+    samples = SAMPLES
     for _ in range(samples):
         mobs = [rng.choice(pool) for _i in range(n)]
         rounds, lost, spent, won = _fight(model, mobs, float(o["ma"]) if o["ma"] else 0.0, o["party"],
@@ -526,7 +529,7 @@ def _window_cls():
                     continue
                 try:
                     o[k] = int(float(val))
-                except ValueError:
+                except (ValueError, OverflowError):     # ('1e999' / 'inf' typed in a box: the usual value)
                     o[k] = self.d[k]
             return o
 

@@ -321,7 +321,11 @@ class MessageRules:
                 # paused a minute on a shipped rule (weakness): try a step again — refused again, wait another
                 # round; it carries on by itself even if the wear-off line was missed (Dan: wait, don't stop)
                 c["tentative"] = True
-                self.s.bot.x.ailments.pop("held", None)
+                if self.s.bot.x.ailments.pop("held", None):
+                    try:                             # walking again: the party that heard @held hears @ok (hunt 12-06)
+                        self.s.bot.x.care.report_mine("held", False)
+                    except Exception:
+                        pass
                 return None
             return f"can't move ({c['rule']})"
         if self._waiting:

@@ -407,7 +407,11 @@ class Pilot:
         ex = next((e for e in (r.exits.values() if r else []) if e.to == s.dest
                    and (e.dir == s.move or e.accepts(str(s.move)))), None)
         self.last = {"frm": s.room, "dest": s.dest, "step": s, "t": a._step_sent_at,
-                     "plain": bool(s.dir) if ex is None else self._predictable(ex)}
+                     "plain": (bool(s.dir) if ex is None else self._predictable(ex))
+                     and not getattr(s, "_scatter", None)}
+        # (teleports hunt 2026-12-06: a random drop's step is the map exit's own direction — the asylum's 'W' from 9/1194
+        #  matched the room's plain W exit to 9/1198, so landing in look-alike 9/1204 was taken for 9/1198 on the
+        #  tracker's word and the Go to said 'Arrived' a room off. The board's room number first, as _predictable says)
         det = getattr(s, "_pilot_detour", None)
         if det and det["key"] not in self.done:
             self.pending = det

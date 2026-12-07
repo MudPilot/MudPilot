@@ -250,6 +250,23 @@ class BossTracker:
         b = self._tracked(getattr(self.s.state, "last_kill_rec", None))
         if b and self.killable(b):
             self._pending[b["num"]] = (now, self.s.state.room)
+        if not self._pending and n > 0:
+            # 2026-12-06 hunt (Miserable PVE 12-05 22:44, Bloody Executioner by hand): a cast between rounds printed
+            # *Combat Off*, which empties the room list, and no look came before "...sheds his clothes and vanishes!"
+            # + 2,000,000 exp — no kill recorded, and 3 min later a Go to stopped before his (dead) room. A boss seen
+            # in this room a moment ago, named in the fight lines just before the exp, and worth that much exp (a
+            # party splits it: 1,000,000 each for the PvP pair) is the one it was for
+            st = self.s.state
+            recent = " ".join(e[0] for e in (getattr(st, "_recent", None) or [])[-9:-1]
+                              if not e[0].lower().startswith("also here")).lower()
+            for num, r in self.data.items():
+                mon = self.s.world.monsters.get(int(num))
+                if not mon or not r.get("seen") or now - r["seen"] > 120 or not self.killable(mon) \
+                        or mon["name"].lower() not in recent or n * 10 < (mon.get("exp") or 0):
+                    continue
+                if r.get("seen_room") and st.room and tuple(r["seen_room"]) != tuple(st.room):
+                    continue
+                self._pending[mon["num"]] = (now, st.room)
 
     def _tracked(self, rec):
         """Its boss-list record: a boss, or one you've added by hand (the same test as bosses_in_view)."""

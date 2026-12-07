@@ -184,13 +184,29 @@ class Comeback:
             self.s.log(f"Comeback: {m.group(1)} dropped — waiting here for them "
                        f"(up to {self.cfg.comeback_wait_mins} min)")
             return
+        f = self.fetch
+        if m and f and f.get("name", "").lower() == m.group(1).lower() and f.get("phase") in ("asked", "going") \
+                and m.group(1).lower() != me:
+            # out looking for them and they've dropped (party regroup hunt 2026-12-06, party 12-05 20:45: "Revolution
+            # is no longer following you." then "…just disconnected!!!" — the break comes first, so the party was
+            # already gone and this wasn't 'leading'. We searched 5 rooms back into the Negative Power Plane for
+            # someone who was logged off, ignored his "just entered the Realm", and set off on a 155-step Go to).
+            # Wait for them like any dropped member instead
+            name = f["name"]
+            if f["phase"] == "going" and f.get("room"):
+                self.s.bot.call_off_goto(f["room"], f"{name} dropped — waiting for them to come back in")
+            self._finish()                           # (back on the loop / the Go to — held while they're 'dropped')
+            self.missing[name] = {"t": time.time(), "why": "dropped"}
+            self.s.log(f"Comeback: {name} dropped — waiting here for them (up to {self.cfg.comeback_wait_mins} min)")
+            return
         m = BACK_RE.match(t)
         if m and self._training(m.group(1)):
             return
         if m and m.group(1) in self.missing and self.missing[m.group(1)].get("why") == "lost" and \
                 time.time() - self.missing[m.group(1)]["t"] > self.AWAY_SECS:
             del self.missing[m.group(1)]             # (lost too long ago: we've moved on)
-        if m and m.group(1) in self.missing and (self.leading() or (self.missing[m.group(1)].get("why") == "lost"
+        if m and m.group(1) in self.missing and (self.leading() or (self.missing[m.group(1)].get("why") in
+                                                                   ("lost", "dropped")   # (12-06: party already gone)
                                                                    and not getattr(self.s.bot.x, "_following", None))):
             # (a lost one: our party may have broken up when they dropped — the last member gone)
             self._ask_where(m.group(1))
@@ -198,6 +214,9 @@ class Comeback:
         m = UNFOLLOW_RE.match(t)
         if m and self.is_dismissed(m.group(1)):
             return                                   # you uninvited them
+        if m and (self.missing.get(m.group(1)) or {}).get("why") == "dropped" and \
+                time.time() - self.missing[m.group(1)]["t"] < 5:
+            return                                   # (their line dropped a moment ago: waiting for them, not searching)
         if m and self.s.bot.portal_cmd_just_sent():
             return                                   # through a portal: the bot is getting them through (@do)
         if m and self._training(m.group(1)):
@@ -365,6 +384,15 @@ class Comeback:
         if b.path and b.loop and not f.get("back"):
             f["back"] = (b.path, True)
         f.setdefault("resume_before", getattr(b, "resume", None))   # what Rego carried on with before this trip
+        if f.get("no_invite") and self.s.state.room == room:
+            # still in the party and in this very room: with us all along (a sneaking follower comes in silently,
+            # after our room shows). Left 'going', the walk carried on, and the first time we saw them it stopped
+            # the loop 'Found Revolution on the way' and started it again (bug hunt 12-06: party 12-05 08:35, 18 of
+            # 37 'hasn't been with us' in Sneak by)
+            self.__dict__.setdefault("last_seen", {})[f["name"].lower()] = (room, time.time())
+            self.s.log(f"Comeback: {f['name']} is here with us ({room[0]}/{room[1]}) — carrying on")
+            self._finish()
+            return True
         self.s.log(f"Comeback: {f['name']} is at {room[0]}/{room[1]} — going to get them")
         if self.s.state.room == room:
             f["phase"] = "invite" if not f.get("no_invite") else "going"
@@ -697,7 +725,10 @@ class Comeback:
         gone_at = (self.missing.get(f["name"]) or {}).get("t") or f.setdefault("t0", f["t"])
         rejoined = any(n.lower() == f["name"].lower() and (rec or {}).get("t", 0) > gone_at
                        for n, rec in (st.party or {}).items())   # seen in a 'par' / joined since they went missing
-        if f["phase"] in ("asked", "going") and rejoined and not f.get("no_invite"):
+        # (soak 12-06: also once we've asked them back in, phase invite/invited. Dropped line, back in our own room,
+        #  joined at once — but that phase's check waits till we stop resting, and the walk held by them is why we
+        #  sat there resting at full HP: held 4+ min with them back in the party, in the room)
+        if f["phase"] in ("asked", "going", "invite", "invited") and rejoined and not f.get("no_invite"):
             # back in the party already (Dan, 2026-10-28: Revolution re-joined a second after we set off for the
             # tomb where we'd last seen him — 313 steps back up the pyramid). Call off the search
             s.log(f"Comeback: {f['name']} is back in the party — not going looking")

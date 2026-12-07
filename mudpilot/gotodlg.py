@@ -217,9 +217,13 @@ class Picker(tk.Toplevel):
                 yield grp, f"{name}-{key[0]} {key[1]}", ("room", key)
             # built in from MME (Dan, 2026-10-30): every shop and NPC, without MegaMUD's Rooms.md
             if self.s.world.loaded:
+                # (bug hunt 2026-12-06: right-click → Remove / Rename on these did nothing — they're yours to edit too)
+                pl = self.s.places()
+                rm, rn = set(pl["removed"]), pl["renamed"]
                 for grp, name, key in self.s.world.places():
-                    if key not in mine:
-                        yield f"MME {grp.lower()}", f"{name}-{key[0]} {key[1]}", ("room", key)
+                    ks = f"{key[0]}/{key[1]}"
+                    if key not in mine and ks not in rm:
+                        yield f"MME {grp.lower()}", f"{rn.get(ks, name)}-{key[0]} {key[1]}", ("room", key)
         else:
             yield from loop_entries(self.s)
 

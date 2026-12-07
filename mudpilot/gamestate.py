@@ -92,6 +92,8 @@ CONFUSED_FAIL_RE = re.compile(r"^you (?:fumble (?:around )?in confusion|look aro
                               r"are in limbo)", re.I)
 # "-- Following your Party leader north --": a follower moved without sending anything
 FOLLOW_RE = re.compile(r"--\s*following\s+(?:your\s+)?party\s+leader(?:\s+([a-z]+))?\s*--", re.I)
+# Paradigm's answer to 'l w' when there's no exit that way (hunt 12-06 follower_walk): the peek it answers is done
+PEEK_NONE_RE = re.compile(r"(?:^|\]:)\s*There are no exits (?:to the )?(\w+)", re.I)     # (… downwards!)
 CHAT_LINE_RE = re.compile(r"^\w+ (?:gossips|telepaths|says|gangpaths|auctions|yells|broadcasts|exclaims|asks)\b|"
                           r"^Broadcast from |^From \w+ \(Yelling\):|"
                           r"^You (?:say|gossip|telepath|gangpath|auction|yell|exclaim|ask)\b")
@@ -110,6 +112,7 @@ EXIT_WORD_DIRS = {"above": "up", "below": "down"}
 JAIL_RE = re.compile(r"dragged off to jail|you are let out of jail", re.I)
 SNEAK_BANNER_RE = re.compile(r"^\s*sneaking\.\.\.\s*$", re.I)
 SNEAK_FAIL_RE = re.compile(r"you don't think you're sneaking|you are no longer sneaking|you make a sound as you enter", re.I)
+SIT_RE = re.compile(r"you are now (?:resting|meditating)", re.I)
 DOOR_CLOSED_RE = re.compile(r"(?:door|gate) is closed|closed door in that direction", re.I)
 COMBAT_ON_RE = re.compile(r"\*Combat Engaged\*", re.I)
 COMBAT_OFF_RE = re.compile(r"\*Combat Off\*", re.I)
@@ -686,7 +689,9 @@ class GameState:
         if "attempting to sneak" in low and "don't think you're sneaking" not in low:
             self.sneaking = True
             self.sneak_fails = 0
-        elif SNEAK_FAIL_RE.search(text) or "*combat engaged*" in low:
+        elif SNEAK_FAIL_RE.search(text) or "*combat engaged*" in low or SIT_RE.search(text):
+            # (sitting down ends a sneak too — the next move arrives without "Sneaking...": 2026-12-06 rest_heal hunt,
+            #  party Miserable's waiting-on-the-party meditates between Sneak by steps, 261 of 270 unsneaked)
             self.sneaking = False
             if "don't think you're sneaking" in low:
                 self.sneak_fails += 1
@@ -864,7 +869,13 @@ class GameState:
                     self.located = (key, time.time())     # the board said so: nothing guesses over this
                     self.candidates = [key]
                     self.history.append(key)
+                    sent = getattr(self, "locate_sent", None)
+                    self.locate_sent = None
+                    # (room_tracking hunt 12-06: only what was typed before the 'pro' — an Enter sent right after it
+                    #  is answered after it; dropped, its room showed as unasked, 2 look-alikes, and a 2nd 'pro')
+                    keep = [e for e in self.pending if not any(e is x for x in sent)] if sent is not None else []
                     self.pending.clear()
+                    self.pending.extend(keep)
                     for cb in self.on_located:
                         cb(key)
                     self._emit_room()
@@ -1006,6 +1017,18 @@ class GameState:
             self.sick = False
         if MOVE_FAIL_RE.search(text):
             self._move_failed(text)
+        mp = PEEK_NONE_RE.search(text)
+        if mp:
+            # (hunt 12-06 follower_walk: the peek stayed queued for good - Revolution's 'Heard something - looking' after
+            #  a follow step peeked a way the new room hasn't got; ~96 a day piled up, later rooms were taken as the
+            #  wrong answers, the walk-less follower never cleared them: 'refresh' / 'abil' / 'pro' all wait on an empty
+            #  queue, and a fear run was read as the peek - '@where' said 3/724, 'pro' 3/725)
+            peeks = [e for e in self.pending if e[0] == "peek"]
+            dw = mp.group(1).lower()
+            dw = {"downwards": "D", "upwards": "U"}.get(dw) or norm_dir(dw)
+            hit = next((e for e in peeks if e[1] == dw), peeks[0] if peeks else None)
+            if hit is not None:
+                self.pending.remove(hit)
         if DARK_RE.search(text):
             self.dark_at = time.time()           # can't see the room: 'pro' says where we are (automation)
             self._dark_room()
@@ -1116,7 +1139,9 @@ class GameState:
     def _move_failed(self, text):
         # the oldest pending move (or a look into a direction that isn't there) did not happen
         for i, e in enumerate(self.pending):
-            if e[0] == "peek" and "no exit" in text.lower():
+            if e[0] == "peek" and ("no exit" in text.lower() or "door is closed" in text.lower()):
+                # ('l s' at a closed door: "The door is closed in that direction!" - hunt 12-06 follower_walk, the peek
+                #  sat in the queue 11 h, Revolution in the fallen angel's room 12-05 09:39)
                 del self.pending[i]
                 return
             if e[0] == "move" and e[3:] != ("follow",):    # (the leader's step already happened: not ours to fail)
@@ -1134,6 +1159,8 @@ class GameState:
         # the map a room ahead, then the move's own answer found nothing)
         e = self._pop_display_entry()
         self._dark_kind, self._dark_from = (e[0] if e else None), list(self.candidates)
+        if e and e[0] == "look" and e[3:] == ("follow",):
+            self._dark_kind = "moved"            # (a follow banner with no direction: the leader moved us — merged_review)
         if e and e[0] == "move" and self.candidates:
             # typed ahead ('s s' faster than the game answers): from where the step before landed, not from
             # where we were when it was typed (both steps landed on the same room — two rooms off on level 2)
@@ -1232,9 +1259,24 @@ class GameState:
                     break
         if name is None and any(DARK_RE.search(t) for _sg, t in joined):
             # "The room is very dark - you can't see anything" + exits: the dark arrival already moved us
-            if getattr(self, "_dark_kind", "peek") != "peek":
-                self._dark_exits(shown)
-            self.view = RoomView("(dark)", shown, monsters, items, players, time.time())
+            kind = getattr(self, "_dark_kind", "peek")
+            view = RoomView("(dark)", shown, monsters, items, players, time.time())
+            if kind == "peek":
+                # (bug hunt 12-06: a peek into a dark room isn't where we are — it replaced our room's view and its
+                # monster list)
+                self.peek_view = view
+                for cb in self.on_peek:
+                    cb(view)
+                return
+            self._dark_exits(shown)
+            v0 = self.view
+            # (merged_review 12-06: only our own look — a display nobody asked for (a teleport, a fear run, a summon)
+            #  is another dark room, and the old one's monsters stuck to it at every look after)
+            if kind == "look" and v0 is not None and v0.name in ("(dark)", "(blind)") and not monsters:
+                # still in the same dark room: keep the monsters we can't see but know are here (they attacked us
+                # or the party went for them) — Enter mid-fight dropped them every look (bug hunt 12-06)
+                view.monsters = list(v0.monsters)
+            self.view = view
             self.view_seq += 1
             self._emit_room()
             return

@@ -75,8 +75,11 @@ class Watchdog:
         self.tries = [t for t in self.tries if now - t < 30 * 60]
         if bot.walking:
             self.gave_up = False
-            if s.remote.holding() or bot.x.waiting_on or getattr(bot, "_boss_hold", None):
-                self._progress_t = now           # held on purpose (@wait, party, boss room) — not stuck
+            if s.remote.holding() or bot.x.waiting_on or getattr(bot, "_boss_hold", None) or \
+                    now < float((getattr(bot, "_boat", None) or {}).get("until") or 0):
+                # held on purpose (@wait, party, boss room) — not stuck. At sea too: the Terra Fuego crossing is ~8 min
+                # and the 5-min watchdog stopped the Go to mid-voyage and sent 'Stuck' to the phone (party 12-05 23:18)
+                self._progress_t = now
                 return
             if now - self._progress_t >= lim:
                 self._nudge(f"no progress for {lim // 60} min on {bot.path.title if bot.path else 'the path'}")

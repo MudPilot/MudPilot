@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from .gamestate import GameState, coin_kind, COIN_VALUE, FRIENDLY_VERBS, NPC_REPLY_RE
+from .gamestate import GameState, coin_kind, COIN_VALUE, FRIENDLY_VERBS, NPC_REPLY_RE, FOLLOW_RE
 from .gamestate import wielded as wielded_
 from .megamud_files import MPath, path_from_route, anchor_path, step_exit
 from .worlddb import REVERSE, DIRS, DIR_WORDS, norm_dir
@@ -244,6 +244,7 @@ class Automation:
             return
         if sp_:
             self._last_spell_at = time.time()          # one spell per round — see may_cast()
+            self._last_spell_cmd = cmd                 # (whose 'already cast a spell this round' it is)
             if hasattr(self.s, "combatlog"):
                 self.s.combatlog.note_cast(sp_.get("Name") or "")
         if w:
@@ -370,12 +371,20 @@ class Automation:
         game's round has ticked over since the last spell, the next may go — not a fixed 4 s after it."""
         last = getattr(self, "_last_spell_at", 0)
         now = time.time()
+        whole = 0.0
         if gap is None:
-            same = self.s.clock.same_round(last, now) if hasattr(self.s, "clock") else None
+            clock = getattr(self.s, "clock", None)
+            # (hunt 12-06 combat_spells: the beat carried from a fight minutes ago is a guess — Paradigm's rounds drift
+            #  ~1 s every 16 — and with no clock 4.05 s (0.9 × 4.5) is shorter than a 5.06 s round: 'already cast a
+            #  spell this round' 92 times in 2 days (party held in the Negative Power Plane: flux rerolls 4.05 s apart;
+            #  Buddy's out-of-fight heals). Trust the beat for a minute after a round, else wait a whole round)
+            fresh = clock is not None and now - float(getattr(clock, "last_round", 0) or 0) <= 60
+            same = clock.same_round(last, now) if fresh else None
             if same is not None and now - last >= 0.6:
                 return not same
+            whole = float(getattr(clock, "period", 5.0) or 5.0) + 0.1
         gap = float(self.cfg.spell_round_secs if gap is None else gap) * 0.9
-        return now - last >= gap
+        return now - last >= max(gap, whole)
 
     def send_macro(self, text: str):
         """Send MegaMUD-style text: '^M' separates commands ("eq sparkl^Mremove p")."""
@@ -447,6 +456,11 @@ class Automation:
             return              # sick: one swap, then sit in it — not a swap per rest/meditate (Miserable PVE, the beholder)
         if self._swap:
             self.end_swap("switching rest type")
+            # (hunt 12-06 gear_items, PVE 12-05 22:34: flux stood a meditate up, it sat back down to rest, and the rest
+            #  set was planned from the 'i' still showing the meditate set — 'eq runed cape' / 'eq crimson earrings'
+            #  failed and the faded shawl + onyx earrings went back on as the "fighting gear". The fighting set is
+            #  only on its way back: no regen plan until the next 'i')
+            self._inv_stale = True
         pre, post = self._swap_cmds(kind)
         on, back = self._regen_gear(kind)
         if on:
@@ -515,8 +529,11 @@ class Automation:
             return False
         if st.in_combat:
             return self.end_swap("combat")
-        if self._swap_rested and not mobs and \
-                time.time() - (getattr(self, "_last_spell_at", 0) or 0) < 3:
+        since = time.time() - (getattr(self, "_last_spell_at", 0) or 0)
+        if self._swap_rested and not mobs and (since < 3 or (since < 8 and time.time() - self._cool.get("rest", 0) < 4.5)):
+            # (hunt 12-06 gear_items: 3 s wasn't enough — the sit-down waits out its own 4 s gate, so 48 of PVE's 156
+            #  broken rests in 30 h took the set off at +3.0 s and sat straight back down in the fighting set
+            #  ("inventory not read"); Buddy 6 of 6. Hold until the sit-down may go again)
             # (hunt 12-01 gear_flap: mid-loop too. 'walking' is on for the whole loop, so a flux reroll / mihe mid-rest
             #  swapped the whole set off and on again: Buddy 150 times in 20 h, Miserable PVE ~100. The step itself
             #  takes the regen gear off before moving)
@@ -570,6 +587,12 @@ class Automation:
             need = w.exit_need(ex) if ex else None
             if need and ex.kind == "key":
                 ok = self.door_doable(ex)
+                if ok is None and not self.DOOR_NEED_RE.search(ex.etype or ""):
+                    # '(Key: 476)', no '[or N picklocks/strength]': no bash opens it — fetch the key first (2026-12-06
+                    # hunt: the large iron key door 1/1794 E took 20 bashes, -41 HP, then the werewolf run anyway). Good
+                    # picklocks still pick it (PVE, test_pick_not_key); no key to be had: 'Bash key doors' still walks
+                    # and tries it (start_path)
+                    ok = self.can_pick_doors()
                 if ok is None:                  # your picklocks / strength aren't known yet: the old rules
                     ok = need[1] or self.cfg.bash_key_doors or self.can_pick_doors()
                     # (a locked door: no key → pick/bash it; good picklocks: pick it — PVE guardian golem)
@@ -666,7 +689,12 @@ class Automation:
                 missing = frozenset(n for n in need if not self.errands.source_for(n))
                 self._opener_ok = {**cache, ck: (time.time(), missing)}
             if not missing:
-                cost = self._opener_cost(here, keyed, need, have, target) if (direct or scenic is not None) else 0
+                # (goto_sweep 2026-12-06: only "over the limit?" matters — stop adding up once it is; a 14-room Go to
+                #  from the Pillaged Museum vortex into the NPP spent 12 s pricing a 403-room opener errand)
+                cap = min(len(scenic) if scenic is not None else float("inf"),
+                          len(direct) * self.OPENER_MAX[0] + self.OPENER_MAX[1] if direct else float("inf"))
+                cost = (self._opener_cost(here, keyed, need, have, target, cap=cap)
+                        if (direct or scenic is not None) else 0)
                 if scenic is not None and cost > len(scenic):
                     return None                     # (the way round is shorter than fetching it: 242 vs ~342, realm #2)
                 if direct:
@@ -675,7 +703,7 @@ class Automation:
                     #  Black Wasteland rooms in it)
                     if cost > len(direct) * self.OPENER_MAX[0] + self.OPENER_MAX[1]:
                         self.log(f"Go to: fetching {', '.join(w.item_name(n) for n in sorted(need))} for the normal way "
-                                 f"in comes to ~{cost:.0f} rooms, the way through is {len(direct)} — asking first")
+                                 f"in comes to {cost:.0f}+ rooms, the way through is {len(direct)} — asking first")
                         return None
                 if self.ready("opener_note", 60):
                     self.log("Go to: the normal way in needs " + ", ".join(w.item_name(n) for n in sorted(need))
@@ -687,18 +715,20 @@ class Automation:
             every -= set(missing)
         return None
 
-    def _opener_cost(self, here, keyed, need, have, target=None) -> float:
+    def _opener_cost(self, here, keyed, need, have, target=None, cap=float("inf")) -> float:
         """Rooms for the opener's way: here → where each item it needs comes from (the opener and anything carried for
         it — the log raft to reach the king crab), nearest first, then on to the target (HUNT_1129_realm #2: 319 rooms
-        walked where way_cost said 128)."""
+        walked where way_cost said 128). cap: stop counting once over it (the answer is then only 'over cap')."""
         w = self.s.world
-        items, prev = set(need), here
+        items, prev, sets = set(need), here, set()
         try:
             for ex in keyed:
                 for c in w.carry_needs([(prev, ex)]):
                     if not (set(c) & set(have)):
-                        items.add(self.carry_pick(c, own=False))
+                        sets.add(frozenset(c))      # (each river once — carry_pick's shop search is the slow part)
                 prev = ex.to
+            for c in sets:
+                items.add(self.carry_pick(c, own=False))
         except Exception:
             pass
         pos, cost = tuple(here), 0.0
@@ -713,6 +743,8 @@ class Automation:
             cost += best[0]
             pos = best[2]
             items.discard(best[1])
+            if cost > cap:
+                return cost
         if target is None or pos == tuple(here):
             return cost + len(keyed)
         on = w.route(pos, tuple(target), level=self.route_level(), have=set(self.every_item()))
@@ -729,7 +761,11 @@ class Automation:
         if not m:
             return None
         if m.group(1).lower() == "any":
-            return True
+            # (2026-12-06 hunt: '[or any picklocks]' needs SOME picklocks — party Miserable has 0, so the walk to the
+            # guardian golem went 242 rooms "will try picking", met 'The door is locked.' at 1/1789 E and only then went
+            # back for the green metal key. The walk only picks it with your own picklocks: the key first otherwise)
+            st = self.st
+            return True if not (st.picklocks or st.strength) else (st.picklocks or 0) > 0
         n, st = int(m.group(1)), self.st
         if not (st.picklocks or st.strength):
             return True if self.door_hands(ex) else None
@@ -1021,9 +1057,10 @@ class Automation:
                     self.no_route_msg = nrm_         # (its bank search's own "No route: …" isn't this walk's — regr3 #2)
                     return                           # off to the bank first, then this path
                 msg_ = f"Not walking '{mp.title}': the tolls on it come to {toll:,} copper and you have {cash:,}"
-                self.stop(msg_)
-                self.no_route_msg = msg_             # (what @status / diagnose say — not an old plan's door)
-                self.s.on_alert(f"Need {toll:,} copper for a toll")
+                # (goto_sweep 2026-12-06: through give_up like the other refusals here — a plain stop left goto()
+                #  saying it went: no popup for your own Go to, @goto answered "walking", a Go to off a loop stood still)
+                self.give_up(msg_, mp, self.after_goto,
+                             getattr(self, "_goto_target", None) if mp.title.startswith("Go to ") else None)
                 return
             if soft and cfg_auto_get(self.cfg):
                 # "Key: 475 [or any picklocks]" — the way back is often key-only, so fetch it if we can
@@ -1094,6 +1131,9 @@ class Automation:
                         self.status = f"Getting {names} first"
                         return
                     doors = {n for n, sft in self.path_needs(mp) if sft}
+                    doors |= {w.exit_need(e_)[0] for stp in mp.steps for e_ in [step_exit(w, stp)]
+                              if e_ is not None and e_.kind == "key" and w.exit_need(e_)
+                              and not self.DOOR_NEED_RE.search(e_.etype or "")}   # (key-only doors: as before)
                     if self.cfg.bash_key_doors and all(n in doors for n in hard):
                         self.log(f"Can't fetch {names} ({why}) — walking anyway; the door gets picked/bashed")
                         hard = []
@@ -1125,6 +1165,7 @@ class Automation:
                 self.walking = False
                 return
         self._await_inv = None
+        self._note_loop_spot()
         pf_ = getattr(self, "partyflags", None)
         if pf_ is not None and pf_.asking and pf_.asking.get("mp") is not mp:
             pf_.asking = None                        # (a walk that set off another way: that flag question is moot)
@@ -1133,9 +1174,17 @@ class Automation:
         self.walking = True
         if self.loop and not mp.title.startswith("Go to "):
             self.switches_on("Looping")
+            self._sneak_off_for_loop(mp)
         self.paused = False
         self.detour = None
-        self.idx = self._index_for_current() or 0
+        # a loop left mid-way (a comeback's Go to, Stop, a dropped line) carries on from the copy of this room nearest the
+        # step it was on — from step 1 it took the copy nearest the loop's start: Tidepool's 13/420 (steps 64 and 75)
+        # skipped the 10-step spur in between, 13/445 (16 and 41) walked 25 steps again (loop_walker 2026-12-06). At
+        # the loop's first room (a Go to its start) it starts at step 1, as ever
+        ls_ = getattr(self, "_loop_spot", None)
+        at_ = ls_[1] if (ls_ and ls_[0] is mp and mp.steps and self.st.room != mp.steps[0].room) else 0
+        j_ = self._index_for_current(at_)
+        self.idx = j_ if j_ is not None else at_ % max(1, len(mp.steps))
         self.pilot.start(mp)
         self._loop_reset_pending = None
         rotating = getattr(self, "_rotating_to", None) is mp
@@ -1148,7 +1197,8 @@ class Automation:
                 # while walking there from the bank
                 self._loop_reset_pending = mp
         if self.loop and not mp.title.startswith("Go to ") and not self._loop_reset_pending:
-            self.s.loopstats.lap_start(mp)        # a (re)started lap is measured from here
+            self.s.loopstats.lap_start(mp, part=self.idx > 0)   # a (re)started lap is measured from here (mid-way:
+            #                                                       not counted as a lap — bug hunt 2026-12-06)
         self._anchor()
         self._await_seq = None
         self._last_progress = time.time()
@@ -1162,12 +1212,18 @@ class Automation:
         self.set_mode("auto")
         self.log(f"Walking {'loop' if self.loop else 'path'}: {mp.title} ({len(mp.steps)} steps)")
 
+    def _note_loop_spot(self):
+        """The loop we're leaving and the step it was on: start_path carries on from there (loop_walker 2026-12-06)."""
+        mp = self.path
+        if mp is not None and self.loop and mp.steps and not mp.title.startswith("Go to "):
+            self._loop_spot = (mp, self.idx)
+
     def _begin_loop(self, mp):
         """Arrived on a new loop: reset our exp/hr, ask the party to reset theirs, start lap timing."""
         self._loop_reset_pending = None
         self.s.state.reset_stats()
         self.s.stats.reset()
-        self.s.loopstats.lap_start(mp)
+        self.s.loopstats.lap_start(mp, part=self.idx > 0)
         sent = []
         if self.cfg.party_reset_on_loop:
             me = (self.cfg.my_name or "").lower()
@@ -1861,8 +1917,17 @@ class Automation:
                 carry = set()
         wet0 = self._needy_rooms(here, route, carry) if self.cfg.check_needed_items else set()
         fallback = None
+        held_ = set(self.held_items() or ())
         for _ in range(10):
             alt = w.route(here, target, level=lvl, have=have, avoid=frozenset(avoid))
+            if alt is not None and have - held_:
+                # (2026-12-06 hunt: planned with every item, the way round the dark-elf archmage used the amber talisman,
+                #  which nothing gives — "Not walking 'Go to 8/461': … can't fetch amber talisman". Without those)
+                was = self._route_items(here, route, held_)
+                gone = {n for n in self._route_items(here, alt, held_) - was if not self.errands.source_for(n)}
+                if gone:
+                    have -= gone
+                    continue
             wall = any(self._boss_stops(k, want=want) for k in bossy)       # (a stop-for boss: any length goes)
             if alt is None and wall and fallback is not None:
                 # 2026-11-29 bug hunt (Go to Lud's Smithy, 11-28: 78 steps through the Bloody Executioner, stopped at
@@ -2258,7 +2323,7 @@ class Automation:
         read can open it. True = asked; the Go to tries again when the answer is in."""
         done = getattr(self, "_flags_reread", {})
         now = time.time()
-        if now - done.get(tuple(target), 0) < 300:
+        if now - done.get(tuple(target), 0) < 300 or self.abil_off():
             return False
         done[tuple(target)] = now
         self._flags_reread = done
@@ -3428,6 +3493,7 @@ class Automation:
             # 'Go to 12/2005', got the key and stood there — the Pharoah (12/2085) was forgotten
             mp_, lp_ = er["then"]
             self.resume = {"path": mp_, "loop": lp_, "after": er.get("after"), "target": er.get("target")}
+        self._note_loop_spot()
         self.walking = False
         self.path = None
         self.detour = None
@@ -3612,6 +3678,9 @@ class Automation:
         if tr and now >= tr[1]:
             self._tp_resend = None
             self.log(f"Telepath wasn't delivered — sending it again: {tr[0][:60]}")
+            ps = getattr(self.s, "_party_sent", None)
+            if ps:                              # (remote hunt 12-06: the 8 s repeat filter ate the resent '/X @where')
+                ps.pop(tr[0].strip().lower().lstrip("."), None)
             self.s.send(tr[0], from_bot=True)
         rt = getattr(self, "_rego_retry", None)
         if rt and self.walking:
@@ -3704,7 +3773,9 @@ class Automation:
             return
         # detect being hit (HP dropped while monsters are here)
         if self._last_hp is not None and st.hp < self._last_hp and st.view and st.view.monsters and \
-                now - getattr(self, "_gear_cmd_at", 0) > 2.5:
+                now - getattr(self, "_gear_cmd_at", 0) > 2.5 and now - getattr(self, "_hurt_line_at", 0) < 4:
+            # (hunt 12-06 rbox_live: and only with a line that says something got us - Revolution's HP regen is
+            #  negative, a bare prompt 872 -> 869 read as a hit and broke Miserable's Sneak by on a fat wild dog)
             # (hunt 12-01 gear_flap: not when our own eq / remove just took off +max HP gear. The regen set going on
             #  read as a hit and started a fight with the lone crab we'd sat down beside, then the gear swapped back)
             self._attacked_at = now
@@ -3746,7 +3817,9 @@ class Automation:
             self.send(cfg.break_cmd)
         mobs = self.manual.prefer(self._eco_filter(self.x.leader_target(self.x.party_limits(targets_))))
         self._sneak_by_count()
+        pre_sneak = mobs
         mobs = self._sneak_by_filter(mobs, (now - self._attacked_at) < 6 or st.in_combat)
+        self._sneak_passing = (st.room, st.view_seq) if (pre_sneak and not mobs) else None
         in_range = cfg.min_mobs <= len(mobs) <= max(self.x.max_mobs(), cfg.min_mobs)
         in_range = self._finish_room(mobs, in_range, now)
         being_hit = (now - self._attacked_at) < 6 or st.in_combat
@@ -4058,7 +4131,11 @@ class Automation:
         if not short or not cfg.auto_preattack:
             return False
         rnd = float(cfg.spell_round_secs or 4.5) + 1.5
-        if self._pre_sent and time.time() - self._pre_sent < rnd:
+        if self._pre_sent and time.time() - self._pre_sent < rnd and not (
+                getattr(self, "_pre_ooc", False) and not st.in_combat and time.time() - self._pre_sent >= 0.4):
+            # (hunt 12-06 fight_openers, Dan 12-06 "instant spells shouldn't cost the round": a room curse cast out of
+            #  combat goes off at once — mist's "An opalescent white mist billows…" names neither 'you cast' nor the
+            #  spell, so the attack sat out ~6 s. No *Combat Engaged* and no refusal/fizzle by 0.4 s: it's done)
             self.status = f"Letting {short} go off before attacking"
             return True                                    # its round hasn't shown yet: no attack over the top of it
         self._pre_sent = 0.0
@@ -4083,13 +4160,14 @@ class Automation:
                 return False
             if rec and kind in (None, "single") and sb_.useless(rec, sp):
                 return False
-        if not self.ready("pre", 3):
-            return True
+        if not self.slot_free() or not self.ready("pre", 3):
+            return True                                    # (a spell already out this round: it'd be refused)
         self._pre_tries += 1
         self._pre_done = True                              # a fizzle line turns this back off (note_line)
-        self._pre_sent = time.time()
+        self._pre_sent, self._pre_ooc = time.time(), not st.in_combat
         self.status = f"Opening with {short}" + (f" (try {self._pre_tries})" if self._pre_tries > 1 else "")
-        self.send(cfg.cast_cmd.format(short=short, target=target).strip())
+        self._pre_cmd = cfg.cast_cmd.format(short=short, target=target).strip()
+        self.send(self._pre_cmd)
         return True
 
     def _pre_name_in(self, low: str) -> bool:
@@ -4102,6 +4180,13 @@ class Automation:
     def _pre_attack_line(self, low: str):
         """The pre-attack spell's round: cast (done), fizzled (again if tries are left), or refused (done)."""
         if not self._pre_sent:
+            return
+        if "already cast a spell this round" in low and time.time() - self._pre_sent < 3 and \
+                getattr(self, "_last_spell_cmd", None) == getattr(self, "_pre_cmd", None):
+            # (hunt 12-06 fight_openers) refused, not cast: it goes again once the round's slot is free, no try used
+            self._pre_sent, self._pre_done = 0.0, False
+            self._pre_tries = max(0, self._pre_tries - 1)
+            self._cool["pre"] = 0
             return
         if re.search(r"^you attempt to cast .*(?:but|and) fail|^you fail to cast|^your spell fails|spell fizzles", low):
             self._pre_sent = 0.0
@@ -4361,6 +4446,20 @@ class Automation:
         if not on:
             self._sneak_run = None
 
+    def _sneak_off_for_loop(self, mp):
+        """Dan, 2026-12-06: "even if sneaking by should turn on combat when it begins to loop". Sneak by is for getting
+        somewhere; the loop is where the fighting is (party Miserable, 12-06: still sneaking on Tidepool after the
+        party broke up — 0-2 kills a lap). Loops only: a Go to / errand / boss trip keeps sneaking."""
+        cfg = self.cfg
+        if not (cfg.sneak_by and cfg.auto_combat):
+            return
+        cfg.sneak_by = False
+        self.log(f"Combat: Fight — the loop is starting ({mp.title}), so Sneak by is off")
+        try:
+            self.s.on_settings_changed()
+        except Exception:
+            pass
+
     def _sneak_stacked(self, mobs):
         """(too stacked?, expected damage, HP it's measured on). Dan, 2026-12-04: "sometimes they'll encounter a room
         with a see hidden monster but its grossly stacked so they'll need to keep running for their life". The same
@@ -4392,6 +4491,14 @@ class Automation:
         """Sneak by is running from a room too stacked to fight: walk on out, as with Combat off."""
         r = getattr(self, "_sneak_run", None)
         return bool(r and r == self.st.room and self.walking and self.cfg.sneak_by)
+
+    def _sneak_passing_here(self) -> bool:
+        """Sneak by (ours or the leader's) is walking past monsters in this room. Sitting down here breaks the sneak and
+        starts the fight it was skipping (2026-12-06 rest_heal hunt, party Miserable: 74 rests/meditates in 28 h beside
+        crabs it was sneaking past, 52 turned into a fight within 15 s — once ten crabs; Black Wasteland 22:29 next to
+        a terror beast). Rest a room on instead."""
+        sp = getattr(self, "_sneak_passing", None)
+        return bool(sp and sp[0] == self.st.room and self.st.view and self.st.view.monsters)
 
     def _sees_hidden(self, rec) -> bool:
         ab = (rec or {}).get("abils") or {}
@@ -4673,6 +4780,8 @@ class Automation:
                 self._attacked_room = self.st.room
 
     FRIENDLY_VERBS = FRIENDLY_VERBS
+    HURT_HINT_RE = re.compile(r"\byou\b.*(?:damage|!)|attacks? you|at you|\byour?\b.*\b(?:burn|sear|scorch|poison|"
+                              r"bleed|drain|hurt|wound|blood)", re.I)
 
     # (0.8.201, bug hunt: "You slap / jumpkick / critically … / surprise …" weren't ours, so the stall watchdog fired
     # mid-fight; any "You <verb> … for N damage!" is our own hit, as combatlog reads it)
@@ -5428,6 +5537,17 @@ class Automation:
             d = self._dopen = {"seq": seq, "i": 0, "sent": 0.0, "tries": 0, "resisted": False, "room": st.room,
                                "main": (boss[0] or "").lower()}
         if d["sent"]:
+            # the last curse is out and the main monster took it: the attack spell goes now (Dan, 2026-12-06: "Mist is
+            # an instant spell and mudpilot should immediately nuke… after" — PVE Miserable waited for the round
+            # clock, 1-4.6 s, and lost a whole round in the Old Mine; an attack spell sent now engages and fires on the
+            # next round, as 'mist' then 'esto' 1.3 s later did). A wait of 0.4 s lets the resist line arrive first
+            last_ = d["i"] >= len(seq) - 1
+            if last_ and not (d["resisted"] and d["tries"] < 3):
+                if time.time() - d["sent"] < 0.4:
+                    return True
+                self._danger_open_done = True
+                self._cool["cast"] = 0
+                return False
             if time.time() - d["sent"] < 1.0 or not self.slot_free():
                 return True                          # this round's curse is out: the next one goes next round
             if not (d["resisted"] and d["tries"] < 3):
@@ -5453,10 +5573,11 @@ class Automation:
         tgt = "" if area else self.target_word(boss)
         again = d["tries"] > 0
         d["sent"], d["tries"] = time.time(), d["tries"] + 1
+        d["cmd"] = cfg.cast_cmd.format(short=short, target=tgt).strip()
         self.status = (f"Dangerous fight ({risky}) — {short}" + (" again (it resisted)" if again else "")
                        + (f" ({d['i'] + 1} of {len(seq)})" if len(seq) > 1 else ""))
         self.log(self.status)
-        self.send(cfg.cast_cmd.format(short=short, target=tgt).strip())
+        self.send(d["cmd"])
         return True
 
     def _danger_resist_line(self, text):
@@ -5465,6 +5586,17 @@ class Automation:
         if not d or not d.get("sent") or time.time() - d["sent"] > 5 or not d.get("main"):
             return
         low = text.lower()
+        mine = time.time() - d["sent"] < 3 and getattr(self, "_last_spell_cmd", None) == d.get("cmd")
+        if mine and "already cast a spell this round" in low:
+            # (hunt 12-06 fight_openers: PVE Miserable 12-06, 7 of 56 openers — mist went out a second after a bless
+            #  and the game said "You have already cast a spell this round!": the curse never went up, but counted as
+            #  cast and the nuke went on without it.) Not cast: the same curse again once the slot's free, no try used
+            d["sent"], d["tries"] = 0.0, max(0, d["tries"] - 1)
+            self._cool["dopen"] = 0
+            return
+        if mine and re.search(r"you attempt to cast [^,!]*,? (?:but|and) fail|you fail to cast|spell fizzles", low):
+            d["resisted"] = True                     # a fizzle: not up — the same curse again (a try, 3 at most)
+            return
         if d["main"] in low and re.search(r"\bresists?\b|\bunaffected\b|no effect|shrugs off", low):
             d["resisted"] = True
 
@@ -5799,6 +5931,10 @@ class Automation:
         if not (rd and rd[0] == "sent" and now - rd[1] > 4):
             return False
         granted = {str(aid): v for (src, aid), (v, t) in st.abil_rows.items() if src == "granted" and t >= rd[1]}
+        if (getattr(st, "abil_seen_at", 0) or 0) < rd[1]:
+            self._abil_unanswered = getattr(self, "_abil_unanswered", 0) + 1
+            if self._abil_unanswered == 2 and self.abil_off():
+                self.log("This board doesn't answer 'abil' — not reading quest flags this session")
         if (getattr(st, "abil_seen_at", 0) or 0) >= rd[1]:
             # the board answered: a quest flag it didn't list isn't yours (any more). Grimor, 2026-12-02: an empty
             # GrantedAbilities was never taken in, so flags from the character the window opened as (Qzyphus) stayed
@@ -5830,11 +5966,20 @@ class Automation:
         self._abil_read = ("done", now)
         return True
 
+    def abil_off(self) -> bool:
+        """'abil' sent twice and never answered this session: a board without it (stock MajorMUD says 'Your command
+        had no effect.'). Every say/ask/give/push… and every half hour sent it again (stock_boards 2026-12-06)."""
+        # (hunt 12-06 stock_sim: or two 'abil's of any kind - a bless's 'abil 145' check - answered 'no effect')
+        return (getattr(self, "_abil_unanswered", 0) >= 2 or getattr(self, "_abil_noeffect", 0) >= 2) and \
+            not getattr(self.st, "abil_seen_at", 0)
+
     def _read_quest_flags(self) -> bool:
         """pMUD: read your whole ability table once a session (quest flags among it) so routing knows which
         quest gates are open before it plans — and keep it for next time."""
         now = time.time()
         if self._take_abil_answer(now):
+            return False
+        if self.abil_off():
             return False
         rd = getattr(self, "_abil_read", None)
         if rd and rd[0] == "done":
@@ -6328,10 +6473,11 @@ class Automation:
             return False
         now = time.time()
         # per-rule checks like "abil 145" (one at a time, never mid-fight)
+        no_abil = self.abil_off()                   # (a board with no 'abil': every 60 s for nothing - stock_sim 12-06)
         if not st.in_combat and not st.abil_probe:
             for b in buffs:
                 cmd = (b.get("check_cmd") or "").strip()
-                if not cmd:
+                if not cmd or (no_abil and re.match(r"^abil\b", cmd, re.I)):
                     continue
                 pk = self._check_key(b)
                 every = max(8, int(b.get("check_secs") or cfg.abil_check_secs))
@@ -6347,7 +6493,8 @@ class Automation:
             self.send("st")
             return True
         # periodic ability check (never interrupts a fight)
-        if cfg.abil_check_cmd and any(b.get("ability") and not (b.get("check_cmd") or "").strip()
+        if cfg.abil_check_cmd and not (no_abil and re.match(r"^\s*abil\b", cfg.abil_check_cmd, re.I)) and \
+                any(b.get("ability") and not (b.get("check_cmd") or "").strip()
                                       for b in buffs) and not st.in_combat and not st.abil_probe:
             if now - self._abil_checked_at >= max(10, cfg.abil_check_secs):
                 self._abil_checked_at = now
@@ -6391,8 +6538,8 @@ class Automation:
                 continue
             if self._item_bless_waiting(b):
                 continue  # an item's spell: wait until the pack has been read, so the swap is known
-            if not self.may_cast():
-                return False      # a spell already went out this round
+            if not self.slot_free():
+                return False      # a spell already went out this round (or the game just said so)
             # guardrails so chasing a good roll can't drain you dry
             floor = int(b.get("min_mana_pct", 25) or 0)
             if st.max_ma and floor and st.ma_pct() < floor:
@@ -6699,6 +6846,8 @@ class Automation:
             self._token_router.note_line(text)    # a teleport token that didn't go: walk instead (tokens.py)
         if hasattr(self.s, "scrolls"):
             self.s.scrolls.note_line(text)
+        if getattr(self.s, "trips", None) is not None and self.s.trips.trip:
+            self.s.trips.note_line(text)
         if hasattr(self.s, "training"):
             self.s.training.note_line(text)
         self.peruse.note_line(text)
@@ -6741,6 +6890,13 @@ class Automation:
             self._no_rest_until = self._hurry["until"]
             self.log("Pyramid timer — until level 3: no resting, no @wait, no stopping to fight (unless HP is "
                      "low); only a held / knocked-down party member is waited for")
+        h_ = getattr(self, "_hurry", None)
+        mfu = FOLLOW_RE.search(text) if h_ and h_.get("seen") else None
+        if mfu and (mfu.group(1) or "").lower() in ("up", "u"):
+            # a follower never sends the 'u' itself (walk() counts the levels from that): the leader's move up counts
+            # the same — the follower's timer stayed on all of levels 3-5 (no rest, no @wait for up to 20 min;
+            # pyramid hunt 2026-12-06)
+            h_.update(up_from=st.room, up_at=time.time(), up_seq=st.view_seq)
         ma = re.match(r"^([A-Z][a-z'-]+) (?:appears in a flash of light|steps out of|walks into the room|"
                       r"arrives|appears|emerges|climbs|crawls|drops|falls)\b", text.strip())
         bb = getattr(self, "_bring", None)
@@ -6931,9 +7087,22 @@ class Automation:
         if "already cast a spell this round" in low:
             left = self.s.clock.left()
             self._cast_block_until = time.time() + ((left[0] if left else 2.5) + 0.2)
+            # (pve_live hunt, 2026-12-06: Miserable PVE ~5 a day) the bless was the spell refused: it never went up.
+            # It counted as cast, so the 'st' just after showed the OLD one's few seconds left — "Learned armr lasts
+            # 17s" — and it was cast twice more in the next 20 s. Same as a fizzle: not up, retry next round.
+            k = getattr(self, "_last_spell_cmd", None)
+            t = getattr(self, "_buff_cast", {}).get(k or "", 0)
+            if t and time.time() - t < 8:
+                if self._rerolls.get(k):
+                    self._rerolls[k] -= 1
+                self._buff_cast[k] = time.time() - 3
+                self.__dict__.setdefault("_buff_failed", {})[k] = time.time()
+                self._buff_off[k] = True
         if low.startswith("you may not sneak right now"):
             self._no_sneak_room = st.room             # move on without sneaking here, don't spam 'sn'
         self.x.note_line(text)
+        if self.HURT_HINT_RE.search(low):
+            self._hurt_line_at = time.time()       # an HP drop with no such line near it is a regen tick, not a hit
         self._note_aggro(text)
         self._search_line(text)
         self._disarm_line(text)
@@ -7070,6 +7239,13 @@ class Automation:
             if self._locate_noeffect >= 2 and not st.locate_ok and not getattr(self, "_no_locate", False):
                 self._no_locate, self._locate_failed = True, 3
                 self.log(f"This board has no '{loc_}' (room number) — going by the room tracker")
+            self._last_cmd = ("", False)
+            return
+        if re.match(r"^abil\b", str(lc_[0]).strip().lower()) and low.strip() in ("your command had no effect.", "huh?"):
+            # (hunt 12-06 stock_sim: a board with no 'abil' - its 'no effect' came within 5 s of a path step and read
+            #  as the step failing: 'the path thinks this is another room', a 'pro' that can't answer, and once
+            #  'Stopped: lost and no route back to the path' on a stock party loop)
+            self._abil_noeffect = getattr(self, "_abil_noeffect", 0) + 1
             self._last_cmd = ("", False)
             return
         # (0.8.202, Wayfarer: with fast talk on, a room command that isn't one here comes back as speech —
@@ -7524,7 +7700,7 @@ class Automation:
         st, cfg = self.st, self.cfg
         if not cfg.auto_rest:
             return                  # Rest is off: no resting at all — not while waiting, not with the party
-        if st.resting or st.in_combat or (mobs and cfg.auto_combat) or not st.max_hp:
+        if st.resting or st.in_combat or (mobs and cfg.auto_combat) or not st.max_hp or self._sneak_passing_here():
             return
         if time.time() < getattr(self, "_no_rest_until", 0):
             return                  # you pressed Stop: not sitting back down for a bit
@@ -7744,6 +7920,8 @@ class Automation:
             return False                      # never sit down where you drown
         if self._sneak_running() and not st.resting:
             return False                      # Sneak by running from a stacked room: rest further on
+        if self._sneak_passing_here() and not st.resting:
+            return False                      # nor next to monsters it's sneaking past (see _sneak_passing_here)
         dh = getattr(self, "_danger_hp", 0) if self.walking else 0
         full = getattr(self, "_rest_full", False) or \
             time.time() - getattr(self, "_msg_rest_full", 0) < 600     # auto-tune / a message rule: rest to full
@@ -7875,6 +8053,13 @@ class Automation:
                 # (0.8.228, PVE traces: rests sat down ~10 s before the server's mana tick and got nothing for it)
                 self.status = f"Mana {st.ma_pct():.0f}% — walking on, meditating in {wait:.0f} s for the regen tick"
                 return False
+            if self.walking and not st.resting and any(p[0] == "move" for p in st.pending) and \
+                    time.time() - (self._step_sent_at or 0) < 3:
+                # (hunt 12-06 gear_items: a cast just after the step dropped mana under the line, and it sat down —
+                #  regen set and all — in the room it was leaving: 39 of 2,876 PVE swaps, 13 woke up in a fight in
+                #  the next room's crabs. Arrive and look first)
+                self.status = "Arriving — then resting"
+                return True
             if self._rest_elsewhere(mobs):
                 return False  # a lair room: rest a step or two on, where nothing spawns on you
             act = self._smart_act(dh, full, mobs)
@@ -8243,9 +8428,26 @@ class Automation:
         if not ac or ac[1] != p[1] or not self.st.in_combat or now - p[1] > 10:
             self._al_pending = None      # (we've attacked again meanwhile, or the fight's over: nothing to re-send)
             return
-        if now - p[1] >= self.AL_OPENER_SECS:
+        if not self._al_opener_wait(p[1], now):
             self._al_pending = None
             self._attack_after_party(p[0])
+
+    def _al_opener_wait(self, sent_at, now) -> bool:
+        """Attack last: is our opening attack (sent at sent_at) still waiting for its first round? A fresh attack's
+        first cast lands on the next round, whenever that is — not ~0.4 s after *Combat Engaged*. A re-send before
+        then toggles *Combat Off* / *Engaged* and that round often has no attack of ours (hunt 12-06 today_logs:
+        party 12-05/06 traces, opener + re-send in one round: 84 of ~700 rounds lost, 39% when the re-send came in the
+        last second; a re-send just after a round: 0 of 58). With the round clock known, wait for that round to go
+        off (then re-send at once); without it, the old 1.5 s."""
+        clock = getattr(self.s, "clock", None)
+        try:
+            known = clock is not None and clock.left(now) is not None
+        except Exception:
+            known = False
+        if not known:
+            return now - sent_at < self.AL_OPENER_SECS
+        period = float(getattr(clock, "period", 5.0) or 5.0)
+        return float(getattr(clock, "last_round", 0) or 0) <= sent_at and now - sent_at < period + 1.0
 
     def _attack_after_party(self, name):
         """Attack last: a party member just joined the fight after us — attack again, so we're the last to."""
@@ -8256,10 +8458,23 @@ class Automation:
             return
         if not cfg.attack_last or not ac or now - ac[1] > 30 or not (st.in_combat or now - ac[1] < 5):
             return
+        ra_ = getattr(self, "_room_at", (None, 0))
+        if any(e and e[0] == "move" for e in (st.pending or [])) or ra_[1] > ac[1] or \
+                (st.room and ra_[0] and ra_[0] != st.room):
+            # (hunt 12-06 walk_fights: we've stepped on since that attack — the member is fighting in the room behind.
+            #  A re-send lands in the next room: "You don't see X here!", or a fight with one Sneak by / Eco was
+            #  walking past. Party 12-04..06: ~60 a day)
+            return
+        if not st.in_combat and getattr(self, "_kill_at", 0) > ac[1]:
+            # (hunt 12-06 walk_fights: our fight ended in a kill — the member is starting the next one. The old attack
+            #  re-sent named a dead monster or bypassed Sneak by / Eco, and fight() then cast again: *Combat Off* /
+            #  *Engaged*, a lost round — ~60 a day. fight() picks the next one itself, straight away)
+            self._cool["cast"] = 0
+            return
         done = self.__dict__.setdefault("_al_answered", set())
         if name.lower() in done or len(done) >= 6:
             return                  # (no time gap: Evolution joining 1 s after Buddy went unanswered — Dan, 2026-10-31)
-        if now - ac[1] < self.AL_OPENER_SECS:
+        if self._al_opener_wait(ac[1], now):
             # 0.8.224 (Dan: "fix it please this is big" — PVEREV, 5,781 toggles a week): our attack's first cast lands
             # ~0.4 s after *Combat Engaged*; a re-send before that is *Combat Off* / *Engaged* and the opening cast is
             # thrown away (1,867 of 2,093 re-sends in one trace came before our first cast). Wait till it's had time
@@ -8593,10 +8808,53 @@ class Automation:
                     return j
             return None
         hashes = {self.s.world.room(c).mega_hash for c in st.candidates if self.s.world.room(c)}
+        cands = {tuple(c) for c in st.candidates or []}
         for j in order:
             if mp.steps[j].hash in hashes:
+                if (mp.resolved and mp.steps[j].room and tuple(mp.steps[j].room) not in cands
+                        and (self.locate_off() or not (self.cfg.locate_cmd or "").strip())):
+                    # (stock_boards 2026-12-06, no 'pro': knocked into the Undermountain Caverns, rooms that only look
+                    #  like steps 48 and 53 — it walked NE, SW, NE… 14 times "Resynced to step 48/66 / 53/66" and
+                    #  stopped. The step's own room isn't one we could be in: not that step)
+                    continue
                 return j
         return None
+
+    def _lost_lookalike_goto(self, mp, step, now) -> bool:
+        """Knocked off a path into look-alike rooms on a board with no 'pro' (stock MajorMUD): nothing ever tells
+        them apart while we stand still, so it pressed Enter for 60 s and stopped — 7 of the first 15 stock loops
+        knocked 3-6 rooms off (stock_boards 2026-12-06). Go to the nearest room of the path instead: Go to plans from
+        the likeliest look-alike and the next room shows which it was; the path carries on when we get there."""
+        st = self.st
+        cands = sorted({tuple(c) for c in (st.candidates or [])})
+        no_pro = self.locate_off() or not (self.cfg.locate_cmd or "").strip()
+        if (not no_pro or not 2 <= len(cands) <= 12 or now - self._last_progress < 4
+                or not self.ready("lost_lookalike_goto", 20)):
+            return False
+        w = self.s.world
+        rooms = {tuple(s.room) for s in mp.steps if s.room}
+        tgt, seen, frontier = None, set(cands), list(cands)
+        for _ in range(12):                          # the path's room nearest any of them
+            hit = sorted(c for c in frontier if c in rooms)
+            if hit:
+                tgt = tuple(step.room) if step.room and tuple(step.room) in hit else hit[0]
+                break
+            nxt = []
+            for k in frontier:
+                r = w.room(k)
+                for ex in (r.exits.values() if r else []):
+                    to = tuple(ex.to) if getattr(ex, "to", None) else None
+                    if to and to not in seen:
+                        seen.add(to)
+                        nxt.append(to)
+            frontier = nxt
+        tgt = tgt or (tuple(step.room) if step.room else None)
+        if not tgt:
+            return False
+        self.log(f"Lost among {len(cands)} look-alike rooms and this board has no 'pro' — Go to {tgt[0]}/{tgt[1]} "
+                 f"on the path, then carry on")
+        self.goto_bg(tgt, then=mp)
+        return True
 
     def _loop_rooms_near(self, here, mp, depth=3) -> bool:
         """A room of this path within `depth` moves of here, on MME's map."""
@@ -8692,6 +8950,12 @@ class Automation:
         f = getattr(self.s.comeback, "fetch", None)
         if hold and f and f.get("phase") == "going" and f.get("name", "").lower() == hold.lower():
             hold = None     # they said @wait (can't move) and @comeback: we're walking to them — that's the point
+        if f and f.get("phase") == "going" and f.get("name") and \
+                str(out.get("member down", "")).lower().startswith(f["name"].lower() + " "):
+            # same for a knock-down that split the party: walking back the one room to them isn't leaving them
+            # behind — held here, it stood a room away for the full 30 s while they were up after ~10 (and Dan
+            # pressed Stop: party 12-05 22:57; 14 of 22 knock-downs on 12-05/06 waited out the 30 s)
+            out.pop("member down")
         if hold:
             out["party @wait"] = f"waiting for {self.s.remote.hold_text(hold)}"
         held = self.s.msgrules.holding_walk()
@@ -8866,6 +9130,8 @@ class Automation:
                                              and self.x.leading()) else []
             if hands and self._door_helpers(st.room, d, hands, dx_, now):
                 return
+            if n == 0 and not key and not acts and dx_ is not None and dx_.kind == "key" and not dm and                     not self.can_pick_doors() and self._fetch_door_key(st.room, d, dx_):
+                return                                # '(Key: 476)' alone: no bash opens it — its key first (12-06 hunt)
             if acts:
                 # MME knows the room command that unlocks it ('turn stand'): that, then the door — never a bash
                 order = ["^M".join(acts), "open {dir}"] * max(
@@ -9185,6 +9451,8 @@ class Automation:
                     self.stop(f"Stopped: off '{mp.title}' at {here[0]}/{here[1]}, and that loop isn't matched to "
                               "MME's map, so MudPilot can't find its way back — walk to the loop's start and start "
                               "it again")
+                    return
+                if not here and mp.resolved and self._lost_lookalike_goto(mp, step, now):
                     return
                 if self.ready("lost", 3):
                     self.status = "Lost — looking around"
@@ -9653,7 +9921,8 @@ class Automation:
         if req and req.get("voyage"):
             secs = req["voyage"] * 5
             self._boat = {"land": ex.to, "until": time.time() + secs + 90, "secs": secs, "from": here,
-                          "ship": self._ship_rooms(req.get("board"))}
+                          "ship": self._ship_rooms(req.get("board")), "t": time.time(), "seq": self.st.view_seq,
+                          "cmd": str(move)}
             self.log(f"Boarding — about {secs // 60:.0f} min at sea to {ex.to[0]}/{ex.to[1]}")
 
     def _ship_rooms(self, board) -> set:
@@ -9733,6 +10002,20 @@ class Automation:
             self.status = f"At sea — going on once the ship lands (about {max(0, int(bt['until'] - 90 - now))} s)"
             self._last_progress = now
             return True
+        if here and bt.get("t") and here == tuple(bt.get("from") or ()) and now - bt["t"] > 5:
+            # (teleports hunt 2026-12-06) still on the pier: boarding puts you in a cabin within a second ("You hand
+            # over the coins. A man in a skiff rows you out…"). A fare / level / quest check that said no left the walk
+            # 'At sea' on the pier for the whole voyage + 90 s (~10 min — and the watchdog counts at sea as held).
+            # Once a look shows we're still here, the step's own retries decide (4 → look, 8 → round it / stop)
+            if st.view_seq == bt.get("seq"):
+                if self.ready("boat_look", 5):
+                    self.send("")
+            else:
+                self.log(f"'{bt.get('cmd')}' didn't get us aboard — still at {here[0]}/{here[1]}")
+                self._boat = None
+                self._expect_seq = None
+                self._last_progress = now
+                return False
         if here and bt.get("ship") and here not in bt["ship"] and here != tuple(bt.get("from") or ())                 and here != tuple(bt["land"]):
             # off the boat some other way (Dan, 11-28: used a token of Silvermere out of the voyage — it sat on
             # the Silvermere pier 'At sea — about 22 s to go' and wouldn't walk his new Go to)
@@ -9923,12 +10206,14 @@ class Automation:
                 return False                         # found it: move now
             if sw.get("checking") is not None:
                 # 3 searches found nothing: we looked to make sure we're where we think, before searching on
-                if st.view_seq == sw["checking"] and time.time() - sw["t"] < 6:
-                    return True                      # the room hasn't shown yet
+                lc_ = getattr(st, "located", None)
+                if st.view_seq == sw["checking"] and time.time() - sw["t"] < 6 and                         not (sw.get("pro") and lc_ and lc_[1] >= sw["pro"]):
+                    return True                      # the room hasn't shown yet (nor the board's answer)
                 sw["checking"] = None
-                if st.room != here:
+                if st.room != here or here is None:
                     self._search_wait = None         # somewhere else after all: let the walker sort it out
-                    self.log(f"Searching {DIR_WORDS.get(d, d)}: not in {here[0]}/{here[1]} after all — re-checking")
+                    self.log(f"Searching {DIR_WORDS.get(d, d)}: not in "
+                             f"{f'{here[0]}/{here[1]}' if here else 'the room we thought'} after all — re-checking")
                     return False
                 if st.view and st.view.exits and d in st.view.exits:
                     self._search_wait = None
@@ -9946,6 +10231,15 @@ class Automation:
                     # Dan, 2026-10-30: half-ogres and kang need 4 or 5 — look first, make sure it's the right room
                     sw.update(checked=True, checking=st.view_seq, t=time.time(), none=False)
                     self.status = f"Searched {DIR_WORDS.get(d, d)} {sw['tries']} times — checking the room"
+                    if here and self.s.world.look_alike(here):
+                        # (a look can't tell look-alikes apart — the hidden exit doesn't show either: sim walk 12-06,
+                        #  14/1506 City Sewers searched south 20 times from its twin 14/1507, then stopped. Ask the
+                        #  board instead; no look with it — its answer drops the look's pending entry)
+                        if not getattr(st, "locate_until", 0) or st.locate_until < time.time():
+                            self._locate_at = 0
+                        if self.locate_now("searching in a look-alike room"):
+                            sw["pro"] = time.time()
+                            return True
                     self.send("")
                     return True
                 if sw["tries"] >= self.SEARCH_MAX:

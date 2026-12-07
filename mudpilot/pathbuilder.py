@@ -126,7 +126,9 @@ def save_new_path(app, mp, parent, title, folder=None) -> bool:
         mp.end_group = folder
     safe = re.sub(r"[^\w\- ]", "", mp.title).strip().replace(" ", "_")[:40] or "path"
     fn = safe + ".mp"
-    if any(p.filename and p.filename.lower().endswith(fn.lower()) for p in s.paths):
+    import os
+    # (bug hunt 2026-12-06: the file's own name — 'pen.mp' matched Zombie_pen.mp: "exists. Replace it?" for nothing)
+    if any(p.filename and os.path.basename(p.filename).lower() == fn.lower() for p in s.paths):
         if not messagebox.askyesno(title, f"{fn} exists. Replace it?", parent=parent):
             return False
     s.save_path(mp, fn)

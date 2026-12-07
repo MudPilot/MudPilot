@@ -179,6 +179,14 @@ class PartyCare:
     def tick(self) -> bool:
         """Cure a party member who needs it. True = sent something."""
         cfg = self.cfg
+        ow = getattr(self, "_held_ok_owed", 0)
+        if ow and self.st.party:
+            # up again while the party was split (Revolution 12-06: knocked down, the party broke, up 10 s later —
+            # the leader held its walk the full 30 s for an @ok nobody could hear): say it now we're back in
+            self._held_ok_owed = 0
+            if time.time() - ow < 60 and not (self._reported & {"held", "knocked"}):
+                self.x.send("@ok")
+                self.x.b.log("Told the party: @ok")
         if not getattr(cfg, "party_cures", True) or not self.st.party:
             return False
         self._sync()
@@ -225,6 +233,8 @@ class PartyCare:
             if was and word == "@held" and self.st.party and not (self._reported & {"held", "knocked"}):
                 self.x.send("@ok")                    # back on my feet / free: the party can go on
                 self.x.b.log("Told the party: @ok")
+            elif was and word == "@held" and not (self._reported & {"held", "knocked"}):
+                self._held_ok_owed = time.time()           # the knock-down split the party: said once we're back in
             return
         if name in self._reported or not self.st.party or not getattr(cfg, "report_conditions", True):
             return

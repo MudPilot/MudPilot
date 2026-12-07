@@ -16,7 +16,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .worlddb import DIRS, NOT_MOVES, WorldDB, norm_dir
+from .worlddb import DIRS, NOT_MOVES, WorldDB, clean_move, norm_dir
 
 STEPF = {
     "DARK": 0x1, "REST": 0x2, "DONTREST": 0x4, "NOLIGHT": 0x8, "STASH": 0x10,
@@ -56,7 +56,7 @@ def step_exit(world, stp):
         return None
     if stp.dir:
         return r.exits.get(stp.dir)
-    mv = (stp.move or "").strip()
+    mv = _own_move(stp.move)
     if not mv:
         return None
     hits = [e for e in r.exits.values() if e.accepts(mv)]
@@ -173,8 +173,11 @@ def write_mp(mp: MPath, path: str):
         out.append(f"[{mp.end_code or 'FFFE'}:{mp.end_group or 'MudPilot'}:{mp.end_label}]")
     out.append(f"{mp.start_hash}:{mp.end_hash}:{len(mp.steps)}:-1:0:{mp.needed_item}::")
     out += [s.to_line() for s in mp.steps]
-    with open(path, "w", encoding="latin-1", newline="\r\n") as f:
-        f.write("\n".join(out) + "\n")
+    # (bug hunt 2026-12-06, path_import_sweep: a name with a character latin-1 hasn't got — 'Tidepool – full', a pasted
+    #  dash — raised after the file was opened, leaving it empty. Encoded first; such a character becomes '?')
+    data = ("\r\n".join(out) + "\r\n").encode("latin-1", "replace")
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 def read_rooms_md(path: str) -> list[dict]:
@@ -195,14 +198,27 @@ def find_mp_files(folder: str) -> list[str]:
 
 
 # ---------------------------------------------------------------- resolving
+def _own_move(move) -> str:
+    """The room command inside a party step: '@party go portal' → 'go portal' (the @party part is for the followers;
+    the walker sends both). (bug hunt 2026-12-06, path_import_sweep: matched as written, no MME exit took it, so 16 NPP
+    '@party go portal' paths didn't match at all and 32 others only by a guessed bridge.) A direction stays as written:
+    in all 3 library files with one ('@party w', '.@party e') the recorded leader stood still — only the party moved."""
+    mv = (move or "").strip()
+    if mv.lstrip(".").lower().startswith(("@party ", "@do ")):
+        inner = clean_move(mv)
+        return mv if norm_dir(inner) else inner
+    return mv
+
+
 def _advance(world: WorldDB, room, step: Step):
     if step.dir:
         return world.neighbor(room, step.dir)
+    mv = _own_move(step.move)
     # raw command: find a text/action exit whose command matches
     r = world.room(room)
-    if not r:
+    if not r or not mv:
         return None
-    cmd = step.move.lower()
+    cmd = mv.lower()
     for ex in r.exits.values():
         if ex.accepts(cmd):
             return ex.to
@@ -224,7 +240,7 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     if hint and hint in starts:
         starts.remove(hint)
         starts.insert(0, hint)
-    best, best_score, best_bridges = None, -1, []
+    best, best_score, best_bridges, best_end = None, -1, [], False
     for st in starts:
         cur, rooms, score, bridges, slips = st, [], 0, [], 0
         for i, s in enumerate(mp.steps):
@@ -247,8 +263,9 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
                         break
                     slips += 1
             nxt = _advance(world, cur, s)
-            word = ((s.move or "").strip().lower().split() or [""])[0]
-            if nxt is None and not s.dir and (any_room or word in NOT_MOVES):
+            nxt = _scatter_to(world, cur, s, mp.steps[i + 1].hash if i + 1 < len(mp.steps) else mp.end_hash, nxt)
+            word = (_own_move(s.move).lower().split() or [""])[0]   # ('@party eq phoenix feather': '' — a command)
+            if nxt is None and not s.dir and (any_room or not word or word in NOT_MOVES):
                 nxt = cur                                # a command, not a move: still here (no bridge spent)
                 #  (2026-11-29: also 'i' / 'l' / 'look' — MegaMUD paths end with them; never bridged anywhere)
             if nxt is None and len(bridges) < 6:
@@ -261,9 +278,14 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
                     bridges.append((cur, s.move, nxt, h == s.hash or any_room))
             rooms.append((cur, nxt))
             cur = nxt
-        if len(rooms) == len(mp.steps) and (score, -len(bridges)) > (best_score, -len(best_bridges)):
-            best, best_score, best_bridges = rooms, score, bridges
-            if score == len(mp.steps) and not bridges:
+        # (bug hunt 2026-12-06, path_import_sweep: look-alike starts that match every step — the NPP's portal rooms,
+        #  all DCF55500, each portal going somewhere else — were told apart by nothing: the first won, and NPPVMPNP
+        #  'went' to 1/2685, not its end room 16/9504. The one that ends in a room with the path's end hash wins)
+        last = rooms[-1][1] if rooms else None
+        end_ok = bool(last and world.room(last) and world.room(last).mega_hash == mp.end_hash)
+        if len(rooms) == len(mp.steps) and (score, end_ok, -len(bridges)) > (best_score, best_end, -len(best_bridges)):
+            best, best_score, best_bridges, best_end = rooms, score, bridges, end_ok
+            if score == len(mp.steps) and not bridges and end_ok:
                 break
     if not best:
         mp.resolved = False
@@ -289,6 +311,23 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     mp.resolve_note = f"{best_score}/{len(mp.steps)} steps exact" + (
         f", {len(best_bridges)} move(s) MME doesn't have" if best_bridges else "")
     return True
+
+
+def _scatter_to(world, cur, step, want, nxt):
+    """A move that drops you somewhere random in a range (the asylum's n/s/e/w, 9/1291's portal with a low ability):
+    MME's one fixed exit is only one of the rooms it can land in. The room in that range with the next step's hash —
+    (path_import_sweep 2026-12-06: APORSPST was recorded landing in 9/1310; MME's 'go portal' is 9/1424)."""
+    if nxt is not None and world.room(nxt) and world.room(nxt).mega_hash == want:
+        return nxt
+    sc = (getattr(world, "scatter", None) or {}).get(cur) or ()
+    if not sc or want == ANY_ROOM:
+        return nxt
+    mv = _own_move(step.move)
+    d = step.dir or norm_dir(mv)
+    for e, _gate in sc:
+        if (e.dir == d if d else e.accepts(mv)) and world.room(e.to) and world.room(e.to).mega_hash == want:
+            return e.to
+    return nxt
 
 
 def _room_action(world: WorldDB, room, move) -> bool:
@@ -410,16 +449,27 @@ def anchor_path(world: WorldDB, mp: MPath, j: int, room) -> bool:
     Walks forward (wrapping for loops) checking each step's hash. Returns success."""
     n = len(mp.steps)
     order = list(range(j, n)) + (list(range(0, j)) if mp.is_loop else [])
-    cur, assigned = room, []
+    cur, assigned, slips = room, [], 0
     for i in order:
         s = mp.steps[i]
         r = world.room(cur) if cur else None
         any_room = s.hash.upper() == ANY_ROOM        # (bug hunt 2026-11-29, coverage: as resolve_path — a 'hide gold'
-        if not r or (not any_room and r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK")):
-            return False                             #  step broke every re-anchor of its loop)
+        if not r:                                    #  step broke every re-anchor of its loop)
+            return False
+        if not any_room and r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK"):
+            # (bug hunt 2026-12-06: as resolve_path — a recording slip or two where MME's exit is there)
+            if i == j or slips >= min(_MAX_SLIPS, n // 10) or _advance(world, cur, s) is None:
+                return False
+            slips += 1
         nxt = _advance(world, cur, s)
-        if nxt is None and any_room and not s.dir:
+        word = (_own_move(s.move).lower().split() or [""])[0]
+        if nxt is None and not s.dir and (any_room or not word or word in NOT_MOVES):
             nxt = cur                                # a command, not a move: still here
+            # (bug hunt 2026-12-06: as resolve_path — 'hide 500 gold' / 'stat' / 'i' with the room's own hash broke
+            #  every re-anchor of 20 library loops: WSPRLOOP, SPCWLOO2, CTL1LOOP, ELGRLOO2…)
+        elif s.room and tuple(s.room) == tuple(cur) and s.dest and nxt != s.dest:
+            # (path_import_sweep 2026-12-06: also a random drop resolve_path placed — the asylum, 9/1291's portal)
+            nxt = s.dest                             # a move MME hasn't got, already bridged by resolve_path from here
         assigned.append((i, cur, nxt))
         cur = nxt
     for i, a, b in assigned:

@@ -60,6 +60,12 @@ class BestCase:
                 "hmax": st.max_hp or 300, "mmax": st.max_ma or 0, "mreg": 0, "hreg": 0, "acc": 0, "crit": 0,
                 "dodge": 0, "rfir": 0, "rcol": 0, "rlit": 0, "rsto": 0, "rwat": 0}
         try:
+            # (calc_tools 2026-12-06: your real dodge, as Simulate counts it since sim_calibrate — it was 0 plus gear)
+            from .simulate import your_dodge
+            base["dodge"] = your_dodge(session)
+        except Exception:
+            pass
+        try:
             v = st.abil_value(145, "total")
             base["mreg"] = float(v[0]) if v else 0
         except Exception:
@@ -112,11 +118,14 @@ class BestCase:
         if key not in self._sim:
             best = (0, 0)
             try:
-                cands = list(s.spell_candidates())
+                # (calc_tools 2026-12-06: the spells the bot would cast — the Spells tab's list only with 'Choose spells
+                #  automatically' off, as Simulate — and the mana of every cast a round: magma's 6 casts cost 6x)
+                cands = list(s.spell_candidates()) if cfg.auto_spells else \
+                    [x for x in (s.spellbook.find(n) for n in cfg.attack_spells or []) if x]
                 rows = s.spellbook.evaluate(cands, mon, self.level, int(spc), cfg.spell_dmg_bonus) if cands else []
-                for sp, _r, eff, ratio, _c, _src in rows:
+                for sp, _r, eff, ratio, c, _src in rows:
                     if ratio >= cfg.spell_min_pct / 100 and eff > best[0]:
-                        best = (eff, int(sp.get("ManaCost") or 0))
+                        best = (eff, int(getattr(c, "mana", 0) or sp.get("ManaCost") or 0))
             except Exception:
                 pass
             self._sim[key] = best
@@ -134,23 +143,40 @@ class BestCase:
 
     def exp_hr(self, st) -> float:
         """Exp an hour against this area's monsters (one at a time, equally often) — for comparing kits."""
-        exp = secs = 0.0
+        exp = secs = lost = spent = 0.0
         hreg = max(0.2, st["hmax"] * 0.004 + st["hreg"] / 50)        # HP a second resting (rough)
         mreg = max(0.05, max(st["mmax"], 1) * 0.004 + st["mreg"] / 50)  # mana a second resting (rough)
+        ok = getattr(self, "_takes", None)
         for mon in self.mons:
             sd, sm = self._spell(mon, st["spc"]) if st["mmax"] else (0, 0)
             md = self._melee(mon, st)
             dmg, mana = (sd, sm) if sd >= md else (md, 0)
-            if dmg <= 0:
-                continue
-            rounds = math.ceil(mon["hp"] / dmg)
+            rounds = math.ceil(mon["hp"] / dmg) if dmg > 0 else 0
             hp_lost = self._hits(mon, st) * rounds
-            if hp_lost >= st["hmax"]:
-                continue                                # you'd die: this kit can't take this one
-            rest = hp_lost / hreg + (mana * rounds) / mreg if st["mmax"] else hp_lost / hreg
+            if dmg <= 0 or hp_lost >= st["hmax"]:
+                # you'd die / can't hurt it: this kit can't take this one. (calc_tools 2026-12-06: it used to just
+                # leave the monster out — a kit that couldn't take the slow, tough one scored higher than one that
+                # could; one the kit you wear takes is still in the area, so a kit that can't is no good here)
+                if ok is not None and mon["num"] in ok:
+                    return 0.0
+                continue
             exp += float(mon.get("exp") or 0)
-            secs += rounds * ROUND_SECS + rest + WALK_SECS
+            secs += rounds * ROUND_SECS + WALK_SECS
+            lost += hp_lost
+            spent += mana * rounds
+        # HP and mana come back during the same rest: the longer of the two, not both (calc_tools 2026-12-06)
+        secs += max(lost / hreg, spent / mreg if st["mmax"] else 0.0)
         return exp * 3600 / secs if secs else 0.0
+
+    def takes(self, st) -> set:
+        """The monsters this kit can kill without dying (one at a time)."""
+        out = set()
+        for mon in self.mons:
+            sd, _sm = self._spell(mon, st["spc"]) if st["mmax"] else (0, 0)
+            dmg = max(sd, self._melee(mon, st))
+            if dmg > 0 and self._hits(mon, st) * math.ceil(mon["hp"] / dmg) < st["hmax"]:
+                out.add(mon["num"])
+        return out
 
     # ------------------------------------------------------------ search
     def _candidates(self):
@@ -190,6 +216,7 @@ class BestCase:
             return {"error": "No monsters to size up in this area."}
         kit = {slot: g for slot, g in self.worn.items() if slot in G.SLOTS}
         weapon = self.weapon
+        self._takes = self.takes(self.stats(kit, weapon))
         now_hr = self.exp_hr(self.stats(kit, weapon))
         self.progress("Looking through every item you could use…")
         cands = self._candidates()
