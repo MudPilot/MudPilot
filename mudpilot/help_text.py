@@ -120,6 +120,12 @@ Thanks also to Phrixas for pMUD.
 • One file comes straight from pMUD: mudpilot/bundled/megamud_messages.md (pMUD's MegaMUD messages import, with its decoding of the flag bits).
 • Used with his blessing.
 
+Thanks also to Tehshortbus for MudPlay — github.com/Tehshortbus/MudPlay (MIT licence).
+
+• Several features were built after studying MudPlay: auto-train, the spell-scroll errand, carried lights for dark rooms, Camp lairs, hang-up item pickup, item charge counts, the step-by-step guides and chest offload.
+• Some of its formulas were ported: shop prices, training cost, spell usability and stat breaks. Its notes on how MajorMUD behaves helped fix bugs.
+• Its copyright and MIT licence notice are in THIRD_PARTY_NOTICES.txt.
+
 License: MudPilot is free software under the GNU General Public License v3.0 (the LICENSE file; source at github.com/MudPilot/MudPilot)."""),
 ]
 

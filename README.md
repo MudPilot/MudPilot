@@ -12,6 +12,8 @@ Big thanks to **syntax53** for **MajorMUD Explorer (MME)** ([github.com/syntax53
 
 Thanks also to **Phrixas** for **pMUD**. Several of MudPilot's features were designed after studying how pMUD does them: the Go to walker, the gather rules for info commands, @spawn boss timers, area-spell safety, Enter on Tick, NoHang, the stall watchdog, room reports, the walked routes for puzzle areas, and the debug bundle. One file comes straight from pMUD: `mudpilot/bundled/megamud_messages.md` (pMUD's MegaMUD messages import, with its decoding of the flag bits). Used with his blessing.
 
+Thanks to **Tehshortbus** for **MudPlay** ([github.com/Tehshortbus/MudPlay](https://github.com/Tehshortbus/MudPlay), MIT licence). Several of MudPilot's features were built after studying MudPlay: auto-train, the spell-scroll errand, carried lights for dark rooms, Camp lairs, hang-up item pickup, item charge counts, the step-by-step guides and chest offload. Some of its formulas were ported: shop prices, training cost, spell usability and stat breaks. Its notes on how MajorMUD really behaves helped find and fix bugs. MudPlay's copyright and MIT licence notice are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
 MudPilot ships **truststore** by Seth Michael Larson (MIT licence, `mudpilot/_vendor/truststore/LICENSE`) so update checks and reports use your operating system's own certificate check.
 
 ## License

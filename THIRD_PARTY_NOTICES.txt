@@ -1,0 +1,40 @@
+MudPilot — third-party notices
+==============================
+
+MudPilot is GPL-3.0 (see LICENSE). It includes or is derived in part from the following MIT-licensed work.
+
+------------------------------------------------------------------------------
+MudPlay — https://github.com/Tehshortbus/MudPlay
+------------------------------------------------------------------------------
+Several MudPilot features were built after studying MudPlay, and some of its formulas were ported to Python:
+shop buy/sell prices (mudpilot/shoptrips.py, mudpilot/chestloot.py), training cost and the @ptrain party-training
+messages (mudpilot/training.py), spell usability (mudpilot/scrolls.py) and stat breaks (mudpilot/statbreaks.py).
+Features modelled on it: auto-train, the spell-scroll errand, carried lights for dark rooms, Camp lairs (Auto-Lair),
+hang-up item pickup, item charge counts, the step-by-step guides and chest offload. MajorMUD behaviour notes from its
+CHANGELOG / GAME_MECHANICS were used to find and fix MudPilot bugs.
+
+MIT License
+
+Copyright (c) 2026 Tehshortbus
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+truststore — see mudpilot/_vendor/truststore/LICENSE (MIT, Seth Michael Larson)
+------------------------------------------------------------------------------

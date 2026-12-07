@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.41
+
+- **Credits: MudPlay.** Thanks to Tehshortbus for MudPlay (github.com/Tehshortbus/MudPlay, MIT licence): several MudPilot features were built after studying it and a few of its formulas were ported. The credit is in the README, Help → Credits and the About box; the MIT notice is in THIRD_PARTY_NOTICES.txt, which now ships with every download (with LICENSE).
+
 ## 0.8.227.40
 
 - **Rest gear can't kill you any more.** Swapping into the regen set at very low HP took off rings and wristbands that add max HP, and the drop finished a badly hurt character off. Max-HP gear now stays on when taking it off would bring you near zero, and a ring or wrist swap counts the moment both are off.

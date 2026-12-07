@@ -3556,6 +3556,12 @@ class App:
         ttk.Label(f, text="Thanks also to Phrixas for pMUD: several of MudPilot's features were designed after studying "
                           "how pMUD does them, and its MegaMUD messages import comes straight from pMUD.",
                   style="Muted.TLabel", justify="center", wraplength=420).pack(pady=(8, 0))
+        ttk.Label(f, text="Thanks also to Tehshortbus for MudPlay (MIT): several features were built after studying it and "
+                          "some of its formulas were ported (see THIRD_PARTY_NOTICES.txt).",
+                  style="Muted.TLabel", justify="center", wraplength=420).pack(pady=(8, 0))
+        lk2 = ttk.Label(f, text="github.com/Tehshortbus/MudPlay", style="Muted.TLabel", cursor="hand2")
+        lk2.pack()
+        lk2.bind("<Button-1>", lambda e: __import__("webbrowser").open("https://github.com/Tehshortbus/MudPlay"))
         ttk.Label(f, text="Free software under the GNU GPL v3.0 — github.com/MudPilot/MudPilot", style="Muted.TLabel",
                   justify="center", wraplength=420).pack(pady=(8, 0))
         ttk.Button(f, text="OK", style="Accent.TButton", command=d.destroy).pack(pady=(14, 0))

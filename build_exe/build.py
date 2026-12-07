@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
 WORK = os.path.join(HERE, "work")
 DIST = os.path.join(SRC, "dist")
-GUIDES = ("MudPilot Setup Guide.pdf", "MudPilot Setup Guide.docx")
+GUIDES = ("MudPilot Setup Guide.pdf", "MudPilot Setup Guide.docx", "LICENSE", "THIRD_PARTY_NOTICES.txt")
 WIN = os.name == "nt"
 MAC = sys.platform == "darwin"
 # (macOS: not plain "MudPilot", which a Mac disk sees as the same name as the mudpilot/ folder beside it)
