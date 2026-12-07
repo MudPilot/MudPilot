@@ -434,6 +434,20 @@ class Session:
             cb.fetch = None
             if f.get("phase") == "going" and f.get("room"):
                 self.bot.call_off_goto(f["room"], f"Not going after {f['name']} ({why})")
+                # (postmerge review 12-06: the hang-up's stop() left Rego — and a restart's resume.json — on the Go to
+                #  that room, the loop only in the fetch: Rego walked back into the room we got out of, loop lost)
+                r = getattr(self.bot, "resume", None) or {}
+                if r.get("target") and tuple(r["target"]) == tuple(f["room"]):
+                    back = f.get("back")
+                    if back and back[0] == "goto":
+                        from types import SimpleNamespace
+                        self.bot.resume = {"path": SimpleNamespace(title=f"Go to {back[1][0]}/{back[1][1]}"),
+                                           "loop": False, "after": back[2] if len(back) > 2 else None,
+                                           "target": tuple(back[1])}
+                    elif back:
+                        self.bot.resume = {"path": back[0], "loop": True, "after": None, "target": None}
+                    else:
+                        self.bot.resume = f.get("resume_before")
             self.log(f"Comeback: not going after {f['name']} any more ({why})")
 
     def send_exit_cmd(self):

@@ -112,6 +112,15 @@ class Timeline:
         s, cfg = self.s, self.s.settings
         now = now or time.time()
         t0 = now - 60
+        # (hunt 12-06 evening_logs: mortally wounded at 15:24:05, 'dead' only at 15:27:59 — the last 60 s were all
+        #  '[HP=-22]' and the replay said 'the fight started at -3% HP'. Go back to where HP dropped below 1)
+        down = None
+        for h in reversed(self.hp):
+            if h[1] is None or h[1] > 0:
+                break
+            down = h[0]
+        if down is not None and down - 60 < t0:
+            t0 = max(down - 60, now - 900)
         lines = [(t, x) for t, x in self.screen if t >= t0]
         hp = sorted(h for h in self.hp if h[0] >= t0)
         hits = []

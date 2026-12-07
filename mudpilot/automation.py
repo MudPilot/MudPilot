@@ -433,10 +433,20 @@ class Automation:
         except Exception:
             keep = set()
         keep |= self.manual_kept()                   # (0.8.227.10: what you put on yourself stays on 10 min)
+        # (hunt 12-06 evening_logs: never take +max HP gear off when it would leave us near 0 HP — PVE died at 38 HP
+        #  of its own rest swap — nor, resting up for a dangerous lair / to full, more of it than that target allows)
+        hp_room = max_loss = None
+        if st.max_hp and st.hp is not None:
+            hp_room = st.hp - max(50, st.max_hp // 10)
+            dh = getattr(self, "_danger_hp", 0) if self.walking else 0
+            full = getattr(self, "_rest_full", False) or time.time() - getattr(self, "_msg_rest_full", 0) < 600
+            if kind != "med" and (dh or full):
+                target = 100 if full else max(float(cfg.rest_until_hp or 0), float(dh))
+                max_loss = st.max_hp * (100 - min(100.0, target)) / 100
         from . import gearswap
         try:
             on, back, notes = gearswap.plan(self.s.world, st.carrying, w_hp, w_mana, st.level or cfg.char_level,
-                                            keep=keep)
+                                            keep=keep, hp_room=hp_room, max_loss=max_loss)
         except Exception as ex:
             self.log(f"Regen gear: {ex}")
             return [], []
@@ -7769,6 +7779,11 @@ class Automation:
             return False                       # (0.8.225, logs: nor under the mana line — we'd sit straight back down,
                                                #  with a full gear swap each way: 186 times on PVE in a day)
         need_hp, need_ma = self._shortfall()
+        dh = getattr(self, "_danger_hp", 0) if self.walking else 0
+        if dh and self.st.max_hp:
+            # (hunt 12-06 evening_logs: 'Danger ahead — resting to 100% HP' got up at 93% on the tick, gear back on,
+            #  then sat straight back down for the same lair — 3 full regen-gear swaps in 20 s, PVE 14:19)
+            need_hp = max(need_hp, dh - self.st.hp_pct())
         g_hp, g_ma = rc.gain("hp"), rc.gain("ma")
         if (need_hp and (not g_hp or need_hp > g_hp / 2)) or (need_ma and (not g_ma or need_ma > g_ma / 2)):
             return False

@@ -50,7 +50,7 @@ def _abils(world, name):
     return g
 
 
-HP_REGEN, MANA_REGEN, MIN_LEVEL = 123, 145, 135     # MME ability numbers
+HP_REGEN, MANA_REGEN, MIN_LEVEL, MAX_HP = 123, 145, 135, 88     # MME ability numbers
 
 
 def _val(g, *keys):
@@ -69,10 +69,15 @@ def regen_score(g, w_hp, w_mana) -> float:
     return w_hp * _val(g, HP_REGEN) + w_mana * _val(g, MANA_REGEN)
 
 
-def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = None, keep=()):
+def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = None, keep=(),
+         hp_room: float | None = None, max_loss: float | None = None):
     """([commands to put the regen set on], [commands to put your fighting set back], [notes]).
     keep: worn items that must stay on (0.8.227.8: the phoenix feather in a room that sears you) — their slot is
-    left alone."""
+    left alone.
+    hp_room: HP you can lose while the swap goes on (None = no limit); max_loss: max HP the regen set may cost
+    (None = no limit). Hunt 12-06 evening_logs: Miserable PVE at 38 HP after a wraith spider fight took off the
+    platinum ring (+10 max HP), phoenix feather (+25) and sunstone wristband (+25) to rest — HP 38 → 28 → 3 → -22,
+    mortally wounded, dead. And a 'rest to 100% before a lair' in a set worth 60 max HP less can't get there."""
     keep = {str(n).strip().lower() for n in (keep or ()) if n}
     worn, pack = parse_carrying(carrying)
     gear = {}
@@ -97,6 +102,8 @@ def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = N
         cands.setdefault(code_slot[g["Worn"]], []).append(n)
     pre, post, notes = [], [], []
     score = lambda n: regen_score(g_of(n), w_hp, w_mana)
+    mhp = lambda n: _val(g_of(n), MAX_HP)
+    lost = 0.0                                           # max HP the swaps so far took off
     for slot, extra in cands.items():
         if slot in ("weapon hand", "worn", "everywhere", "nowhere"):
             continue                                     # never swap the weapon or quest trinkets
@@ -117,6 +124,16 @@ def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = N
             continue
         free = max(0, n_slots - len(have))
         for a, b in zip(off, on):
+            # a two-slot swap takes 'a' off before 'b' goes on: for a moment you're without both
+            dip = lost + (mhp(a) if n_slots > 1 else max(0.0, mhp(a) - mhp(b)))
+            net = mhp(a) - mhp(b)
+            if net > 0 or dip > lost:
+                if (hp_room is not None and dip >= hp_room) or (max_loss is not None and lost + net > max_loss):
+                    notes.append(f"kept {a} on ({mhp(a):+g} max HP; HP too low to swap it)" if
+                                 hp_room is not None and dip >= hp_room else
+                                 f"kept {a} on ({mhp(a):+g} max HP; resting to more HP than the swap leaves)")
+                    continue
+            lost += net
             if n_slots > 1:
                 pre += [f"remove {a}", f"eq {b}"]
                 post += [f"remove {b}", f"eq {a}"]

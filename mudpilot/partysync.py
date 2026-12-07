@@ -295,6 +295,11 @@ class PartySync:
             # they've (re)started: a new MudPilot knows nothing about us — tell them again on the next tick
             self._told_me = {k: v for k, v in getattr(self, "_told_me", {}).items() if k != sender.lower()}
             self.__dict__.setdefault("_told_sb", {}).pop(sender.lower(), None)
+            if (self.sneakby_from or "").lower() == sender.lower():
+                # (sneak_by2 hunt 2026-12-06: a restarted leader only says 'sneakby on' again — never 'off' for a word
+                #  it doesn't know it sent. One that came back in Fight, or whose loop turned Sneak by off before we
+                #  answered its hi, left us holding fire the whole loop)
+                self.sneakby_from = None
             self._me_checked = 0
             return f"mpsync ok {__version__} tune{self._my_lvl()}"
         if a.startswith("lvl"):

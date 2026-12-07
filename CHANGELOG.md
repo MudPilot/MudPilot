@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.40
+
+- **Rest gear can't kill you any more.** Swapping into the regen set at very low HP took off rings and wristbands that add max HP, and the drop finished a badly hurt character off. Max-HP gear now stays on when taking it off would bring you near zero, and a ring or wrist swap counts the moment both are off.
+- **"Danger ahead — resting to 100% HP" rests stay down.** The rest used to stand up at the normal "rest until" line, then sit back down, swapping gear each time. Rests like this one also keep your max-HP gear on, so 100% can be reached.
+- **No false "character died" stop** from a chat line that mentions dying ("how'd you die lol").
+- **The death replay covers the whole bleed-out**, starting a minute before HP dropped below 1.
+- **Go to plans fast again.** 0.8.227.39 added a class check for the Grand Hallway's class filter rooms, which made the first big Go to take several seconds longer to plan. It's back to a fraction of a second.
+- **A hang-up mid-comeback doesn't send Rego back into the room you ran from.** Rego goes back to your loop (or the Go to you were on) instead.
+- **Followers fight again after their leader restarts.** A follower could keep holding fire for a whole loop, thinking the leader was still sneaking by.
+
 ## 0.8.227.39
 
 - **New: a Basic page in Settings.** The everyday settings on one page, MegaMUD style: character, combat (melee, jumpkick or spells), heals, blesses, rest, party, loot and safety. Everything else is still on the Advanced tabs, each Basic section has a "more…" link to its tab, and a search box finds any setting by name.

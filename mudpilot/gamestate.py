@@ -118,6 +118,10 @@ COMBAT_ON_RE = re.compile(r"\*Combat Engaged\*", re.I)
 COMBAT_OFF_RE = re.compile(r"\*Combat Off\*", re.I)
 DEATH_RE = re.compile(r"you (?:are|have been) (?:dead|killed|slain)|you die\b(?! (?:down|off)\b)", re.I)
 # ('The flames enveloping you die down!' / 'The insects biting and stinging you die off.' are spells wearing off)
+# the board's echo of a chat command you typed: 'gos … how'd you die in pyramid lol' (hunt 12-06 evening_logs: Dan's
+# gossip stopped Miserable PVE's Go to with 'Stopped: character died' at 892/1032 HP, 12:13)
+TALK_ECHO_RE = re.compile(r"^\s*(?:gos(?:sip)?|say|sa|tel(?:epath)?|br(?:oadcast)?|bg|gangpath|yell|auc(?:tion)?|"
+                          r"emote|me)\s|^\s*(?:/\w+|['\"])", re.I)
 REST_ON_RE = re.compile(r"you are now (?:resting|meditating)|you begin (?:resting|meditating)", re.I)
 ARRIVE_RE = re.compile(r"into the room|just arrived|arrives? from|enters? the room|"
                        r"(?:leaves|moves|runs|wanders) (?:to the )?(?:north|south|east|west|up|down)|"
@@ -998,7 +1002,8 @@ class GameState:
         if REST_ON_RE.search(text):
             self.resting = True
         md = DEATH_RE.search(text)
-        if md and '"' not in text[:md.start()]:      # (0.8.202: never words inside quotes — someone's speech)
+        if md and '"' not in text[:md.start()] and not TALK_ECHO_RE.match(text):
+            # (0.8.202: never words inside quotes — someone's speech; nor the echo of something you said)
             self.dead = True
             self.deaths += 1
             self.in_combat = False

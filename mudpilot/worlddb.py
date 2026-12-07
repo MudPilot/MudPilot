@@ -1959,15 +1959,25 @@ class WorldDB:
         cache = self.__dict__.setdefault("_bounce_cls", {})
         b = cache.get(room)
         if b is None:
+            # (goto_regress 2026-12-06: the spell's branches per (spell, map), not per room — 13,638 spell rooms share
+            #  190 of them, and running each room's textblock cost the first big Go to ~3.8 s here, 2x a cold refusal)
+            sc = self.__dict__.setdefault("_bounce_sp", {})
+            outs = sc.get((sp, room[0]))
+            if outs is None:
+                outs = []
+                try:
+                    from . import mmetext
+                    for req, _ch, to, _op in mmetext.run(getattr(self, "textblocks", {}) or {}, self.spells,
+                                                         [f"cast {int(sp)}"], room[0]):
+                        if to and req.get("classes") and not any(req.get(k) for k in self.BOUNCE_ONLY):
+                            outs.append((tuple(to), frozenset(req["classes"])))
+                except Exception:
+                    pass
+                sc[(sp, room[0])] = outs
             b = set()
-            try:
-                from . import mmetext
-                for req, _ch, to, _op in mmetext.run(getattr(self, "textblocks", {}) or {}, self.spells,
-                                                     [f"cast {int(sp)}"], room[0]):
-                    if to and tuple(to) != tuple(room) and req.get("classes") and                             not any(req.get(k) for k in self.BOUNCE_ONLY):
-                        b |= set(req["classes"])
-            except Exception:
-                pass
+            for to, cl in outs:
+                if to != tuple(room):
+                    b |= cl
             b = cache[room] = frozenset(b)
         return bool(b & mine)
 
