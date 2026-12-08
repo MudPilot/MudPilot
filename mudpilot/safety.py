@@ -446,6 +446,11 @@ class Safety:
                            "straight back out")
                 return
             self._party_relog = None
+            try:
+                if self.s.pageback.wait(reason):
+                    return                       # at the menu: a party member may page us back in (pageback.py)
+            except Exception:
+                pass
             self.s.hold_realm = True
             self.s._want_connected = False
             self.hung_up_until = float("inf")

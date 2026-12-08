@@ -4484,6 +4484,26 @@ class App:
         ttk.Entry(r2, textvariable=self._var("afk_message"), width=16).pack(side="left", padx=4)
         ttk.Label(r2, text="Refused-command reply").pack(side="left", padx=(10, 0))
         ttk.Entry(r2, textvariable=self._var("remote_fail_msg"), width=30).pack(side="left", padx=4)
+        pb = ttk.LabelFrame(f, text="Bring back in by page (after a low-HP hang-up in a party)", padding=6)
+        pb.pack(fill="x", pady=(6, 0))
+        p1 = ttk.Frame(pb)
+        p1.pack(fill="x")
+        self._check(p1, "page_back", "Wait at the BBS menu for a party member's page (players ticked 'hangup' above may "
+                                     "bring me back with @bringback)").pack(side="left")
+        p2 = ttk.Frame(pb)
+        p2.pack(fill="x", pady=(4, 0))
+        ttk.Label(p2, text="Wait up to").pack(side="left")
+        ttk.Spinbox(p2, from_=5, to=480, width=5, textvariable=self._var("page_wait_mins")).pack(side="left", padx=4)
+        ttk.Label(p2, text="minutes").pack(side="left")
+        p3 = ttk.Frame(pb)
+        p3.pack(fill="x", pady=(4, 0))
+        ttk.Label(p3, text="Send a page").pack(side="left")
+        ttk.Entry(p3, textvariable=self._var("page_cmd"), width=26).pack(side="left", padx=4)
+        ttk.Label(p3, text="A page looks like").pack(side="left", padx=(10, 0))
+        ttk.Entry(p3, textvariable=self._var("page_recv"), width=44).pack(side="left", padx=4)
+        ttk.Label(pb, text="For boards that word pages differently: {userid}, {where} and {message} stand for the parts. "
+                           "To bring someone back yourself, type @bringback <name>.", style="Muted.TLabel",
+                  wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
         self.refresh_remote()
         return f
 

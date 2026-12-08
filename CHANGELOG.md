@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.45
+
+- **New: bring a party member back in by page.** When a party member hangs up at low HP, it now reconnects and waits at the BBS menu (up to 60 minutes) instead of going offline, if it lets someone @relog it (Remote tab, "hangup"). Once the monster's dead, that player types `@bringback <name>` and a BBS page brings it back into the realm. If monsters are still in the room, it hangs straight back up. The page only works for that character in that realm (one account can have the same name in the PVE and PVP realms), only from the user ID that player's MudPilot shared, and only once. Settings → Remote → "Bring back in by page": on/off, how long to wait, and the page command and page wording, for boards that word pages differently.
+
 ## 0.8.227.44
 
 - **Update one MudPilot and the others follow.** When you update a MudPilot and restart into the new version, your other characters on the same PC and the MudPilots in your party update too. Each one shows a 20-second countdown ("Not now" stops it), then restarts at a safe moment and logs back in. They only ever install GitHub's newest official release, and only if it's newer than what they have. Settings → Other: "When one of your MudPilots updates, update this one too" (on by default).

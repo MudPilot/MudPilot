@@ -89,6 +89,10 @@ class PartySync:
                 me["cls"] = cls
             elif k:
                 me[k] = int(v)
+        for k_ in ("uid", "rk"):                     # BBS user ID + realm, for '@bringback' (pageback.py)
+            mu = re.search(r"\b" + k_ + r"=(\S+)", text or "")
+            if mu:
+                me[k_] = mu.group(1)[:40]
         km = re.search(r"\bkit=([\d.]*)", text or "")
         if km:
             # the items each walker needs their own of that they carry (the golden idol): routing a party (0.8.190)
@@ -152,6 +156,10 @@ class PartySync:
                 ks = getattr(s.world, "kit_item_set", None)
                 kit = ks() if ks else s.world.carry_item_set()
                 bits.append("kit=" + ".".join(str(n) for n in sorted(set(held) & set(kit))))
+        except Exception:
+            pass
+        try:
+            bits += s.pageback.my_bits()             # BBS user ID + realm, for '@bringback' (pageback.py)
         except Exception:
             pass
         return " ".join(b for b in bits if b)

@@ -722,6 +722,10 @@ class Settings:
     events: list = field(default_factory=list)
     # walking
     refresh_secs: int = 6
+    page_back: bool = True               # low-HP hang-up in a party: wait at the menu for a member's page (pageback.py)
+    page_wait_mins: int = 60
+    page_cmd: str = "/p {userid} {message}"                          # how this board sends a page
+    page_recv: str = "{userid} is paging you from {where}: {message}"   # how a page shows up here
     update_others: bool = True           # updating one MudPilot updates the others here / in the party (20 s to say no)
     idle_refresh_secs: int = 480         # standing idle (bank, town): just a keep-alive Enter this often (Dan, 2026-12-07)
     step_timeout: int = 10

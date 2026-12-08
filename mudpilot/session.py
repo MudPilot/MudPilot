@@ -143,6 +143,8 @@ class Session:
         self.partysync = PartySync(self)
         from .updatesync import UpdateSync
         self.updatesync = UpdateSync(self)
+        from .pageback import PageBack
+        self.pageback = PageBack(self)
         from .pathshare import PathShare
         self.pathshare = PathShare(self)             # send / take paths over telepath
         from .gearwatch import GearWatch
@@ -524,6 +526,11 @@ class Session:
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
             return
+        mb = re.match(r"^\s*@bringback\s+(\S+)\s*$", cmd or "", re.I) if not from_bot else None
+        if mb:
+            # (pageback.py) never sent to the game as typed: it pages the member's BBS user ID
+            self.log(self.pageback.bring_back(mb.group(1)))
+            return
         if from_bot and getattr(self, "_at_login", False) and not self._entered:
             # still at the BBS login / menus since connecting: nothing automatic goes out (login_reconnect hunt
             # 2026-12-06: a comeback search left over from before a hang-up sent 'pro' between the user name and the
@@ -852,6 +859,10 @@ class Session:
         self._last_poll = now
         if lp and now - lp > 45:
             self._woke_up(now - lp)
+        try:
+            self.pageback.tick()
+        except Exception:
+            pass
         while not self._bg.empty():
             try:
                 self._bg.get_nowait()()
@@ -1545,6 +1556,10 @@ class Session:
             self._comeback_hp_until = until
 
     def _line(self, segs):
+        try:
+            self.pageback.on_line(plain(segs))      # a page to come back in (also at the BBS menu)
+        except Exception as ex:
+            self.log(f"Page back: {ex}")
         self.state.feed_line(segs)
         rr = getattr(self, "routerec", None)
         if rr is not None and rr.mode:
