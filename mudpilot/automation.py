@@ -4006,14 +4006,18 @@ class Automation:
         if held_fight and self.ready("held_fight_said", 30):
             # 0.8.224 (Dan): held / engulfed with Combat off — you can't walk away, so fight back
             self.log("Held and being hit with Combat off — fighting back")
-        if (cfg.auto_combat or held_fight) and mobs and not self._step_flag("NOATTACK"):
+        no_attack_room = self._no_attack_room()
+        fmobs = self._leave_alone(mobs)               # (jeweled vipers: never, unless someone's pinned — Dan, 12-08)
+        if mobs and not fmobs:
+            no_attack_room = True                     # only monsters we leave alone here: walk on, even being bitten
+        if (cfg.auto_combat or held_fight) and fmobs and not self._step_flag("NOATTACK") and not no_attack_room:
             if in_range or (being_hit and cfg.defend_out_of_range) or held_fight:
-                if self.attack_last_hold(mobs, being_hit):
+                if self.attack_last_hold(fmobs, being_hit):
                     return
-                if self.fight(mobs) is not False:
+                if self.fight(fmobs) is not False:
                     return
                 # (0.8.201, bug hunt: False = only monsters the weapon can't hurt here — carry on / walk on)
-        if st.in_combat and not ((not cfg.auto_combat or self._rushing() or self._sneak_running())
+        if st.in_combat and not ((not cfg.auto_combat or self._rushing() or self._sneak_running() or no_attack_room)
                                  and self.walking and self.path):
             self.status = "In combat"
             return
@@ -5388,9 +5392,13 @@ class Automation:
         if rec and any(t.get("melee") and t["monster"] == (rec.get("name") or "").lower()
                        for t in (getattr(self.s.world, "room_tasks", None) or {}).values()):
             return ""                                # the floating key: spells don't touch it — melee only
+        name = (rec.get("name") or "").lower() if rec else ""
+        if name and name not in ms:
+            from .board_fixes import MELEE_ONLY
+            if name in MELEE_ONLY:
+                return ""                            # (jeweled viper: immune to magic — Dan, 12-08)
         if not rec or not ms:
             return None
-        name = (rec.get("name") or "").lower()
         if name in ms:
             return (ms[name] or {}).get("spell", "")
         from .spelltune import family
@@ -8599,8 +8607,11 @@ class Automation:
         seq = st.view_seq
         if getattr(self, "_entry_seq", None) == seq:
             return False
-        if self._step_flag("NOATTACK") or (st.max_hp and st.hp_pct() < max(cfg.heal_pct, cfg.rest_below_hp)):
+        if self._step_flag("NOATTACK") or self._no_attack_room() or (st.max_hp and st.hp_pct() < max(cfg.heal_pct, cfg.rest_below_hp)):
             return False                       # hurt: heal / rest rules decide first
+        mobs = self._leave_alone(mobs)
+        if not mobs:
+            return False
         self._entry_seq = seq
         self._cool["cast"] = 0
         self._cool["attack"] = 0
@@ -8887,6 +8898,45 @@ class Automation:
         self.idx = r["begin"]
         self._resends, self._expect_seq = (None, 0), None
         self.st.pending.clear()
+        return True
+
+    def _must_fight_here(self) -> bool:
+        """Can't walk away: held / knocked down / pinned ourselves, or a party member is held."""
+        member_held = time.time() < getattr(self, "_member_down_until", 0) or             "member down" in (getattr(self, "holds", None) or {})
+        return bool(member_held or self._pinned() or self._held_now())
+
+    def _leave_alone(self, mobs):
+        """mobs less the ones nobody attacks (board_fixes.LEAVE_ALONE — jeweled vipers), unless we must fight here."""
+        from .board_fixes import LEAVE_ALONE
+        if not mobs or not any(((m[1] or {}).get("name") or m[0] or "").lower() in LEAVE_ALONE for m in mobs):
+            return mobs
+        if self._must_fight_here():
+            return mobs
+        keep = [m for m in mobs if ((m[1] or {}).get("name") or m[0] or "").lower() not in LEAVE_ALONE]
+        if self.ready("leave_alone_said", 30):
+            self.log("Leaving the jeweled vipers alone (immune to magic, not worth it) — fighting them only if "
+                     "someone's pinned")
+        return keep
+
+    def _no_attack_room(self) -> bool:
+        """A room nobody attacks in (board_fixes.NO_ATTACK_ROOMS — the jungle's snake pit), walking or following:
+        straight through. Fight only when you can't get out (held / knocked down / pinned) or a party member is held."""
+        from .board_fixes import NO_ATTACK_ROOMS
+        k = self.st.room
+        want = NO_ATTACK_ROOMS.get(k) if k else None
+        if not want:
+            return False
+        r = self.s.world.room(k)
+        if not r or (r.name or "") != want:
+            return False
+        member_held = time.time() < getattr(self, "_member_down_until", 0) or \
+            "member down" in (getattr(self, "holds", None) or {})
+        if member_held or self._pinned() or self._held_now():
+            if self.ready("no_attack_fight_said", 20):
+                self.log(f"{r.name}: {'a party member is held' if member_held else 'can’t get out'} — fighting here")
+            return False
+        if self.st.view and self.st.view.monsters and self.ready("no_attack_said", 30):
+            self.log(f"{r.name} ({k[0]}/{k[1]}): never fighting here — straight through")
         return True
 
     def _step_flag(self, name) -> bool:

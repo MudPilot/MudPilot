@@ -706,10 +706,15 @@ class Session:
             # cursor-drawn box may never send its marker as a line (0.8.200)
             self.begin_form_hold()
             self.leave_realm("training stats")
-        if self.state.sneaking and (self._casts(cmd) or self._sits(cmd) or SEARCH_CMD_RE.match(cmd or "")):
+        breaks = self._casts(cmd) or self._sits(cmd) or SEARCH_CMD_RE.match(cmd or "")
+        if breaks:
             # casting breaks a sneak: sneak again before the next step. So does searching (12-08 report: after
-            # 'search' x2 the next step went without 'sn' — every other room unsneaked)
+            # 'search' x2 the next step went without 'sn' — every other room unsneaked). Noted with the time, so an
+            # 'Attempting to sneak...' answer to an earlier 'sn' doesn't switch it back on (gamestate)
             self.state.sneaking = False
+            self.state.sneak_broken_at = time.time()
+        elif (cmd or "").strip().lower() in {"sn", "sneak", (self.settings.sneak_cmd or "sn").strip().lower()}:
+            self.state.sneak_sent_at = time.time()
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
         self.routerec.note_sent(cmd)

@@ -115,6 +115,20 @@ def prefer_via(world, start, route, route_fn):
 # Dan, 2026-10-28: into the Necromancer's catacombs — drink a potion of levitation in Mossy Cave, Waterfall
 ADD_EXITS = {((3, 1), "U"): ((9, 1009), "(Text: use potion of levitation)", 992)}
 
+# rooms nobody attacks in, walking or following (Dan, 2026-12-08): the jungle's snake pit, Abandoned Temple hallway —
+# it spawns up to 3 snakes a round, you'll never clear it, and every walk to the far side has to go through. Run
+# straight through; fight only when you can't move or a party member is held. Clearing what follows you out is fine.
+# (room, its MME name — so another board's map with the same numbers isn't caught)
+NO_ATTACK_ROOMS = {(16, n): "Abandoned Temple, Hallway" for n in range(1406, 1411)}
+
+# monsters spells don't touch, whatever MME's numbers say: melee only unless you've set a spell for it yourself
+# (Game Data → Monsters). Dan, 2026-12-08: the snake pit's jeweled vipers are immune to magic.
+MELEE_ONLY = {"jeweled viper"}
+
+# monsters nobody attacks at all, in the pit or out of it — only when someone's pinned or a party member is held
+# (Dan, 2026-12-08: "ideally not killing jeweled vipers at all unless someone is pinned and it's necessary")
+LEAVE_ALONE = {"jeweled viper"}
+
 PROGRESS_SECS = 900                   # forget how far through a segment we were after this long
 
 TASKS = {

@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.53
+
+- **The jungle's snake pit: straight through, no fighting.** In the Abandoned Temple hallway (16/1406-1410), which spawns snakes faster than anyone can kill them, nobody attacks: leaders walk on even while bitten, and followers don't join in. MudPilot fights there only when you can't get out (held, knocked down, pinned) or a party member is held. Whatever follows you out is fought as usual.
+- **Jeweled vipers are left alone.** They're immune to magic and not worth the trouble, so they're never attacked unless someone's pinned or held; then it's melee only. (Set a spell for them in Game Data → Monsters to change that.)
+- **Fixed: a follower stopped sneaking after a fight.** Two causes: a heal sent right after `sn` broke the sneak, but the game's "Attempting to sneak..." reply that came afterwards switched it back on; and follow moves were never checked for the "Sneaking..." line. Now the heal wins, and a follow room that comes in without "Sneaking..." means the follower sneaks again.
+
 ## 0.8.227.52
 
 - **Fixed: one attack spell cast at everything.** If Attack spells held something that isn't a spell you know (a stray letter, say), every monster was treated as "magical — your usual spells can't hurt it" and your strongest spell (divine fury, for a missionary) went out at all of them. Now MudPilot melees and says once in the log that none of your Attack spells is a spell you know.

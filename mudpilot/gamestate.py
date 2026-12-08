@@ -692,8 +692,12 @@ class GameState:
             self.exp_line_new = True                 # (the session tells a waiting @level)
         low = text.lower()
         if "attempting to sneak" in low and "don't think you're sneaking" not in low:
-            self.sneaking = True
+            # (12-08, Revolution: 'sn' then a heal in the same breath — the heal broke the sneak, but this answer came
+            #  after it and said sneaking; ten follow rooms went unsneaked. A cast/sit/search sent after the 'sn' wins)
+            sb, ss = getattr(self, "sneak_broken_at", 0), getattr(self, "sneak_sent_at", 0)
+            self.sneaking = not (ss and sb >= ss and time.time() - sb < 5)
             self.sneak_fails = 0
+            self._follow_check = False            # (a follow room before this 'sn' says nothing about now)
         elif SNEAK_FAIL_RE.search(text) or "*combat engaged*" in low or SIT_RE.search(text):
             # (sitting down ends a sneak too — the next move arrives without "Sneaking...": 2026-12-06 rest_heal hunt,
             #  party Miserable's waiting-on-the-party meditates between Sneak by steps, 261 of 270 unsneaked)
@@ -703,8 +707,18 @@ class GameState:
                 self.sneak_fail_at = time.time()
         if SNEAK_BANNER_RE.match(text):
             self._sneak_banner = True
+            if getattr(self, "_follow_check", False):
+                self._follow_banner_got = True
+                self._follow_sneak_seen = True    # this board prints "Sneaking..." on follow moves too
         mf = FOLLOW_RE.search(text)
         if mf:
+            # a follow move while sneaking shows "Sneaking..." just after its room (Paradigm). The last follow move
+            # that didn't = the sneak is gone: say so, and the follower sneaks again (12-08: Revolution followed ten
+            # rooms unsneaked till Dan @do sn'd him — only our own moves were checked)
+            if getattr(self, "_follow_check", False) and self.sneaking and \
+                    not getattr(self, "_follow_banner_got", False) and getattr(self, "_follow_sneak_seen", False):
+                self.sneaking = False
+            self._follow_check, self._follow_banner_got = True, False
             d = norm_dir(mf.group(1) or "")
             # we were moved by the party leader: the next room shown is one step that way. It goes first in the queue:
             # the game prints the banner and the new room together, so a look/peek still waiting for its answer
