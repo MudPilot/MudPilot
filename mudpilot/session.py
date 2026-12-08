@@ -7,6 +7,8 @@ import shutil
 import re
 import time
 
+SEARCH_CMD_RE = re.compile(r"^\s*sea(?:r(?:c(?:h)?)?)?(?:\s|$)", re.I)     # 'search', 'sea', 'search north'
+
 from . import config
 from .ansi import AnsiStream, plain
 from .automation import Automation
@@ -704,8 +706,10 @@ class Session:
             # cursor-drawn box may never send its marker as a line (0.8.200)
             self.begin_form_hold()
             self.leave_realm("training stats")
-        if self.state.sneaking and (self._casts(cmd) or self._sits(cmd)):
-            self.state.sneaking = False              # casting breaks a sneak: sneak again before the next step
+        if self.state.sneaking and (self._casts(cmd) or self._sits(cmd) or SEARCH_CMD_RE.match(cmd or "")):
+            # casting breaks a sneak: sneak again before the next step. So does searching (12-08 report: after
+            # 'search' x2 the next step went without 'sn' — every other room unsneaked)
+            self.state.sneaking = False
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
         self.routerec.note_sent(cmd)
@@ -898,6 +902,8 @@ class Session:
                 self.on_partial(self.ansi.cur)
             elif kind == "closed":
                 self._on_closed(data)
+        if getattr(self.settings, "show_round_damage", False):
+            self._round_note(now)
         self._reconnect_tick()
         self._dead_line_tick()
         self._quiet_line_tick()
@@ -1110,6 +1116,22 @@ class Session:
         """Every reconnect_delay seconds (60), for as long as MudPilot is open — no back-off: when the internet
         comes back after an outage we want to be in within a minute, not up to 5 later."""
         return max(10, int(self.settings.reconnect_delay or 60))
+
+    def _round_note(self, now):
+        """Settings → Combat → 'Show my damage at the end of each round' (Dan, 12-08): a '» Round: …' line on the
+        screen, scrolling with the rest; the prompt that was showing goes back under it."""
+        try:
+            txt = self.combatlog.round_note(now)
+        except Exception:
+            return
+        if not txt:
+            return
+        from .ansi import Style
+        segs = [(txt, Style(6, True))]
+        self.on_line(segs)
+        self.web.add_line(segs)
+        if self.ansi.cur:
+            self.on_partial(self.ansi.cur)
 
     def _reconnect_tick(self):
         if not (self._want_connected and not self.telnet.connected and self.settings.auto_reconnect

@@ -1179,6 +1179,9 @@ class App:
         self._check(f, "manual_override", "Hands off a monster you attack or cast at yourself — until combat's off 2 "
                     "rounds with nothing from you, or 4 rounds since your last attack").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._check(f, "show_round_damage", "Show my damage at the end of each round on the screen "
+                    "(a line like '» Round: 245 damage · 3 hits, 1 miss · took 40')").grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
         ttk.Label(f, text="Only evil (hostile) monsters are attacked — good ones (guards, the mayor) and neutral ones (wild turkey, "
                           "shopkeepers) are left alone, using MME's data. "
                           "Anything that attacks you is always fought back.", style="Muted.TLabel",

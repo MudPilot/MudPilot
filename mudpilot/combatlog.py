@@ -115,7 +115,8 @@ class CombatLog:
         if r is None or now - r["last"] > ROUND_GAP:
             if r is not None:
                 self._close_round()
-            r = self._round = {"t": now, "last": now, "mon": mon, "done": 0, "taken": 0, "hp0": st.hp, "hp1": st.hp}
+            r = self._round = {"t": now, "last": now, "mon": mon, "done": 0, "taken": 0, "hp0": st.hp, "hp1": st.hp,
+                               "hits": 0, "crits": 0, "misses": 0, "noted": None}
         r["last"] = now
         r["done"] += done
         r["taken"] += taken
@@ -140,6 +141,30 @@ class CombatLog:
             m["rounds"] += 1
             m["round_dmg"] += r["done"]
 
+    NOTE_AFTER = 0.5         # a round's lines come in one burst: half a second after the last one, it's over
+
+    def round_note(self, now=None):
+        """The '» Round: …' line for Settings → Combat → 'Show my damage at the end of each round' — once per round,
+        half a second after its last line (None = nothing to show yet)."""
+        r = self._round
+        now = time.time() if now is None else now
+        if not r or now - r["last"] < self.NOTE_AFTER:
+            return None
+        sig = (r["done"], r["taken"], r.get("hits", 0), r.get("misses", 0))
+        if r.get("noted") == sig or not (r["done"] or r.get("hits") or r.get("misses")):
+            return None                     # (only monsters swinging at you: not your round)
+        r["noted"] = sig
+        bits = []
+        h, c, mi = r.get("hits", 0), r.get("crits", 0), r.get("misses", 0)
+        if h:
+            bits.append(f"{h} hit{'s' if h != 1 else ''}" + (f" ({c} crit{'s' if c != 1 else ''})" if c else ""))
+        if mi:
+            bits.append(f"{mi} miss{'es' if mi != 1 else ''}")
+        out = f"» Round: {r['done']} damage" + (" · " + ", ".join(bits) if bits else "")
+        if r["taken"]:
+            out += f" · took {r['taken']}"
+        return out
+
     def feed_line(self, text: str):
         t = (text or "").strip()
         if not t or t.startswith("["):
@@ -158,6 +183,7 @@ class CombatLog:
             mm["spell_hits"] += 1
             mm["spell_dmg"] += dmg
             self._tick_round(_base(mon), done=dmg)
+            self._round["hits"] += 1
             return
         m = MY_HIT_RE.match(t)
         if m and not t.lower().startswith(("you gain", "you lose", "you cast")):
@@ -174,11 +200,14 @@ class CombatLog:
             elif kind == "surprise":
                 mm["bs"] += 1
             self._tick_round(_base(mon), done=dmg)
+            self._round["hits"] += 1
+            self._round["crits"] += kind == "critically"
             return
         m = MY_MISS_RE.match(t)
         if m and "damage" not in t.lower():
             self._mob(m.group(1))["misses"] += 1
             self._tick_round(_base(m.group(1)))
+            self._round["misses"] += 1
             return
         ms = MON_SPELL_RE.match(t)
         m = MON_HIT_RE.match(t) if not ms else None

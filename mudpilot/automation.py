@@ -3986,7 +3986,7 @@ class Automation:
             self.bless_msgs_tick()
         if cfg.auto_bless and self.buffs_tick(mobs, in_range):
             return
-        if cfg.auto_bless and self.x.party_bless_tick():
+        if cfg.auto_bless and not self._bless_keeps_sneak() and self.x.party_bless_tick():
             return
         # 2d. the room task's item on the floor (the golden lion key): grab it before fighting anything else here.
         # PVE, 2026-10-28: killed the floating key, then cast at an undead priest — the key was gone by the time
@@ -5855,7 +5855,8 @@ class Automation:
             self._hidden_seq = st.view_seq
             self.send(cfg.hide_cmd)
             return True
-        if cfg.auto_search and st.room and not self.x.in_any_stash(st.room):
+        if cfg.auto_search and st.room and not self.x.in_any_stash(st.room) and not st.in_combat                 and not (st.view and st.view.monsters):
+            # (Dan, 12-08: search a room only once it's cleared — not with monsters still standing in it)
             # (never a stash room: searching turns the hidden stash into loot — 0.8.201, bug hunt)
             # every room, once (Search each room × times): hidden gold and items (Dan, 2026-11-07). Hidden exits on
             # the way are searched by the walker whatever this says ('search north' till it's found — _search_gate)
@@ -6644,6 +6645,13 @@ class Automation:
     PRELUDE_RE = re.compile(r"makes a quick grasping gesture|speaks a vile word|begins to chant|raises (?:its|his|her) "
                             r"(?:arms|hands)|eyes begin to glow|gathers? (?:its|dark) power", re.I)
 
+    def _bless_keeps_sneak(self) -> bool:
+        """Dan, 12-08: casting a bless breaks a sneak, and the game won't let you sneak again with a monster in the
+        room — so while sneaking, no blesses in a room with monsters (sneaking past them). They go up in the next
+        clear room, and the walker sneaks again before the step after."""
+        st = self.st
+        return bool(st.sneaking and not st.in_combat and st.view and st.view.monsters)
+
     def buffs_tick(self, mobs, in_range) -> bool:
         st, cfg = self.st, self.cfg
         if self.hurrying() and not getattr(self.x, "_following", None):
@@ -6687,6 +6695,8 @@ class Automation:
         # mid-fight: only just after a round has gone off, so the attack is armed again before the next one
         # and no round is lost (casting a bless takes you out of combat)
         window_ok = not st.in_combat or self.just_after_round()
+        if self._bless_keeps_sneak():
+            return False
         for b in buffs:
             if st.in_combat and not (cfg.bless_in_combat or b.get("in_combat")):
                 continue

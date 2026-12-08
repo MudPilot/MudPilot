@@ -492,6 +492,7 @@ class Settings:
     hangup_if_naked: bool = True        # hang up if your inventory shows nothing worn or wielded
     bless_while_resting: bool = False
     bless_in_combat: bool = True
+    show_round_damage: bool = False         # a '» Round: N damage …' line on the screen after each round (Dan, 12-08)
     spell_mana: dict = field(default_factory=dict)   # spell number -> your own mana cost (Game Data → Spells)
     late_round_spells: str = "slep"     # partial-round spells: cast in the last seconds of the round (Dan, 2026-10-30)
     late_round_secs: float = 2.0

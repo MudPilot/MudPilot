@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.51
+
+- **Fixed: every other room walked unsneaked after searching.** Searching breaks a sneak in the game, but MudPilot still thought it was sneaking, so the step after a room's searches went out without `sn`. It sneaks again before every step now.
+- **Rooms are searched only once they're cleared.** With monsters still in the room (or a fight going on), Search each room waits; once it's clear it searches, then sneaks and moves on.
+- **No blesses while sneaking past monsters.** A bless breaks a sneak, and the game won't let you sneak again with a monster in the room. While sneaking, blesses (Priority ones too) wait for the next room with no monsters, and MudPilot sneaks again before the next step.
+- **New: show your damage each round.** Settings → Combat → *Show my damage at the end of each round on the screen* (off by default) prints a line like `» Round: 420 damage · 2 hits (1 crit), 1 miss · took 40` on the screen after each round, scrolling with the rest of the text.
+
 ## 0.8.227.50
 
 - **Chat on the phone page.** A **Chat** button at the top of a character's page opens a chat box: gossip, telepaths, says, gangpaths, broadcasts and auctions as they come in, coloured by channel, with the last few hours already there. A red count on the button shows new lines while the box is closed. Pick a channel and type to talk; tap someone's name to telepath them back. Reading works on any paired phone; sending needs "Allow control from the phone" ticked, like the other controls. On a phone the chat fills the screen; on a PC it opens as a panel in the corner.
