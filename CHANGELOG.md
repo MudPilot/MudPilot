@@ -4,6 +4,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 ## 0.8.227.52
 
+- **Fixed: one attack spell cast at everything.** If Attack spells held something that isn't a spell you know (a stray letter, say), every monster was treated as "magical — your usual spells can't hurt it" and your strongest spell (divine fury, for a missionary) went out at all of them. Now MudPilot melees and says once in the log that none of your Attack spells is a spell you know.
 - **Fixed: Run turning Combat back on partway.** The Manual/Auto mode defaults (applied whenever a walk starts or stops) quietly switched Combat back on during a Run — e.g. picking Run again mid-walk — so it stopped to fight on the way. A Run or Sneak trip now keeps Combat as set until the trip's over; the mode defaults still apply to everything else.
 
 ## 0.8.227.52

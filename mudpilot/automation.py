@@ -4101,6 +4101,13 @@ class Automation:
         sb, cfg, st = self.s.spellbook, self.cfg, self.st
         from .spells import spell_kind
         usual = self.s.spell_candidates() if cfg.auto_spells else             [sb.find(x) for x in (cfg.attack_spells or []) if sb.find(x)]
+        if not cfg.auto_spells and not usual:
+            # 12-08 report: Attack spells held just 'a' (not a spell). With no usual spell at all, every monster looked
+            # "magical — your usual spells can't hurt it" and divine fury went out at everything. No spell set = melee
+            if cfg.attack_spells and self.ready("bad_attack_spells", 600):
+                self.log(f"Attack spells {', '.join(map(str, cfg.attack_spells))!s} — none of them is a spell you know; "
+                         "meleeing (Settings → Combat → Attack spells)")
+            return None
         usual = [sp for sp in usual if sp.get("Number") not in sb.refused and spell_kind(sp) in (None, "single")]
         if any(not sb.useless(rec, sp) for sp in usual):
             # one of your single-target spells CAN hurt it (switched on or not) — the usual choice came up empty for
