@@ -23,6 +23,7 @@ Security (default deny, like the Remote tab):
 from __future__ import annotations
 
 import glob
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -116,6 +117,28 @@ def _segs(segs) -> list:
     return out
 
 
+class _Server(ThreadingHTTPServer):
+    """(Dan, 2026-12-07: "Pair a phone isn't working") Windows let two MudPilots both listen on 8770 — Python's
+    servers ask for SO_REUSEADDR, which on Windows means 'share the port' — so the phone reached Buddy's page with
+    the code Miserable showed. One port per MudPilot: exclusive on Windows, plain bind elsewhere."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def _pair_file() -> str:
+    """The pairing code waiting to be typed, shared by every MudPilot on this PC (sibling data folders), so a code
+    shown in one works on any of their pages. Only a salted hash is kept, for 5 minutes."""
+    return os.path.join(os.path.dirname(os.path.abspath(config.DATA_DIR)), "phone-pair.json")
+
+
+def _code_hash(code: str, salt: str) -> str:
+    return hashlib.sha256((salt + ":" + (code or "").strip()).encode()).hexdigest()
+
+
 # ---------------------------------------------------------------- the part the main thread owns
 class WebRemote:
     def __init__(self, session):
@@ -185,12 +208,36 @@ class WebRemote:
         c = f"{secrets.randbelow(1000000):06d}"
         self.code = {"code": c, "until": time.time() + CODE_SECS, "tries": 0}
         get_key(create=True)
+        salt = secrets.token_hex(8)
+        self._write_pair({"h": _code_hash(c, salt), "salt": salt, "until": self.code["until"], "tries": 0})
         self.s.log("Phone page: pairing code shown (good for 5 minutes)")
         return c
+
+    def code_live(self, c: str) -> bool:
+        """The code shown in Settings is still waiting (not used, burnt or expired — here or on another MudPilot)."""
+        d = self._read_pair()
+        return bool(d) and time.time() < float(d.get("until") or 0) and d.get("h") == _code_hash(c, d.get("salt", ""))
+
+    def _read_pair(self):
+        return _read_json(_pair_file())
+
+    def _write_pair(self, d):
+        p = _pair_file()
+        try:
+            if d is None:
+                if os.path.exists(p):
+                    os.remove(p)
+                return
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(d, f)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
 
     def forget_phones(self) -> bool:
         ok = bool(new_key())
         self.code = None
+        self._write_pair(None)
         self.s.log("Phone page: every paired phone forgotten — pair again to watch" if ok
                    else "Phone page: couldn't make a new key (Credential Manager)")
         return ok
@@ -225,7 +272,7 @@ class WebRemote:
             ports = ([last] if last else []) + [p for p in range(PORT_BASE, PORT_BASE + PORT_SPAN) if p != last]
         for p in ports:
             try:
-                srv = ThreadingHTTPServer((addr, p), _Handler)
+                srv = _Server((addr, p), _Handler)
             except OSError:
                 continue
             srv.daemon_threads = True
@@ -375,17 +422,21 @@ class WebRemote:
         now = time.time()
         if self.blocked.get(ip, 0) > now:
             return ""
-        c = self.code
-        if not c or now > c["until"]:
+        d = self._read_pair()
+        if not d or now > float(d.get("until") or 0):
             self._fail(ip, now)
             return ""
-        if not hmac.compare_digest(c["code"].encode(), (code or "").strip().encode()):
-            c["tries"] += 1
-            if c["tries"] >= CODE_TRIES:
+        if not hmac.compare_digest(str(d.get("h", "")).encode(), _code_hash(code, d.get("salt", "")).encode()):
+            d["tries"] = int(d.get("tries") or 0) + 1
+            if d["tries"] >= CODE_TRIES:
+                self._write_pair(None)
                 self.code = None
                 self.s._bg.put(lambda: self.s.log("Phone page: pairing code used up by wrong tries — make a new one"))
+            else:
+                self._write_pair(d)
             self._fail(ip, now)
             return ""
+        self._write_pair(None)
         self.code = None
         self.s._bg.put(lambda: self.s.log(f"Phone page: a phone paired from {ip}"))
         return get_key(create=True)
@@ -640,6 +691,24 @@ def _combat_mode(cfg) -> str:
     return "run" if not getattr(cfg, "auto_combat", True) else "sneak" if getattr(cfg, "sneak_by", False) else "fight"
 
 
+def _peer_target(folder: str):
+    """(addr, port) of another MudPilot's phone page on this PC, by its data folder name ('data-Buddy'), or None."""
+    if not folder or not folder.startswith("data") or any(c in folder for c in "/\:."):
+        return None
+    here = os.path.abspath(config.DATA_DIR)
+    if folder == os.path.basename(here):
+        return None
+    web = _read_json(os.path.join(os.path.dirname(here), folder, "control", "web.json")) or {}
+    try:
+        port = int(web.get("port") or 0)
+    except (TypeError, ValueError):
+        return None
+    addr = str(web.get("addr") or "")
+    if web.get("off") or not port or not bind_ok(addr):
+        return None
+    return addr, port
+
+
 def _read_json(p):
     try:
         with open(p, encoding="utf-8") as f:
@@ -681,6 +750,36 @@ class _Handler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         self._send(code, json.dumps(obj, separators=(",", ":")).encode("utf-8"))
 
+    def _relay(self, body=None) -> bool:
+        """(Dan, 2026-12-07: "any way to have all MudPilot instances share the same one?") One page for every
+        MudPilot on this PC: a request for another character (X-MudPilot-Peer: its data folder) is passed on to that
+        MudPilot's own page here on the PC, key and all — so one address, one home-screen icon, every character.
+        True = handled (relayed or refused)."""
+        peer = (self.headers.get("X-MudPilot-Peer") or "").strip()
+        if not peer:
+            return False
+        tgt = _peer_target(peer)
+        if peer == os.path.basename(os.path.abspath(config.DATA_DIR)):
+            return False
+        if not tgt:
+            self._json(503, {"error": "that MudPilot's phone page isn't on", "ok": False,
+                             "msg": "that MudPilot's phone page isn't on"})
+            return True
+        import urllib.request
+        import urllib.error
+        req = urllib.request.Request(f"http://{tgt[0]}:{tgt[1]}{self.path}", data=body,
+                                     method=self.command if self.command != "HEAD" else "GET",
+                                     headers={"X-MudPilot-Key": self.headers.get("X-MudPilot-Key", ""),
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                self._send(r.status, r.read(1 << 20))
+        except urllib.error.HTTPError as e:
+            self._send(e.code, e.read(1 << 16) or b"{}")
+        except (OSError, ValueError):
+            self._json(502, {"error": "couldn't reach that MudPilot", "ok": False, "msg": "couldn't reach that MudPilot"})
+        return True
+
     def do_GET(self):
         from . import webpage
         u = urlparse(self.path)
@@ -693,6 +792,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(404, b"not found", "text/plain")
         if not self.remote.auth_ok(ip, self.headers.get("X-MudPilot-Key", "")):
             return self._json(403, {"error": "not paired"})
+        if u.path != "/api/peers" and self._relay():
+            return
         if u.path == "/api/me":
             return self._json(200, self.remote.me())
         if u.path == "/api/screen":
@@ -723,6 +824,8 @@ class _Handler(BaseHTTPRequestHandler):
         if u.path == "/api/do":
             if not self.remote.auth_ok(ip, self.headers.get("X-MudPilot-Key", "")):
                 return self._json(403, {"error": "not paired"})
+            if self._relay(raw):
+                return
             try:
                 d = json.loads(raw.decode("utf-8") or "{}") or {}
                 a, v = str(d.get("a") or ""), str(d.get("v") or "")

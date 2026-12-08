@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.48
+
+- **Fixed: "Pair a phone" didn't work with more than one MudPilot on the PC.** On Windows, two MudPilots could both take the same phone page address, so your phone could reach a different MudPilot than the one showing the code, and the code was turned down. Each MudPilot now gets a port of its own, and a pairing code shown in any MudPilot works on any of their pages.
+- **One phone page for every character.** Open one address and you get a list of all the characters on that PC. Tap one to watch or control it right there, with no jumping to another address. One pairing and one home-screen icon cover them all.
+
 ## 0.8.227.47
 
 - **Bosses tab: a Last hunt column.** Every boss hunt now leaves a note of when it went and how it ended: killed, wasn't there (someone got it first?), not in any of its lairs, took too long, cancelled, or didn't go (too many steps away, or no route). While a hunt is under way it says "hunting it now". You no longer have to dig through the log to find out a hunt went out and missed.

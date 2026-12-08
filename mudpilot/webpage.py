@@ -25,6 +25,7 @@ HTML = r'''<!doctype html>
 </main>
 <main id="list" hidden>
   <header><h1>MudPilot</h1><span id="total" class="mut"></span></header>
+  <p class="mut small">Pick a character.</p>
   <div id="cards"></div>
   <p id="listmsg" class="mut small"></p>
 </main>
@@ -144,6 +145,7 @@ input.cmd{font-size:16px;letter-spacing:0;text-align:left;width:100%;padding:9px
 JS = r'''"use strict";
 let view = "list";
 let KEY = "";
+let PEER = "";            // another MudPilot on the PC (its data folder): this page passes its requests on
 try { KEY = localStorage.getItem("mpkey") || ""; } catch (e) {}
 (function takeHash() {
   const h = location.hash || "";
@@ -193,7 +195,7 @@ function pill(d) {
 
 async function api(path, opts) {
   const o = Object.assign({ cache: "no-store" }, opts || {});
-  o.headers = Object.assign({ "X-MudPilot-Key": KEY }, o.headers || {});
+  o.headers = Object.assign({ "X-MudPilot-Key": KEY }, PEER && path !== "/api/peers" ? { "X-MudPilot-Peer": PEER } : {}, o.headers || {});
   const r = await fetch(path, o);
   if (r.status === 403 && path !== "/api/pair") { show("pair"); throw new Error("not paired"); }
   if (!r.ok) throw new Error("HTTP " + r.status);
@@ -236,7 +238,12 @@ async function pollList(now) {
   }
   listT = setTimeout(pollList, 3000);
 }
+let lastList = "";
 function renderList(peers) {
+  const sig = JSON.stringify(peers.map((p) => [p.folder, p.name, p.fresh, p.connected, p.in_game, p.in_combat,
+    p.walking, p.exp_hr, p.room_name, p.status, p.leader, p.hp, p.max_hp, p.ma, p.max_ma, p.hp_pct, p.ma_pct, p.port]));
+  if (sig === lastList && $("cards").childElementCount) return;    // unchanged: don't redraw under your finger
+  lastList = sig;
   const box = $("cards");
   box.replaceChildren();
   let total = 0, on = 0;
@@ -264,9 +271,13 @@ function renderList(peers) {
   $("total").textContent = on ? on + " on · " + fmt(total) + "/hr" : "";
 }
 function openPeer(p) {
-  if (p.me) { show("char"); return; }
-  if (!p.port) { $("listmsg").textContent = (p.name || p.folder) + ": its phone page isn't on (tick it in that MudPilot's Settings)."; return; }
-  location.href = "http://" + location.hostname + ":" + p.port + "/#k=" + encodeURIComponent(KEY) + "&v=char";
+  if (!p.me && !p.port) { $("listmsg").textContent = (p.name || p.folder) + ": its phone page isn't on (tick it in that MudPilot's Settings)."; return; }
+  PEER = p.me ? "" : p.folder;
+  ME = {};
+  $("term").replaceChildren(); seq = 0; partialEl = null;
+  $("cname").textContent = p.name || p.folder;
+  $("toast").textContent = "";
+  show("char");
 }
 
 // ---------------------------------------------------------------- one character
@@ -468,7 +479,7 @@ function setFont(n) {
 setFont(fsize);
 $("fminus").addEventListener("click", () => setFont(fsize - 1));
 $("fplus").addEventListener("click", () => setFont(fsize + 1));
-$("back").addEventListener("click", () => show("list"));
+$("back").addEventListener("click", () => { PEER = ""; show("list"); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && view !== "pick") show(view); });
 
 show(KEY ? (view === "char" ? "char" : "list") : "pair");

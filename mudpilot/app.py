@@ -3222,7 +3222,7 @@ class App:
 
             def gone():
                 try:
-                    if self.s.web.code is None or self.s.web.code.get("code") != c:
+                    if not self.s.web.code_live(c):
                         code_lbl.configure(text="")
                     else:
                         code_lbl.after(2000, gone)
