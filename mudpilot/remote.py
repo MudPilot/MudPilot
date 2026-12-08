@@ -495,6 +495,7 @@ class RemoteControl:
         self._inv_tick()
         self._paced_tick()
         self._update_tick()
+        self._auto_update_tick()
         try:
             self.s.updatesync.tick()
         except Exception:
@@ -2224,7 +2225,55 @@ class RemoteControl:
             return "@update only by telepath"
         return self.start_update(s)
 
-    def start_update(self, s, quiet=False):
+    AUTO_FIRST, AUTO_EVERY = 300, 3600
+
+    def _auto_update_tick(self):
+        """(Dan, 2026-12-08) Settings → 'Update by itself': look for a new release 5 min after opening and then every
+        hour; when there is one, download it and take the same safe restart as @update / the Update button (waits out
+        fights, deadly rooms, the pyramid timer, PvP lair rooms; @stops the leader; resume.json). A version you said
+        Skip to is left alone. Off by default."""
+        now = time.time()
+        nxt = getattr(self, "_auto_next", None)
+        if nxt is None:
+            self._auto_next = now + self.AUTO_FIRST
+            return
+        if now < nxt or not getattr(self.s.settings, "auto_update", False):
+            return
+        self._auto_next = now + self.AUTO_EVERY
+        from . import updater
+        if getattr(self, "_upd", None) or not (updater.under_launcher() and updater.frozen()):
+            return
+        self.start_update("auto-update", quiet=True, skip=self.s.settings.update_skip or "", auto=True)
+
+    def _auto_hold(self):
+        """What an auto-update's restart waits for (Dan's rules: never on the way TO a boss; never while he's playing by hand).
+        A Go to may be heading for a boss — wait till it's done; a loop is fine (the safe restart resumes it)."""
+        b, st = self.s.bot, self.s.settings
+        if getattr(st, "hands_off", False):
+            return "Hands off is off"
+        if getattr(b, "walking", False) and getattr(b, "path", None) is not None and \
+                str(getattr(b.path, "title", "")).startswith("Go to "):
+            return "the Go to is done"
+        try:
+            if b.manual.active:
+                return "your hand fight is over"
+        except Exception:
+            pass
+        # (Dan, 2026-12-08: "have mudpilot stop on a non regen room too") — not in a lair (regen) room: a monster
+        # can spawn on us while we're logged out. Walking: the next plain room is a step or two off. Standing in one
+        # (idle, parked): give it 10 minutes, then go anyway
+        st_ = self.s.state
+        try:
+            r = self.s.world.room(st_.room) if st_.room else None
+        except Exception:
+            r = None
+        if r is not None and getattr(r, "lair", None):
+            u = getattr(self, "_upd", None) or {}
+            if getattr(b, "walking", False) or time.time() - u.setdefault("ready_t", time.time()) < 600:
+                return "we're out of this lair room"
+        return ""
+
+    def start_update(self, s, quiet=False, skip="", auto=False):
         """Check GitHub, download the newest release, restart into it (c_update, and updatesync's 'update with the
         others' — quiet: no telepath replies). Returns a reason it can't, or the status text."""
         from . import updater
@@ -2234,15 +2283,16 @@ class RemoteControl:
             return "can't update itself - it wasn't opened from its shortcut (the launcher)"
         if not updater.frozen():
             return f"runs from source (MudPilot.bat) - it's on {__version__}, update it by hand"
-        self._upd = {"by": s, "state": "checking", "t": time.time(), "quiet": quiet}
-        self.s.log(f"@update from {s}: checking for a newer MudPilot" if not quiet else
-                   "Update: checking for a newer MudPilot")
+        self._upd = {"by": s, "state": "checking", "t": time.time(), "quiet": quiet, "auto": auto}
+        if not auto:                    # (the hourly look says nothing unless there's something new)
+            self.s.log(f"@update from {s}: checking for a newer MudPilot" if not quiet else
+                       "Update: checking for a newer MudPilot")
         import threading
 
         def work(u=self._upd):
             try:
                 info = updater.check()
-                if not info:
+                if not info or (skip and info["version"] == skip):
                     u.update(state="current")
                     return
                 if not info.get("asset"):
@@ -2262,6 +2312,19 @@ class RemoteControl:
             return
         who, st = u["by"], u["state"]
         rep = (lambda *_a: None) if u.get("quiet") else self.reply
+        if u.get("auto") and st in ("current", "noasset", "failed"):
+            if st == "failed":
+                self.s.log(f"Auto-update: couldn't check for a new MudPilot ({u.get('why')}) — trying again in an hour")
+            self._upd = None
+            return
+        if u.get("auto") and st == "ready":
+            why = self._auto_hold()
+            if why:
+                if u.get("held") != why:
+                    u["held"] = why
+                    self.s.log(f"Auto-update: MudPilot {u['ver']} is downloaded — restarting into it once {why}")
+                return
+            who = "auto-update"
         if st == "current":
             self._upd = None
             self.s.log(f"@update from {who}: already on the newest MudPilot ({__version__})")

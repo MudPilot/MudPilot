@@ -697,6 +697,7 @@ class Settings:
     show_toolbar: bool = True
     update_check: bool = True           # ask GitHub for a newer release when MudPilot opens (nothing about you is sent)
     update_skip: str = ""               # a version you said Skip to
+    auto_update: bool = False           # (Dan, 2026-12-08) look every hour; install a new release by itself (safe restart)
     window_colour: str = ""             # title bar colour (Win 11) + strip: "" = picked from the data folder, or a name
     toolbar_order: list = field(default_factory=list)   # the toolbar's buttons as you dragged them ([] = default)
     toolbar_icons: bool = True           # MegaMUD-style icon buttons (hover for the name); off = text buttons          # the lock on the BBS tab's password box

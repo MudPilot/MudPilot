@@ -1742,6 +1742,9 @@ class App:
             row=99, column=0, columnspan=2, sticky="w")
         self._check(lf, "update_others", "When one of your MudPilots updates, update this one too (20 s pop-up to say "
                     "Not now)").grid(row=100, column=0, columnspan=2, sticky="w")
+        self._check(lf, "auto_update", "Update by itself: look every hour and install a new MudPilot at a safe moment "
+                    "(not mid-fight, not in a lair room, not on a Go to, not while Hands off is on)").grid(
+            row=101, column=0, columnspan=2, sticky="w")
         self._check(lf, "toolbar_icons", "Icon buttons like MegaMUD (off = text buttons; takes effect next start)").grid(
             row=7, column=0, columnspan=2, sticky="w")
         wc = ttk.Frame(lf)

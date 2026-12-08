@@ -440,6 +440,7 @@ class GameState:
         m = re.match(r"^(?:go\s+)?(\w+)$", low)
         if m and norm_dir(m.group(1)):
             self.pending.append(("move", norm_dir(m.group(1)), before))
+            self.move_sent_at = self._sent_at       # (a bless waits for this step's room while sneaking)
             self._sneak_banner = False
             self._sneak_move = True
             return
@@ -452,6 +453,7 @@ class GameState:
                 for ex in r.exits.values():
                     if ex.accepts(low):
                         self.pending.append(("move", c, before))
+                        self.move_sent_at = self._sent_at
                         return
         if low in ("rest", "sit"):
             pass

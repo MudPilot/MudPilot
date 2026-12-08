@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.54
+
+- **New: update by itself.** Settings → *Update by itself* (off by default): MudPilot looks for a new release 5 minutes after opening and then every hour, downloads it, and restarts into it at a safe moment — not mid-fight, not in a lair room (so nothing spawns while the party's logged out), not on a Go to, not while Hands off is on. It logs back in and carries on; your other MudPilots follow as usual. A version you chose to skip is left alone.
+- **New: Distances in the Goto list.** Search (say, "general store") and click *Distances*: the rooms shown (up to 25) are listed nearest first with their steps from here, using the same route planning as Go. Ctrl-click a few rooms to compare just those; measured rooms stay at the top while you search for something else, so you can compare different kinds of places. Preview route… and Go work on the one you pick.
+- **Fixed: `abil` sent over and over on stock boards.** A stock board's `abil` has no quest flags, so it's now read once a session there. And on every board, MudPilot's own junk drops and stashing no longer count as quest steps (each one used to set off another `abil`).
+- **Fixed: `pro` sent on stock boards.** Off Paradigm, `pro` shows your profile settings, not a room number — and it could go out in the middle of a fight. MudPilot no longer sends it there and goes by its room tracker; if you type `pro` and your board does answer with a room number, it's used again.
+- **Fixed: unlocking a door by hand made MudPilot open a different door.** After you typed `use white key s` at a locked south door, "You successfully unlocked the door." got `open north` — the last door MudPilot had picked itself. The door that gets opened is now the one the last key or pick command named, whoever typed it.
+- **Fixed: a bless cast mid-step broke a sneak.** Sneaking along a Go to, a bless could go out after the step but before the next room came in; when that room held monsters, the cast ended the sneak and they jumped you. While sneaking, blesses now wait until the room is in and clear.
+
 ## 0.8.227.53
 
 - **The jungle's snake pit: straight through, no fighting.** In the Abandoned Temple hallway (16/1406-1410), which spawns snakes faster than anyone can kill them, nobody attacks: leaders walk on even while bitten, and followers don't join in. MudPilot fights there only when you can't get out (held, knocked down, pinned) or a party member is held. Whatever follows you out is fought as usual.

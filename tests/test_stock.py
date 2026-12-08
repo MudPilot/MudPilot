@@ -27,7 +27,11 @@ def walking_then_pro():
     sent.clear()
     return b.locate_now("looks like other rooms")
 
-check("'pro' is asked on a board we know nothing about yet", walking_then_pro() and sent == ["pro"])
+check("stock board: 'pro' is never asked (Dan 12-08: it's the profile settings, sent mid-fight)",
+      not walking_then_pro() and not sent)
+s.world.paradigm = True                 # the rest: what its 'no effect' does on a board where it is asked
+b._no_locate = False
+check("'pro' is asked on Paradigm", walking_then_pro() and sent == ["pro"])
 gs.pending.append(("e", time.time()))
 b.note_line("Your command had no effect.")
 check(f"its 'no effect' isn't the step failing (no learned exit dropped {dropped}, queue kept {list(gs.pending)})",

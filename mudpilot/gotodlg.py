@@ -80,7 +80,8 @@ class Picker(tk.Toplevel):
         self.q.trace_add("write", lambda *a: self._schedule())
         fr = ttk.Frame(self)
         fr.pack(fill="both", expand=True, padx=8)
-        self.tree = ttk.Treeview(fr, show="tree", selectmode="browse")
+        # (extended: Ctrl-click a few rooms, then Distances compares just those — qzyphus 12-07)
+        self.tree = ttk.Treeview(fr, show="tree", selectmode="extended" if mode == "goto" else "browse")
         sb = ttk.Scrollbar(fr, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -111,6 +112,14 @@ class Picker(tk.Toplevel):
             ttk.Button(b, text="Run", style="Accent.TButton", command=self.go).pack(side="left")
         if mode == "goto":
             ttk.Button(b, text="Preview route…", command=self.preview).pack(side="left", padx=(6, 0))
+            db = ttk.Button(b, text="Distances", command=self.distances)
+            db.pack(side="left", padx=(6, 0))
+            try:
+                from .app import Tip
+                Tip(db, f"How many steps each room in the list is from here, nearest first (the first "
+                        f"{self.DIST_MAX} shown). Ctrl-click a few rooms first to compare just those.")
+            except Exception:
+                pass
         ttk.Button(b, text="Cancel", command=self.destroy).pack(side="left", padx=6)
         if mode == "goto":
             ttk.Button(b, text="Add a room…", command=self.add_here).pack(side="left", padx=(0, 6))
@@ -221,6 +230,8 @@ class Picker(tk.Toplevel):
 
     def _first(self):
         for g in self.tree.get_children():
+            if g == getattr(self, "_dist_gid", None):
+                continue                                 # (the measured list: Enter still goes to what you searched)
             kids = self.tree.get_children(g)
             if kids:
                 self.tree.selection_set(kids[0])
@@ -317,6 +328,8 @@ class Picker(tk.Toplevel):
         else:
             self.note.configure(text=f"{n} {'rooms' if self.mode == 'goto' else 'loops'}" + (" match" if q else "")
                                 + (f" · {extra} more in MME" if extra else ""))
+        if getattr(self, "_dist_res", None):
+            self._show_distances([])
         if q:
             self._first()
         else:
@@ -457,6 +470,103 @@ class Picker(tk.Toplevel):
             else:
                 bot.start_path(val, loop=True)
         self.destroy()
+
+    DIST_MAX = 25
+
+    def _shown_rooms(self):
+        """(iid, key, label) of every room row in the list, top to bottom, each room once."""
+        out, seen = [], set()
+
+        def walk(parent):
+            for iid in self.tree.get_children(parent):
+                if iid == getattr(self, "_dist_gid", None):
+                    continue                             # (already measured)
+                it = self._items.get(iid)
+                if it and it[0] == "room" and tuple(it[1]) not in seen:
+                    seen.add(tuple(it[1]))
+                    out.append((iid, tuple(it[1]), self.tree.item(iid, "text").strip()))
+                walk(iid)
+        walk("")
+        return out
+
+    def distances(self):
+        """qzyphus 12-07 ('multiple path preview'): the steps from here to each room the search shows — or to the
+        rooms you Ctrl-clicked — nearest first, in a group at the top. Capped at DIST_MAX so a bare list of every
+        room can't hang it. Same planner as Go (doors, items, danger), off the window's thread."""
+        here = self.s.state.room
+        if not here:
+            self.note.configure(text="Not sure which room you're in yet — look around and try again.")
+            return
+        rows = self._shown_rooms()
+        picked = [r for r in rows if r[0] in set(self.tree.selection())]
+        if len(picked) >= 2:
+            rows, how = picked, f"the {len(picked)} you picked"
+        elif not rows:
+            self.note.configure(text="Search for something first (e.g. general store), then Distances.")
+            return
+        else:
+            how = (f"the first {self.DIST_MAX} of {len(rows)} — search narrower for the rest"
+                   if len(rows) > self.DIST_MAX else f"{len(rows)} rooms")
+        rows = rows[:self.DIST_MAX]
+        bot = self.s.bot
+        self.note.configure(text=f"Measuring {len(rows)} routes…")
+
+        def fn(_ask):
+            old = getattr(bot, "_quiet_plan", False)
+            bot._quiet_plan = True                       # no 'careful — dangerous lair' line for each one
+            out = []
+            try:
+                for iid, key, label in rows:
+                    try:
+                        r = bot.plan_route(here, key, None)
+                    except Exception:
+                        r = None
+                    out.append((key, label, None if r is None else len(r)))
+            finally:
+                bot._quiet_plan = old
+            return out
+
+        def done(res, err):
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            if err is not None or not res:
+                self.note.configure(text=f"Couldn't measure: {err}" if err else "Nothing to measure")
+                return
+            self._show_distances(res, how)
+        from . import bgplan
+        bgplan.plan(self.s, fn, done=done, after=self.app.root.after)
+
+    def _show_distances(self, res, how=None):
+        """Measured rooms stay at the top while you search for something else and measure again — so a few general
+        stores and a few smithies end up in one nearest-first list (qzyphus: 'add a few destinations to compare')."""
+        keep = self.__dict__.setdefault("_dist_res", {})
+        for key, label, n in res:
+            keep[key] = (key, label, n)
+        old = getattr(self, "_dist_gid", None)
+        if old and self.tree.exists(old):
+            self.tree.delete(old)
+        res = sorted(keep.values(), key=lambda x: (x[2] is None, x[2] or 0))
+        if how is None:                                  # (re-shown after a new search: leave the selection be)
+            gid = self._dist_gid = self.tree.insert("", 0, text="📏 Nearest first — steps from here", open=True)
+            for key, label, n in res:
+                iid = self.tree.insert(gid, "end", text=f"   {n:>4} steps · {label}" if n is not None
+                                       else f"   no way · {label}")
+                self._items[iid] = ("room", key)
+            return
+        gid = self._dist_gid = self.tree.insert("", 0, text="📏 Nearest first — steps from here", open=True)
+        first = None
+        for key, label, n in res:
+            iid = self.tree.insert(gid, "end", text=f"   {n:>4} steps · {label}" if n is not None
+                                   else f"   no way · {label}")
+            self._items[iid] = ("room", key)
+            first = first or iid
+        self.tree.see(gid)
+        self._select(first)
+        ok = sum(1 for r in res if r[2] is not None)
+        self.note.configure(text=f"Measured {how}: {ok} reachable. Preview route… shows the way, Go walks it.")
 
     def preview(self):
         """'Preview route…' (0.8.208, Dan): the way it would take, with rooms to strike off before going."""

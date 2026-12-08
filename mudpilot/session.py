@@ -16,7 +16,10 @@ from .gamestate import GameState
 from .spells import SpellBook
 from .megamud_files import read_mp, resolve_path, find_mp_files, MPath, write_mp
 from .telnet import TelnetClient
-from .worlddb import WorldDB
+from .worlddb import WorldDB, norm_dir
+
+# a key or pick at a door: 'use white key s', 'pick north', 'unlock w' (the door the next unlock answer is for)
+UNLOCK_CMD_RE = re.compile(r"^\s*(?:use\s+\S.*?|pick(?:lock)?|unlock)\s+(\w+)\s*$", re.I)
 
 
 # Exits older versions learned from a MegaMUD path standing on a same-named twin (the step's hash didn't match the room).
@@ -664,6 +667,12 @@ class Session:
         if getattr(self, "chestloot", None) is not None:
             self.chestloot.note_send(cmd)            # 'open <chest>': read the pack before and after (chestloot.py)
         self.state.note_command(cmd)
+        mu = UNLOCK_CMD_RE.match(cmd or "")
+        if mu and norm_dir(mu.group(1)):
+            # 'use white key s' / 'pick north' — whoever typed it: the door "You successfully unlocked the door."
+            # answers for (12-08 report: the player keyed the south door and MudPilot sent 'open north', the
+            # last door it had picked itself)
+            self.bot._unlock_cmd = (norm_dir(mu.group(1)), time.time())
         self.chat.note_sent(cmd, from_bot)
         self.stats.note_command(cmd)
         ms = re.match(r"^\s*/([A-Za-z][\w'-]*)\s+@(summon|comeback)\s*$", cmd or "", re.I)
@@ -725,7 +734,7 @@ class Session:
             # works Buddy over (Dan, 2026-10-28 — it sent i, abil and par first and waited for Enter)
             self.send("", from_bot=True)
         self.quests.note_sent(cmd)
-        self.bot.note_quest_cmd(cmd)
+        self.bot.note_quest_cmd(cmd, from_bot)
         if not from_bot and hasattr(self, "comeback"):
             self.comeback.note_typed(cmd)            # you invited someone you'd uninvited: wanted again
         if hasattr(self, "timeline"):

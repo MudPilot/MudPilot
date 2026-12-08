@@ -5925,6 +5925,15 @@ class Automation:
             self._locate_ok_mark = ok
             self._locate_failed = 0
             self._no_locate = False                  # (it answered after all)
+        if not ok and not getattr(self.s.world, "paradigm", True):
+            # (Dan, 2026-12-08) a stock board's 'pro' is your profile settings — no 'Location:' line — and it went out
+            # mid-fight ('pro' → 17 lines of Display Mode / Talking speed…, then hung up at 9/41 HP). Off Paradigm it's
+            # never sent by MudPilot; if the board does give a room number (you typed it and it answered), it's back on
+            if not getattr(self, "_no_locate", False):
+                self._no_locate = True
+                self.log(f"Not Paradigm: '{(self.cfg.locate_cmd or '').strip()}' doesn't give a room number here — "
+                         "going by the room tracker")
+            return True
         return self._locate_failed >= 3
 
     def maybe_locate(self) -> bool:
@@ -5952,6 +5961,8 @@ class Automation:
         if self._locate_at and st.locate_ok == self._locate_seen and                 now - getattr(self, "_stun_seen", 0) > 15:
             self._locate_failed += 1          # the last `pro` didn't give a room we could read (stunned doesn't count)
             if self._locate_failed >= 3:
+                if not st.locate_ok:
+                    self._no_locate = True        # never a room number this session: a Rego doesn't bring it back
                 self.log(f"'{cmd}' didn't return a room number 3 times — not asking until it answers or Rego")
                 return False
         self._locate_seen = st.locate_ok
@@ -5965,9 +5976,15 @@ class Automation:
     QUEST_CMD_RE = re.compile(r"^\s*(?:say|ask|give|push|pull|press|twist|turn|raise|lift|touch|use|place|put|"
                               r"drop|offer|pray|kneel|read|insert|ring|light|search|dig)\b", re.I)
 
-    def note_quest_cmd(self, cmd):
+    def note_quest_cmd(self, cmd, from_bot=False):
         """A command that might finish a quest step (said by you or the bot): read 'abil' again shortly. Leading,
-        the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up)."""
+        the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up).
+        Only on Paradigm, where 'abil' lists quest flags — a stock board's is race abilities and Coin Handling,
+        and re-reading it after every say/drop/read was ~3 'abil's in 90 s for nothing (Dan, 2026-12-08)."""
+        if not getattr(self.s.world, "paradigm", True):
+            return
+        if from_bot and re.match(r"^\s*(?:drop|put)\b", cmd or "", re.I):
+            return                                # MudPilot's own junk drops / stashing, not a quest step
         if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd) and not self._routine_cmd(cmd):
             self._quest_poke = time.time()
             if not getattr(self.x, "_following", None):
@@ -6179,6 +6196,8 @@ class Automation:
         if self.abil_off():
             return False
         rd = getattr(self, "_abil_read", None)
+        if rd and rd[0] == "done" and not getattr(self.s.world, "paradigm", True) and getattr(self.st, "abil_seen_at", 0):
+            return False                              # (stock board: one answer a session is plenty — no quest flags)
         if rd and rd[0] == "done":
             # read again a few seconds after a quest-style command (say / ask / give / push…), or every half hour:
             # that's how a new quest flag gets noticed
@@ -6668,7 +6687,15 @@ class Automation:
         room — so while sneaking, no blesses in a room with monsters (sneaking past them). They go up in the next
         clear room, and the walker sneaks again before the step after."""
         st = self.st
-        return bool(st.sneaking and not st.in_combat and st.view and st.view.monsters)
+        if not st.sneaking or st.in_combat:
+            return False
+        if st.view and st.view.monsters:
+            return True
+        # a step's gone out and its room isn't in yet: what's there is unknown (12-08 report: 'nw', "Sneaking...",
+        # then 'dfav' before the room came in — a hill giant shaman and a war dog, and the sneak was gone)
+        ms = getattr(st, "move_sent_at", 0)
+        return bool(ms and time.time() - ms < 5 and (not st.view or ms > (st.view.t or 0)) and
+                    any(e[0] == "move" for e in st.pending))
 
     def buffs_tick(self, mobs, in_range) -> bool:
         st, cfg = self.st, self.cfg
@@ -7540,7 +7567,10 @@ class Automation:
             # unlocked is not open — after a key OR a pick the door still has to be opened (Dan); the pyramid key
             # door said "You successfully unlocked the door.", then 'w' got "The door is closed!" and the key was
             # gone. The next try at this door is 'open'. (A bashed door is open.)
-            d_ = self._opening_dir or getattr(self, "_pre_door_dir", None)
+            uc = getattr(self, "_unlock_cmd", None)
+            # the door the last key/pick command named wins (a player's 'use white key s' after the bot's own
+            # 'pick north' a while back got 'open north' — 12-08 report)
+            d_ = (uc[0] if uc and time.time() - uc[1] < 15 else None) or self._opening_dir or                 getattr(self, "_pre_door_dir", None)
             if d_ and st.room:
                 self._key_done = (st.room, d_, time.time(), True)      # the path's 'use … key' is done, open sent
                 # open it now, before the step (Dan: 'pick east', 'e' → "The door is closed!", then 'open east')

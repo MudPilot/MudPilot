@@ -63,6 +63,7 @@ check("an exit that casts 'gloomy teleport' on you isn't walked", not w.can_use(
 # --- session bits
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"; st.locate_cmd = "pro"
 s = Session(st); s._no_log_file = True
+s.world.paradigm = True   # (Paradigm's 'pro' — off Paradigm it's never sent, test_stock_abil)
 sent = []
 class Tel:
     connected = True

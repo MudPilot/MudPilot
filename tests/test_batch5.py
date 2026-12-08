@@ -5,6 +5,7 @@ from mudpilot import config
 from mudpilot.session import Session
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"
 s = Session(st); b = s.bot; w = s.world
+s.world.paradigm = True   # (Paradigm's 'pro' — off Paradigm it's never sent, test_stock_abil)
 s._no_log_file = True
 _tmp = tempfile.mkdtemp(); config.board_dir = lambda bd: os.path.join(_tmp, bd); s.lairclock._for = s.history._for = None
 sent = []
