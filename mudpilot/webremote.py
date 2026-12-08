@@ -376,6 +376,27 @@ class WebRemote:
         out = lines if reset else [ln for ln in lines if ln[0] > since]
         return {"seq": seq, "reset": reset, "lines": [ln[1] for ln in out], "partial": partial}
 
+    CHAT_MAX = 200
+    CHAT_HIDE = ("location",)
+
+    def chat(self, since: float = 0) -> dict:
+        """The Chat tab's lines for the phone's chat box (newer than `since`; the party's @/{ bot chatter
+        left out unless you asked for it, like the Chat tab does)."""
+        log = getattr(self.s, "chat", None)
+        rows = list(getattr(log, "entries", []) or [])[-1000:]
+        out = []
+        for e in rows:
+            try:
+                t, ch, who, msg = e
+            except (TypeError, ValueError):
+                continue
+            if t <= since or ch in self.CHAT_HIDE:
+                continue
+            if log._bot_text(msg) and not log.you_asked(e):
+                continue
+            out.append([float(t), str(ch), str(who or ""), str(msg or "")[:500]])
+        return {"t": round(time.time(), 3), "lines": out[-self.CHAT_MAX:], "reset": since <= 0}
+
     def me(self) -> dict:
         with self.lock:
             return dict(self.snap)
@@ -647,6 +668,32 @@ class WebRemote:
             self.s.send(text)
         return "sent"
 
+    def _a_chat(self, v):
+        """Say something on a chat channel: v = {"ch": "Gossip", "to": "Name", "msg": "..."} (JSON)."""
+        from .chat import SEND
+        try:
+            d = json.loads(v or "{}")
+            if not isinstance(d, dict):
+                raise ValueError
+        except ValueError:
+            return False, "bad chat message"
+        ch = str(d.get("ch") or "")
+        tmpl = SEND.get(ch)
+        if not tmpl:
+            return False, "unknown channel"
+        msg = "".join(c for c in str(d.get("msg") or "") if c.isprintable()).strip()
+        to = str(d.get("to") or "").strip()
+        if not msg:
+            return False, "nothing to send"
+        if "{to}" in tmpl and not (to.isalnum() and len(to) <= 20):
+            return False, "who to? (a name)"
+        cmd = tmpl.format(to=to, msg=msg)[:TYPE_MAX]
+        if not self.s.telnet.connected:
+            return False, "not connected"
+        self._say(f"{ch.lower()}" + (f" to {to}" if "{to}" in tmpl else "") + f": '{msg[:60]}'")
+        self.s.send(cmd)                  # as the Chat tab sends it: no aliases, no ';' splitting
+        return "sent"
+
     def places(self, q: str = "") -> dict:
         """Rooms and loops for the phone's pickers (main thread)."""
         s = self.s
@@ -818,6 +865,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, self.remote.screen(since))
         if u.path == "/api/peers":
             return self._json(200, {"peers": self.remote.peers()})
+        if u.path == "/api/chat":
+            try:
+                since = float((parse_qs(u.query).get("since") or ["0"])[0])
+            except ValueError:
+                since = 0.0
+            return self._json(200, self.remote.chat(since if since == since else 0.0))
         if u.path == "/api/places":
             if not self.remote.control_on():
                 return self._json(200, {"rooms": [], "loops": [], "error": self.remote.control_why()})

@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.50
+
+- **Chat on the phone page.** A **Chat** button at the top of a character's page opens a chat box: gossip, telepaths, says, gangpaths, broadcasts and auctions as they come in, coloured by channel, with the last few hours already there. A red count on the button shows new lines while the box is closed. Pick a channel and type to talk; tap someone's name to telepath them back. Reading works on any paired phone; sending needs "Allow control from the phone" ticked, like the other controls. On a phone the chat fills the screen; on a PC it opens as a panel in the corner.
+- **The phone page looks good on a PC too.** On a wide screen (a PC, or a tablet held sideways) the characters list is a grid of cards, and a character's page puts its stats and buttons on the left with a big live screen filling the right. The screen text is a little larger there, and the A−/A+ size is remembered separately for wide screens and phones. On a phone it looks the same as before.
+
 ## 0.8.227.49
 
 - **Fixed: "update the others too" could fail with "Access is denied".** When one MudPilot updated, the other characters on the same PC downloaded the same file at the same moment it was being installed, and their update failed. Now they wait for the first one to finish installing (up to 4 minutes), then just restart into it. A MudPilot in your party on another PC still downloads it as before.

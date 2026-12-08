@@ -34,7 +34,9 @@ HTML = r'''<!doctype html>
     <button id="back" class="icon" aria-label="All characters">&#8249;</button>
     <h1 id="cname"></h1>
     <span id="cpill" class="pill"></span>
+    <button id="bchat" class="small chatbtn">Chat<span id="unread" hidden></span></button>
   </header>
+  <div class="cols"><div class="left">
   <section id="cstats"></section>
   <section id="ctl" hidden>
     <div class="btns">
@@ -52,9 +54,11 @@ HTML = r'''<!doctype html>
   </section>
   <p id="ctlwhy" class="mut small" hidden></p>
   <section id="cparty"></section>
+  </div><div class="right">
   <div class="termbar"><span class="mut small">Screen</span>
     <span><button id="fminus" class="small">A&minus;</button><button id="fplus" class="small">A+</button></span></div>
   <pre id="term"></pre>
+  </div></div>
   <p class="mut small foot">MudPilot keeps running on the PC whether this page is open or not.</p>
 </main>
 <main id="pick" hidden>
@@ -66,6 +70,23 @@ HTML = r'''<!doctype html>
   <div id="plist"></div>
   <p id="pmsg" class="mut small"></p>
 </main>
+<div id="chatbox" hidden role="dialog" aria-label="Chat">
+  <div class="chathead">
+    <h2 id="chattitle">Chat</h2>
+    <button id="chatclose" class="icon" aria-label="Close chat">&times;</button>
+  </div>
+  <div id="chatlist"></div>
+  <form id="chatform">
+    <select id="chatch" aria-label="Channel">
+      <option>Gossip</option><option>Telepath</option><option>Say</option><option>Gangpath</option>
+      <option>Broadcast</option><option>Auction</option>
+    </select>
+    <input id="chatto" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="To (name)" hidden>
+    <div class="row2"><input id="chatmsg" class="cmd" autocomplete="off" maxlength="180" placeholder="Message">
+    <button type="submit">Send</button></div>
+  </form>
+  <p id="chatwhy" class="mut small" hidden></p>
+</div>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -140,6 +161,48 @@ input.cmd{font-size:16px;letter-spacing:0;text-align:left;width:100%;padding:9px
 .item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;cursor:pointer}
 .item .sub{white-space:normal}
 #toast.err{color:var(--bad)}
+/* a PC or tablet held sideways: the same page, laid out wide (phones keep the one column above) */
+header .chatbtn{margin-left:0;position:relative;padding:6px 12px;font-size:14px}
+#unread{position:absolute;top:-6px;right:-6px;background:var(--bad);color:#fff;border-radius:9px;font-size:11px;
+min-width:18px;height:18px;line-height:18px;padding:0 4px;text-align:center}
+#chatbox{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;
+padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+#chatbox[hidden]{display:none}
+.chathead{display:flex;align-items:center;gap:8px}
+.chathead h2{flex:1;font-size:18px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chatlist{flex:1;overflow-y:auto;background:#0b0c0f;border-radius:10px;padding:8px;margin:8px 0;font-size:14px;line-height:1.4}
+#chatlist .cl{padding:2px 0;word-break:break-word}
+#chatlist .tm{color:#666;font-size:11px;margin-right:6px}
+#chatlist .who{font-weight:600;margin-right:4px;cursor:pointer}
+#chatlist .sep{color:var(--mut);font-size:12px;text-align:center;padding:4px 0}
+.ch-gossip .who{color:#64d0ff}.ch-telepath .who{color:#ff8cff}.ch-say .who{color:#e6e6e6}
+.ch-gangpath .who{color:#7cff7c}.ch-broadcast .who{color:#ffd060}.ch-auction .who{color:#ffb070}
+.ch-yell .who{color:#ff7070}.ch-realm,.ch-action{color:var(--mut)}
+#chatform{display:flex;gap:6px;margin:0;flex-wrap:wrap}
+#chatform select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 4px;font:inherit;flex:0 0 auto}
+#chatform #chatmsg{flex:1 1 0;min-width:0;width:auto}
+#chatform #chatto{flex:1 1 0;min-width:0;width:auto}
+#chatform .row2{display:flex;gap:6px;flex:1 1 100%}
+@media (min-width:900px){
+  #chatbox{inset:auto 20px 20px auto;width:520px;height:min(640px,75vh);border:1px solid var(--line);border-radius:14px;
+  background:var(--card);box-shadow:0 10px 40px rgba(0,0,0,.55)}
+  #chatform select,#chatform input{background:var(--bg)}
+  main{max-width:1500px;padding:16px 20px}
+  h1{font-size:22px}
+  #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+  #cards .card{margin:0}
+  .cols{display:grid;grid-template-columns:minmax(380px,460px) 1fr;gap:18px;align-items:start}
+  .right{position:sticky;top:12px}
+  #term{height:calc(100vh - 120px);min-height:420px;font-size:13px}
+  #plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px}
+  #plist .item{margin:0}
+  #pick input.cmd{max-width:520px}
+  button:hover{border-color:#4a5262}
+  .card:hover,.item:hover{border-color:#4a5262}
+}
+@media (min-width:1400px){
+  .cols{grid-template-columns:480px 1fr}
+}
 '''
 
 JS = r'''"use strict";
@@ -204,9 +267,10 @@ async function api(path, opts) {
 
 function show(v) {
   view = v;
+  if (v !== "char") closeChat();
   for (const id of ["pair", "list", "char", "pick"]) $(id).hidden = id !== v;
   if (v === "list") pollList(true);
-  if (v === "char") { pollMe(true); pollScreen(true); }
+  if (v === "char") { pollMe(true); pollScreen(true); pollChat(true); }
 }
 
 // ---------------------------------------------------------------- pairing
@@ -275,6 +339,7 @@ function openPeer(p) {
   PEER = p.me ? "" : p.folder;
   ME = {};
   $("term").replaceChildren(); seq = 0; partialEl = null;
+  resetChat();
   $("cname").textContent = p.name || p.folder;
   $("toast").textContent = "";
   show("char");
@@ -383,6 +448,10 @@ async function act(a, v) {
 }
 function renderCtl(d) {
   ME = d;
+  $("chattitle").textContent = "Chat — " + (d.name || "MudPilot");
+  $("chatform").hidden = !d.control;
+  $("chatwhy").hidden = !!d.control;
+  $("chatwhy").textContent = d.control ? "" : (d.control_why || "Watch-only.") + " Reading works; sending needs control.";
   $("ctl").hidden = !d.control;
   $("ctlwhy").hidden = !!d.control;
   $("ctlwhy").textContent = d.control ? "" : (d.control_why || "Watch-only.");
@@ -469,12 +538,102 @@ $("brun").addEventListener("click", () => openPick("run"));
 $("bsneak").addEventListener("click", () => openPick("sneak"));
 $("bloop").addEventListener("click", () => openPick("loop"));
 
-let fsize = 12;
-try { fsize = Number(localStorage.getItem("mpfont")) || 12; } catch (e) {}
+// ---------------------------------------------------------------- chat box
+let chatSince = 0, chatT = 0, chatOpen = false, unread = 0, chatFirst = true;
+const CHATMAX = 400;
+function resetChat() { chatSince = 0; unread = 0; chatFirst = true; $("chatlist").replaceChildren(); badge(); }
+function badge() {
+  const u = $("unread");
+  u.hidden = !unread;
+  u.textContent = unread > 99 ? "99+" : String(unread);
+}
+async function pollChat(now) {
+  clearTimeout(chatT);
+  if (view !== "char") return;
+  if (!document.hidden || now) {
+    try { addChat(await api("/api/chat?since=" + chatSince)); } catch (e) {}
+  }
+  chatT = setTimeout(pollChat, chatOpen ? 1500 : 3000);
+}
+function hhmm(t) {
+  const d = new Date(t * 1000);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function addChat(r) {
+  const box = $("chatlist");
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  let fresh = 0;
+  for (const [t, ch, who, msg] of r.lines || []) {
+    if (t <= chatSince) continue;
+    chatSince = t;
+    if (ch === "restart") { box.appendChild(el("div", "sep", msg)); continue; }
+    const base = ch.split("-")[0];
+    const line = el("div", "cl ch-" + base);
+    line.appendChild(el("span", "tm", hhmm(t)));
+    if (base === "realm") line.appendChild(document.createTextNode(who + " " + msg));
+    else if (base === "action") line.appendChild(document.createTextNode(msg));
+    else {
+      const w = el("span", "who", (base === "telepath" && !who.startsWith("You") ? who + " (tele)" : who) +
+        (base === "gossip" ? " gossips:" : base === "gangpath" ? " gangpaths:" : base === "auction" ? " auctions:" :
+         base === "broadcast" ? " broadcasts:" : base === "yell" ? " yells:" : ":"));
+      const name = (who.match(/^You → (\w+)/) || who.match(/^(\w+)/) || [])[1];
+      if (name && name !== "You") w.addEventListener("click", () => replyTo(name));
+      line.appendChild(w);
+      line.appendChild(document.createTextNode(msg));
+      if (!who.startsWith("You")) fresh++;
+    }
+    box.appendChild(line);
+  }
+  while (box.childElementCount > CHATMAX) box.firstChild.remove();
+  if (!chatOpen && !chatFirst) { unread += fresh; badge(); }
+  chatFirst = false;
+  if (atEnd || r.reset) box.scrollTop = box.scrollHeight;
+}
+function chanUI() {
+  const tp = $("chatch").value === "Telepath";
+  $("chatto").hidden = !tp;
+  try { localStorage.setItem("mpchan", $("chatch").value); } catch (e) {}
+}
+function replyTo(name) {
+  $("chatch").value = "Telepath";
+  $("chatto").value = name;
+  chanUI();
+  $("chatmsg").focus();
+}
+function openChat() {
+  chatOpen = true; unread = 0; badge();
+  $("chatbox").hidden = false;
+  const box = $("chatlist");
+  box.scrollTop = box.scrollHeight;
+  pollChat(true);
+  if (WIDE) $("chatmsg").focus();
+}
+function closeChat() { chatOpen = false; $("chatbox").hidden = true; }
+try { const c = localStorage.getItem("mpchan"); if (c) $("chatch").value = c; } catch (e) {}
+if (!$("chatch").value) $("chatch").value = "Gossip";
+chanUI();
+$("chatch").addEventListener("change", chanUI);
+$("bchat").addEventListener("click", () => (chatOpen ? closeChat() : openChat()));
+$("chatclose").addEventListener("click", closeChat);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && chatOpen) closeChat(); });
+$("chatform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("chatmsg").value.trim();
+  if (!msg) return;
+  const ch = $("chatch").value, to = $("chatto").value.trim();
+  if (ch === "Telepath" && !to) { toast("Who to? Type a name.", true); $("chatto").focus(); return; }
+  const ok = await act("chat", JSON.stringify({ ch: ch, to: to, msg: msg }));
+  if (ok) { $("chatmsg").value = ""; setTimeout(() => pollChat(true), 500); }
+  else $("chatwhy").hidden = false, $("chatwhy").textContent = $("toast").textContent;
+});
+
+const WIDE = window.matchMedia("(min-width: 900px)").matches;
+let fsize = WIDE ? 14 : 12;
+try { fsize = Number(localStorage.getItem(WIDE ? "mpfontw" : "mpfont")) || fsize; } catch (e) {}
 function setFont(n) {
   fsize = Math.max(8, Math.min(20, n));
   $("term").style.fontSize = fsize + "px";
-  try { localStorage.setItem("mpfont", String(fsize)); } catch (e) {}
+  try { localStorage.setItem(WIDE ? "mpfontw" : "mpfont", String(fsize)); } catch (e) {}
 }
 setFont(fsize);
 $("fminus").addEventListener("click", () => setFont(fsize - 1));
