@@ -17,6 +17,7 @@ import time
 from . import __version__
 
 COUNTDOWN = 20
+INSTALL_WAIT = 240              # s: a character on this PC is installing it — wait for that, don't download it again
 SIGNAL_FRESH = 15 * 60          # an update.signal older than this is history, not a reason to update now
 POLL = 5
 
@@ -27,6 +28,7 @@ class UpdateSync:
         self.pending = None          # {"ver", "who", "how", "until"}
         self._done = set()           # versions offered once already (cancelled, started, or not for us)
         self._poll_at = 0.0
+        self._await = None           # {"p", "until"}: waiting for another character here to finish installing it
         self._sig_seen = self._read_signal_t()
 
     # ------------------------------------------------------------ out
@@ -103,16 +105,30 @@ class UpdateSync:
             self.pending["until"] = 0
             self.tick()
 
-    def _start(self, p):
+    @staticmethod
+    def _installed(ver) -> bool:
         from . import updater
-        self._done.add(p["ver"])
-        self.pending = None
-        installed = False
         try:
             from . import launcher
-            installed = p["ver"] in launcher.app_versions(updater.install_dir())
+            return ver in launcher.app_versions(updater.install_dir())
         except Exception:
-            pass
+            return False
+
+    def _start(self, p):
+        self._done.add(p["ver"])
+        self.pending = None
+        installed = self._installed(p["ver"])
+        if not installed and p.get("how") == "pc":
+            # (Dan, 2026-12-07: PVE and Buddy both 'Access is denied: MudPilot-0.8.227.48.zip.part' — Miserable's
+            # restart was installing that very zip while they downloaded it again into the same file.) The one that
+            # told us is restarting into it right now: wait for its install, then just restart
+            self._await = {"p": p, "until": time.time() + INSTALL_WAIT}
+            self.s.log(f"Update: waiting for {p['who']} to finish installing MudPilot {p['ver']}, then restarting "
+                       "into it")
+            return
+        self._go(p, installed)
+
+    def _go(self, p, installed):
         rc = self.s.remote
         if installed:
             # another character here already brought it in: just the safe restart
@@ -149,6 +165,17 @@ class UpdateSync:
 
     def tick(self):
         now = time.time()
+        aw = self._await
+        if aw and now >= self._poll_at + POLL:
+            self._poll_at = now
+            if self._installed(aw["p"]["ver"]):
+                self._await = None
+                self._go(aw["p"], True)
+            elif now > aw["until"]:
+                self._await = None
+                self.s.log(f"Update: {aw['p']['who']}'s install of {aw['p']['ver']} didn't show up — fetching it myself")
+                self._go(aw["p"], False)
+            return
         p = self.pending
         if p and now >= p["until"]:
             self._start(p)

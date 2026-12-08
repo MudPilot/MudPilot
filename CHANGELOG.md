@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.49
+
+- **Fixed: "update the others too" could fail with "Access is denied".** When one MudPilot updated, the other characters on the same PC downloaded the same file at the same moment it was being installed, and their update failed. Now they wait for the first one to finish installing (up to 4 minutes), then just restart into it. A MudPilot in your party on another PC still downloads it as before.
+- **Pairing a phone is sturdier.** If a MudPilot can't share its pairing code with the others on the PC, its own page still takes the code, and Settings keeps showing it instead of blanking it after two seconds.
+- **Fixed: @rego held up by someone who isn't in the party.** An @stop from a player outside your party (for example after they sent you @update) was taken as "they're restarting, wait for them", so the party leader's next @rego answered "waiting for X to get back first". Only party members' @stop counts that way now.
+
 ## 0.8.227.48
 
 - **Fixed: "Pair a phone" didn't work with more than one MudPilot on the PC.** On Windows, two MudPilots could both take the same phone page address, so your phone could reach a different MudPilot than the one showing the code, and the code was turned down. Each MudPilot now gets a port of its own, and a pairing code shown in any MudPilot works on any of their pages.

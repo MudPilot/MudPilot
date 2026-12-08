@@ -1732,8 +1732,12 @@ class RemoteControl:
             rq["v"] = False
             rq["ev"].set()
         cb = getattr(self.s, "comeback", None)
+        if cb is not None and self._in_my_party(s):
+            # (a restart): if they log off now, they come back here — no chase. Only a party member: Dan, 2026-12-07 —
+            # Miserable (not in Evolution's party) @update'd then @stop'd Evolution, and Revolution's @rego then sat
+            # 'waiting for Miserable to get back'
+            cb.away[s.lower()] = time.time()
         if cb is not None:
-            cb.away[s.lower()] = time.time()     # (a restart): if they log off now, they come back here — no chase
             if cb.fetch or cb.missing or getattr(cb, "queued", None):
                 # (0.8.201, party hunt: stop() only ends the chase for "Stopped by you" — fetching Revolution, his
                 #  @stop left the fetch open and 30 s later comeback's _finish restarted the loop by itself)
@@ -1925,6 +1929,22 @@ class RemoteControl:
         if out:
             self.s.log(f"@reloop: inviting {', '.join(out)} (looped with me before)")
         return out
+
+    def _in_my_party(self, name) -> bool:
+        """In the party we're in (by the last 'par'), the leader we follow / who follows us, or who a restart will invite
+        back. With no party on record at all, anyone counts (we can't tell — the old behaviour)."""
+        n = (name or "").split()[0].lower() if name else ""
+        if not n:
+            return False
+        st, x = self.s.state, getattr(self.s.bot, "x", None)
+        names = {k.split()[0].lower() for k in (st.party or {}) if k and k.split()}
+        for who in list(getattr(self.s, "_reinvite", None) or []) + [getattr(x, "_following", None),
+                                                                    getattr(x, "_followed", None)]:
+            if who:
+                names.add(str(who).split()[0].lower())
+        if not names:
+            return True
+        return n in names
 
     def c_rego(self, s, a):
         b = self.s.bot

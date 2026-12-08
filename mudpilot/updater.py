@@ -99,7 +99,7 @@ def download(info: dict, progress=None) -> str:
     if not url.startswith("https://github.com/MudPilot/MudPilot/releases/download/"):
         raise ValueError("not a MudPilot release download")
     dest = os.path.join(download_dir(), os.path.basename(url.split("?")[0]) or _asset_name(info["version"]))
-    tmp = dest + ".part"
+    tmp = f"{dest}.{os.getpid()}.part"         # (two characters fetching it at once never share one .part file)
     req = urllib.request.Request(url, headers={"User-Agent": f"MudPilot/{__version__}"})
     import zipfile
     try:

@@ -1,6 +1,6 @@
-""""Pair a phone" with two MudPilots on one Windows PC: both listened on the same address:8770 (Windows lets
-two servers share a port when they ask for SO_REUSEADDR), so the phone could reach one MudPilot's page with the other's code.
-Now: one port per MudPilot, and a code shown in any MudPilot on the PC pairs on any of their pages."""
+"""Dan, 2026-12-07: "Pair a phone isn't working". Two MudPilots on one PC both listened on the same tailnet address and
+port (Windows lets two servers share a port when they ask for SO_REUSEADDR), so the phone reached the other one's page
+with the wrong code. Now: one port per MudPilot, and a code shown in any MudPilot on the PC pairs on any of their pages."""
 import json, os, queue, sys, tempfile, urllib.request, urllib.error
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, here)
@@ -110,6 +110,13 @@ check("5 wrong tries on any page burn it", not a.web.code_live(c2) and pair(a.we
 c3 = a.web.pair_code()
 raw = open(webremote._pair_file()).read()
 check("the code itself isn't written to disk", c3 not in raw)
+# the shared file can't be written (a locked folder): the MudPilot that showed it still takes it
+real = webremote._pair_file
+webremote._pair_file = lambda: os.path.join(root, "no-such-dir", "phone-pair.json")
+c4 = b.web.pair_code()
+check("can't share it: Settings still shows it", b.web.code_live(c4))
+check("…and its own page still takes it", pair(b.web, c4)[0] == 200 and not b.web.code_live(c4))
+webremote._pair_file = real
 sta.web_on = stb.web_on = False
 a.web.tick(); b.web.tick()
 print("ALL PASS" if ok else "SOME FAILED")

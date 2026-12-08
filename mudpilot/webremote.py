@@ -209,30 +209,38 @@ class WebRemote:
         self.code = {"code": c, "until": time.time() + CODE_SECS, "tries": 0}
         get_key(create=True)
         salt = secrets.token_hex(8)
-        self._write_pair({"h": _code_hash(c, salt), "salt": salt, "until": self.code["until"], "tries": 0})
+        self.code["shared"] = self._write_pair({"h": _code_hash(c, salt), "salt": salt, "until": self.code["until"],
+                                                "tries": 0})
         self.s.log("Phone page: pairing code shown (good for 5 minutes)")
         return c
 
     def code_live(self, c: str) -> bool:
         """The code shown in Settings is still waiting (not used, burnt or expired — here or on another MudPilot)."""
         d = self._read_pair()
-        return bool(d) and time.time() < float(d.get("until") or 0) and d.get("h") == _code_hash(c, d.get("salt", ""))
+        if d and time.time() < float(d.get("until") or 0) and d.get("h") == _code_hash(c, d.get("salt", "")):
+            return True
+        own = self.code                       # (the shared file couldn't be written: this MudPilot still knows it)
+        return bool(own) and not own.get("shared") and own.get("code") == c and time.time() < own["until"]
 
     def _read_pair(self):
         return _read_json(_pair_file())
 
-    def _write_pair(self, d):
+    def _write_pair(self, d) -> bool:
         p = _pair_file()
         try:
             if d is None:
                 if os.path.exists(p):
                     os.remove(p)
-                return
+                return True
             with open(p + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(d, f)
             os.replace(p + ".tmp", p)
-        except OSError:
-            pass
+            return True
+        except OSError as e:
+            if d is not None:
+                self.s.log(f"Phone page: couldn't share the pairing code with the other MudPilots here ({e}) — type "
+                           "it on this MudPilot's own page")
+            return False
 
     def forget_phones(self) -> bool:
         ok = bool(new_key())
@@ -423,16 +431,22 @@ class WebRemote:
         if self.blocked.get(ip, 0) > now:
             return ""
         d = self._read_pair()
+        if (not d or now > float(d.get("until") or 0)) and self.code and now < self.code["until"]                 and not self.code.get("shared"):
+            salt = "own"                      # (no shared file: this MudPilot's own code)
+            d = {"h": _code_hash(self.code["code"], salt), "salt": salt, "until": self.code["until"],
+                 "tries": self.code.get("tries", 0), "own": True}
         if not d or now > float(d.get("until") or 0):
             self._fail(ip, now)
             return ""
         if not hmac.compare_digest(str(d.get("h", "")).encode(), _code_hash(code, d.get("salt", "")).encode()):
             d["tries"] = int(d.get("tries") or 0) + 1
+            if d.get("own") and self.code:
+                self.code["tries"] = d["tries"]
             if d["tries"] >= CODE_TRIES:
                 self._write_pair(None)
                 self.code = None
                 self.s._bg.put(lambda: self.s.log("Phone page: pairing code used up by wrong tries — make a new one"))
-            else:
+            elif not d.get("own"):
                 self._write_pair(d)
             self._fail(ip, now)
             return ""
@@ -693,7 +707,7 @@ def _combat_mode(cfg) -> str:
 
 def _peer_target(folder: str):
     """(addr, port) of another MudPilot's phone page on this PC, by its data folder name ('data-Buddy'), or None."""
-    if not folder or not folder.startswith("data") or any(c in folder for c in "/\:."):
+    if not folder or not folder.startswith("data") or any(c in folder for c in ("/", "\\", ":", ".")):
         return None
     here = os.path.abspath(config.DATA_DIR)
     if folder == os.path.basename(here):

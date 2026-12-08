@@ -34,7 +34,9 @@ check(f"signal from Miserable: 20 s countdown offered ({offers[-1] if offers els
 us.tick()
 check("still counting down: nothing started", not started and us.pending)
 us.pending["until"] = time.time() - 1; us.tick()
-check(f"after 20 s: updates, quietly ({started})", started == [("Miserable", True)] and not us.pending)
+check("after 20 s: waits for Miserable's install first (same PC)", us._await and not started and not us.pending)
+us._await["until"] = time.time() - 1; us._poll_at = 0; us.tick()
+check(f"…not installed in time: updates itself, quietly ({started})", started == [("Miserable", True)] and not us._await)
 us._poll_at = 0; us.tick()
 check("the same signal doesn't start it twice", len(started) == 1 and len(offers) == 1)
 
@@ -88,5 +90,36 @@ us._done.clear(); started.clear()
 us.offer(newer, "Miserable", "pc"); us.go_now()
 check("already installed: restart asked for, no download",
       not started and os.path.exists(os.path.join(tmp, "restart.request")))
+
+# 7. (Dan, 2026-12-07) another character here is still installing it: wait for that — no second download into the
+#    same zip ('Access is denied: MudPilot-0.8.227.48.zip.part')
+import time as _t
+os.remove(os.path.join(tmp, "restart.request"))
+newer2 = newer + ".1"
+have = []
+L.app_versions = lambda root=None: list(have)
+us._done.clear(); started.clear()
+us.offer(newer2, "Miserable", "pc"); us.go_now()
+check("not installed yet, from this PC: waits, no download", us._await and not started
+      and not os.path.exists(os.path.join(tmp, "restart.request")))
+us._poll_at = 0; us.tick()
+check("still installing: still waiting", us._await and not started)
+have.append(newer2)
+us._poll_at = 0; us.tick()
+check("installed: restart asked for, still no download", not us._await and not started
+      and os.path.exists(os.path.join(tmp, "restart.request")))
+# never shows up: fetch it after all
+newer3 = newer + ".2"
+us._done.clear(); started.clear()
+us.offer(newer3, "Miserable", "pc"); us.go_now()
+us._await["until"] = _t.time() - 1
+us._poll_at = 0; us.tick()
+check("its install never showed: downloads it itself", started and not us._await)
+# a party member elsewhere: no one here is installing it — download as before
+newer4 = newer + ".3"
+us._done.clear(); started.clear()
+us.offer(newer4, "Revolution", "party"); us.go_now()
+check("from the party (another PC): downloads straight away", started and not us._await)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
