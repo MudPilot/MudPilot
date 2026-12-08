@@ -751,6 +751,11 @@ class Session:
         if not w or w[0].startswith(("/", "@", ".")):
             return False
         n = w[0].lower()
+        # a bless from your Blesses list counts even before the spell list has been read (12-08: else the sneak
+        # was thought still on after a bless and the next step went unsneaked)
+        if any((str(b.get("cast") or "").split()[:1] or [""])[0].lower() == n
+               for b in (getattr(self.settings, "buffs", None) or []) if isinstance(b, dict)):
+            return True
         try:
             return any((sp.get("Short") or "").lower() == n for sp in (self.known_spell_dicts() or []))
         except Exception:

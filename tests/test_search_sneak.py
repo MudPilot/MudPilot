@@ -68,5 +68,14 @@ g.view = RoomView("Temple Stairs", {"E", "W"}, [], [], [], time.time())
 g.sneaking = True
 sent.clear(); b.buffs_tick([], False)
 check(f"sneaking in a clear room: bless goes up ({sent})", "bles" in sent)
+# a bless from the Blesses list ends the sneak even with no spell list read yet (so the next step re-sneaks)
+s.send = Session.send.__get__(s)
+s.known_spell_dicts = lambda: []
+g.sneaking = True
+s.send("bles")
+check("a bless from the Blesses list ends the sneak", g.sneaking is False)
+g.sneaking = True
+s.send("blessing")
+check("…a different word doesn't", g.sneaking is True)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
