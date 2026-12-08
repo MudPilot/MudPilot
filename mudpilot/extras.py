@@ -1199,7 +1199,21 @@ class Extras:
         txt = ""
         if loop is not None:
             txt = (self.cfg.loop_stash or {}).get(self.loop_key(loop), "")
-        return room_text(txt or self.cfg.stash_room or "")
+        room = room_text(txt or self.cfg.stash_room or "")
+        if room is None:
+            room = self.loop_start_stash(loop)
+        return room
+
+    def loop_start_stash(self, loop=None):
+        """(12-07 report) no stash room anywhere: the loop's first room is its stash, if you tick it (Loot tab).
+        Coins only there (Dan: 'only stash coins selected to be stashed when in use')."""
+        loop = loop or getattr(self.b, "_lap_path", None)
+        if loop is None or not getattr(self.cfg, "stash_loop_start", False) or not getattr(loop, "is_loop", False):
+            return None
+        if room_text((self.cfg.loop_stash or {}).get(self.loop_key(loop), "") or self.cfg.stash_room or ""):
+            return None
+        first = next((stp.room for stp in (getattr(loop, "steps", None) or []) if stp.room), None)
+        return tuple(first) if first else None
 
     def stash_rooms(self) -> set:
         """Every stash room set: this loop's, the default, every loop's, and the party stash a member told us."""
@@ -1274,7 +1288,7 @@ class Extras:
                                                                        == low)] + ([f"{name}: {', '.join(ps)}"] if ps else [])
         cfg.save()
 
-    def to_stash(self, flagged_only=False) -> list:
+    def to_stash(self, flagged_only=False, coins_only=False) -> list:
         """[(qty, name)] you carry that belong in the stash. flagged_only: just the Auto-stash items (a member's
         stash room, set with '@stash': no coins, no ears — Dan, 2026-11-15)."""
         cfg, st = self.cfg, self.st
@@ -1286,6 +1300,8 @@ class Extras:
         # Dan, 2026-11-15: auto-get and auto-stash are two different things. Only items ticked Auto-stash (and the
         # Loot tab's "Stash these items") are stashed — the sellables, so we don't walk round heavy. Everything else
         # you auto-get (rares) stays in the pack for good. ("Also stash everything the Get button picks up" is gone.)
+        if coins_only:
+            return out                            # the loop's start as a stash: just the coins ticked to stash
         wanted = self.stash_flagged_names()
         if not flagged_only:
             wanted += [w.lower() for w in (cfg.stash_items or []) if w.strip()]
@@ -1341,7 +1357,8 @@ class Extras:
             return False
         if mine and self._party_stash():
             return True
-        items = self.to_stash(flagged_only=member)
+        items = self.to_stash(flagged_only=member, coins_only=mine and bool(self.loop_start_stash())
+                              and st.room == self.loop_start_stash())
         if not items:
             if self.looted and not member and self.b.ready("stash_inv", 30):
                 self.send("i")                   # picked things up since the last 'i' — recount first

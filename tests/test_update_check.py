@@ -64,10 +64,27 @@ root.update()
 bar = stub._upd_bar
 texts = [w.cget("text") for w in bar.winfo_children()]
 check(f"bar shows the versions and buttons ({texts})",
-      any("9.9.9" in t and __version__ in t for t in texts) and {"What's new", "Update", "Skip this version"} <= set(texts))
+      any("9.9.9" in t and __version__ in t for t in texts) and {"Release notes", "Update", "Skip this version"} <= set(texts))
 skipb = next(w for w in bar.winfo_children() if w.cget("text") == "Skip this version")
 skipb.invoke()
 check("Skip remembers the version", settings.update_skip == "9.9.9" and saved)
+root.update()
+check("Skip takes the bar away", not bar.winfo_exists())
+App._update_bar(stub, {"version": "9.9.10", "url": "", "notes": "notes", "asset": None, "size": 0})
+check("the bar knows which version it shows", App._update_bar_up(stub, "9.9.10") and not App._update_bar_up(stub, "9.9.9"))
+# every 6 hours while open (Dan, 2026-12-07)
+from mudpilot import app as appmod
+check("checks again every 6 hours", appmod.UPDATE_EVERY_MS == 6 * 3600 * 1000)
+calls, again = [], []
+stub2 = types.SimpleNamespace(s=types.SimpleNamespace(settings=types.SimpleNamespace(update_check=True)),
+                              check_updates=lambda quiet=True: calls.append(quiet),
+                              root=types.SimpleNamespace(after=lambda ms, fn: again.append(ms)))
+stub2._update_every = lambda: None
+App._update_every(stub2)
+check("the 6-hour tick checks quietly and books the next one", calls == [True] and again == [appmod.UPDATE_EVERY_MS])
+stub2.s.settings.update_check = False
+App._update_every(stub2)
+check("update check off: no ask, still re-books", calls == [True] and len(again) == 2)
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

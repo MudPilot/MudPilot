@@ -12,7 +12,12 @@ Security (default deny, like the Remote tab):
     failing is shut out for 10 minutes;
   * the key lives in Windows Credential Manager (shared by every MudPilot on this PC, so one pairing covers
     all of them), never in a file; "Forget all phones" makes a new one;
-  * this version is watch-only: nothing from the page can walk, type, cast or change a setting;
+  * watch-only unless you also tick "Let paired phones control this MudPilot" (web_control, off by default, per
+    character). Then the page's buttons do what the window's do — Stop / Rego, Go to / Run / Sneak to a room, start
+    a loop, Combat mode and a few toolbar toggles, Connect / Hang up, and type a command — and nothing else: no
+    settings, no passwords, no files. Control only works when the page is on the tailnet address or this PC's
+    own loopback (never a plain LAN address, where the key would cross the network unencrypted). Every action
+    is logged ("Phone: …"), at most a few a second;
   * the screen it shows is the same masked text as the window (the recover password stays hidden).
 """
 from __future__ import annotations
@@ -41,6 +46,12 @@ CODE_SECS = 300
 CODE_TRIES = 5
 FAIL_MAX, FAIL_WINDOW, BLOCK_SECS = 20, 600, 600
 FRESH_SECS = 90
+ACT_GAP = 0.3                            # at most ~3 phone actions a second
+MAIN_WAIT = 8.0                          # how long the page waits for the window to carry an action out
+TYPE_MAX = 200
+# toolbar toggles the phone may flip (Combat has its own three-way control)
+PHONE_TOGGLES = ("no_wait", "hands_off", "no_hang", "auto_rest", "auto_nuke", "auto_loot", "loot_cash",
+                 "eco_travel", "auto_sneak", "auto_bless", "auto_heal")
 
 
 # ---------------------------------------------------------------- key / addresses
@@ -124,6 +135,7 @@ class WebRemote:
         self.code = None                 # {"code", "until", "tries"}
         self.fails: dict = {}            # ip -> [times]
         self.blocked: dict = {}          # ip -> until
+        self._last_act = 0.0
 
     # -- called by the session
     def add_line(self, segs):
@@ -223,7 +235,7 @@ class WebRemote:
             self.thread.start()
             self.state = f"on — {self.url}"
             self._write_web({"port": p, "addr": addr, "t": time.time()})
-            self.s.log(f"Phone page: on at {self.url} (watch-only; pair your phone from Settings → Phone alerts)")
+            self.s.log(f"Phone page: on at {self.url} (pair your phone from Settings → Phone alerts)")
             return
         self.state = "no free port" + (f" ({fixed})" if fixed else f" ({PORT_BASE}-{PORT_BASE + PORT_SPAN - 1})")
         self._next_try = time.time() + 30
@@ -293,6 +305,10 @@ class WebRemote:
             "session_secs": round(secs), "exp_needed": int(getattr(st, "exp_needed", 0) or 0),
             "party": party, "leader": leader,
             "hands_off": bool(getattr(s.settings, "hands_off", False)),
+            "control": self.control_on(), "control_why": self.control_why(),
+            "combat": _combat_mode(s.settings), "resume": bool(getattr(b, "resume", None)) and not b.walking,
+            "planning": bool(getattr(b, "_planning", False)),
+            "toggles": {k: bool(getattr(s.settings, k, False)) for k in PHONE_TOGGLES if hasattr(s.settings, k)},
         }
 
     # -- server-thread helpers
@@ -375,6 +391,255 @@ class WebRemote:
         return get_key(create=True)
 
 
+    # -- control (web_control)
+    def control_why(self) -> str:
+        """'' when the phone may press buttons here, else why not."""
+        if not getattr(self.s.settings, "web_control", False):
+            return "watch-only (tick 'Let paired phones control this MudPilot' in Settings → Phone alerts)"
+        try:
+            ip = ipaddress.ip_address(self.addr)
+        except ValueError:
+            return "watch-only (not listening yet)"
+        if not (ip in TAILNET or ip.is_loopback):
+            return "watch-only on a LAN address — control needs the Headscale/Tailscale address"
+        return ""
+
+    def control_on(self) -> bool:
+        return not self.control_why()
+
+    def act(self, a: str, v: str = "") -> dict:
+        """One phone action. Runs on the main (window) thread."""
+        why = self.control_why()
+        if why:
+            return {"ok": False, "msg": why}
+        now = time.time()
+        if now - self._last_act < ACT_GAP:
+            return {"ok": False, "msg": "one at a time"}
+        self._last_act = now
+        a = (a or "").strip().lower()
+        v = "" if v is None else str(v)
+        try:
+            fn = getattr(self, "_a_" + a, None) if a.isidentifier() else None
+            if not fn:
+                return {"ok": False, "msg": "unknown action"}
+            msg = fn(v)
+        except Exception as ex:                       # never let the phone take the window down
+            self.s.log(f"Phone: {a} failed ({ex})")
+            return {"ok": False, "msg": f"didn't work ({ex.__class__.__name__})"}
+        if isinstance(msg, tuple):
+            return {"ok": bool(msg[0]), "msg": msg[1]}
+        return {"ok": True, "msg": msg or "done"}
+
+    @property
+    def app(self):
+        return getattr(self.s, "phone_ui", None)
+
+    def _say(self, m):
+        self.s.log("Phone: " + m)
+
+    def _a_stop(self, v):
+        self._say("Stop")
+        if self.app:
+            self.app.stop_bot()
+        else:
+            self.s.bot.stop("Stopped by you (phone)")
+            self.s.state.pending.clear()
+        return "stopped"
+
+    def _a_rego(self, v):
+        b = self.s.bot
+        if b.walking:
+            return False, "already going"
+        if not getattr(b, "resume", None):
+            return False, "nothing to Rego"
+        self._say("Rego")
+        if self.app:
+            self.app.stop_or_rego()
+        else:
+            if getattr(self.s.settings, "hands_off", False):
+                self.s.hands_on("Rego from the phone")
+            b.rego()
+        return "going again"
+
+    def _room(self, v):
+        import re
+        m = re.match(r"^\s*(\d+)\s*/\s*(\d+)\s*$", v or "")
+        if not m:
+            return None
+        key = (int(m.group(1)), int(m.group(2)))
+        return key if self.s.world.room(key) else None
+
+    def _go(self, v, how):
+        key = self._room(v)
+        if not key:
+            return False, "no such room"
+        r = self.s.world.room(key)
+        word = {"goto": "Go to", "run": "Run to", "sneak": "Sneak to"}[how]
+        self._say(f"{word} {key[0]}/{key[1]} {r.name}")
+        if self.app:
+            if how == "goto":
+                self.app.goto_room(key)
+            else:
+                self.app.run_to_room(key, how)
+        else:
+            if getattr(self.s.settings, "hands_off", False):
+                self.s.hands_on("Go to from the phone")
+            self.s.bot.goto(key)
+        return f"{word} {r.name}"
+
+    def _a_goto(self, v):
+        return self._go(v, "goto")
+
+    def _a_run(self, v):
+        return self._go(v, "run")
+
+    def _a_sneak(self, v):
+        return self._go(v, "sneak")
+
+    def _a_loop(self, v):
+        s, bot = self.s, self.s.bot
+        p = next((p for p in s.paths if p.is_loop and (p.title or p.start_label) == v), None)
+        if not p:
+            return False, "no such loop"
+        self._say(f"Loop {p.title or p.start_label}")
+        from .gotodlg import recent_add
+        recent_add(s, "loop", p.title or p.start_label)
+        if getattr(s.settings, "hands_off", False):
+            if self.app:
+                self.app._var("hands_off").set(False)
+            s.hands_on("Loop from the phone")
+        bot.user_walk()
+        here = s.state.room
+        if here and p.resolved and p.steps and p.steps[0].room and not any(st.room == here for st in p.steps):
+            if self.app:
+                self.app.plan_route(lambda ask: bot.goto(p.steps[0].room, then=p, ask=ask), "to the loop's start")
+            else:
+                bot.goto(p.steps[0].room, then=p)
+        else:
+            bot.start_path(p, loop=True)
+        return f"looping {p.title or p.start_label}"
+
+    def _a_combat(self, v):
+        v = (v or "").lower()
+        if v not in ("fight", "sneak", "run"):
+            return False, "fight, sneak or run"
+        self._say(f"Combat {v}")
+        if self.app:
+            self.app.set_combat_mode(v, why="phone")
+        else:
+            self._setting("auto_combat", v != "run")
+            self._setting("sneak_by", v == "sneak")
+        return {"fight": "Fight", "sneak": "Sneak by", "run": "Run"}[v]
+
+    def _setting(self, key, val):
+        if self.app:
+            self.app._var(key).set(val)
+        else:
+            setattr(self.s.settings, key, val)
+            self.s.settings.save()
+
+    def _a_toggle(self, v):
+        if v not in PHONE_TOGGLES or not hasattr(self.s.settings, v):
+            return False, "not a phone toggle"
+        new = not bool(getattr(self.s.settings, v))
+        self._say(f"{v} {'on' if new else 'off'}")
+        if v == "hands_off" and not new and not self.app:
+            self.s.hands_on("Hands off switched off from the phone")
+        self._setting(v, new)
+        return f"{v} {'on' if new else 'off'}"
+
+    def _a_hangup(self, v):
+        if not self.s.telnet.connected:
+            return False, "not connected"
+        self._say("Hang up")
+        self.s.safety.hangup("from your phone", manual=True)
+        return "hung up — it stays offline until you Connect"
+
+    def _a_connect(self, v):
+        if self.s.telnet.connected:
+            return False, "already connected"
+        st = self.s.settings
+        if not (st.host and st.username and st.save_password and config.get_password(st.username, st.host)):
+            return False, "no saved password for this character — connect once on the PC"
+        if not self.app:
+            return False, "the window isn't open"
+        self._say("Connect")
+        self.app.connect_toggle()
+        return "connecting"
+
+    def _a_type(self, v):
+        text = "".join(ch for ch in (v or "") if ch.isprintable())[:TYPE_MAX].strip()
+        if not text:
+            return False, "nothing to send"
+        if not self.s.telnet.connected:
+            return False, "not connected"
+        self._say(f"typed '{text}'")
+        if self.app:
+            from .app import split_commands
+            for c in split_commands(text, self.s.settings.command_splitter):
+                self.app.send_typed(c)
+        else:
+            self.s.send(text)
+        return "sent"
+
+    def places(self, q: str = "") -> dict:
+        """Rooms and loops for the phone's pickers (main thread)."""
+        s = self.s
+        q = (q or "").strip().lower()
+        rooms, seen = [], set()
+        try:
+            known = s.known_rooms()
+        except Exception:
+            known = []
+        for area, name, key in known:
+            if not key or tuple(key) in seen:
+                continue
+            if q and q not in (name or "").lower() and q not in (area or "").lower() and q != f"{key[0]}/{key[1]}":
+                continue
+            seen.add(tuple(key))
+            rooms.append({"k": f"{key[0]}/{key[1]}", "n": name, "a": area or ""})
+        if q:
+            import re
+            m = re.match(r"^(\d+)\s*/\s*(\d+)$", q)
+            extra = []
+            if m:
+                r = s.world.room((int(m.group(1)), int(m.group(2))))
+                extra = [r] if r else []
+            elif len(q) >= 3:
+                try:
+                    extra = s.world.search_rooms(q, limit=40)
+                except Exception:
+                    extra = []
+            for r in extra:
+                if tuple(r.key) not in seen:
+                    seen.add(tuple(r.key))
+                    rooms.append({"k": f"{r.key[0]}/{r.key[1]}", "n": r.name, "a": "map"})
+        loops = sorted({(p.title or p.start_label) for p in s.paths if p.is_loop and (p.title or p.start_label)},
+                       key=str.lower)
+        if q:
+            loops = [l for l in loops if q in l.lower()]
+        return {"rooms": rooms[:150], "loops": loops[:150]}
+
+    def on_main(self, fn, timeout=MAIN_WAIT):
+        """Run fn on the window's thread (Session.poll drains _bg) and wait for its answer."""
+        box, done = {}, threading.Event()
+
+        def job():
+            try:
+                box["r"] = fn()
+            except Exception as ex:
+                box["r"] = {"ok": False, "msg": f"didn't work ({ex.__class__.__name__})"}
+            done.set()
+        self.s._bg.put(job)
+        if not done.wait(timeout):
+            return {"ok": False, "msg": "MudPilot didn't answer in time — it may still do it"}
+        return box.get("r")
+
+
+def _combat_mode(cfg) -> str:
+    return "run" if not getattr(cfg, "auto_combat", True) else "sneak" if getattr(cfg, "sneak_by", False) else "fight"
+
+
 def _read_json(p):
     try:
         with open(p, encoding="utf-8") as f:
@@ -438,6 +703,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, self.remote.screen(since))
         if u.path == "/api/peers":
             return self._json(200, {"peers": self.remote.peers()})
+        if u.path == "/api/places":
+            if not self.remote.control_on():
+                return self._json(200, {"rooms": [], "loops": [], "error": self.remote.control_why()})
+            q = (parse_qs(u.query).get("q") or [""])[0][:60]
+            return self._json(200, self.remote.on_main(lambda: self.remote.places(q)) or {})
         return self._json(404, {"error": "no such thing"})
 
     do_HEAD = do_GET
@@ -446,12 +716,21 @@ class _Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         ip = self.client_address[0]
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 1024)
+            n = min(int(self.headers.get("Content-Length") or 0), 2048)
         except ValueError:
             n = 0
         raw = self.rfile.read(n) if n else b""
+        if u.path == "/api/do":
+            if not self.remote.auth_ok(ip, self.headers.get("X-MudPilot-Key", "")):
+                return self._json(403, {"error": "not paired"})
+            try:
+                d = json.loads(raw.decode("utf-8") or "{}") or {}
+                a, v = str(d.get("a") or ""), str(d.get("v") or "")
+            except (ValueError, AttributeError, UnicodeDecodeError):
+                return self._json(400, {"ok": False, "msg": "bad request"})
+            return self._json(200, self.remote.on_main(lambda: self.remote.act(a, v)))
         if u.path != "/api/pair":
-            return self._json(404, {"error": "watch-only"})
+            return self._json(404, {"error": "no such thing"})
         try:
             code = str((json.loads(raw.decode("utf-8") or "{}") or {}).get("code") or "")
         except (ValueError, AttributeError):

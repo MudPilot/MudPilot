@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.46
+
+- **Control MudPilot from your phone.** The phone page used to be watch-only. Now it has Stop / Rego, Go to, Run and Sneak to any room (search by name or type a number like 12/2085), start a loop, Combat (Fight / Sneak by / Run), the main toggles (NoWait, Hands off, NoHang, Rest, Nuke, Heal, Bless, Get, Cash, Eco, Sneak step), Connect / Hang up, and a box to type commands. It's off until you tick "Let paired phones control this MudPilot" (Settings → Phone alerts), separately in each MudPilot. Phones can't change settings or see passwords, every press shows in the log as "Phone: …", and control only works over your private Tailscale/Headscale address, never a plain home-network address. On Android, Chrome's ⋮ menu → Add to Home screen gives it an app icon.
+- **VPN setup help.** A new "VPN setup help…" button on the Phone page section explains why the phone needs a private VPN to reach your PC (opening a router port would put your characters' controls on the open internet), and walks through setting up Tailscale, which is free and takes about five minutes.
+- **Stash coins at the loop's start.** New tick box on the Loot tab, next to the default stash room: "No stash room set? Stash coins at the loop's start". When it's ticked and neither the loop nor the Loot tab has a stash room, MudPilot hides the coins you've ticked to stash (not items) in the loop's first room as it passes. A stash room you've set still wins and works as before. Off by default.
+- **Checks for updates every 6 hours,** not just when MudPilot opens, and shows the update bar at the top when a new version is out. "Skip this version" makes the bar go away until a newer one comes out, and the bar's "Release notes" button shows what's new.
+
 ## 0.8.227.45
 
 - **New: bring a party member back in by page.** When a party member hangs up at low HP, it now reconnects and waits at the BBS menu (up to 60 minutes) instead of going offline, if it lets someone @relog it (Remote tab, "hangup"). Once the monster's dead, that player types `@bringback <name>` and a BBS page brings it back into the realm. If monsters are still in the room, it hangs straight back up. The page only works for that character in that realm (one account can have the same name in the PVE and PVP realms), only from the user ID that player's MudPilot shared, and only once. Settings → Remote → "Bring back in by page": on/off, how long to wait, and the page command and page wording, for boards that word pages differently.

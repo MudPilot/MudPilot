@@ -543,6 +543,7 @@ class Settings:
     loot_never: list = field(default_factory=list)       # never pick these up even if they match
     # stash (each lap): leave valuable coins / items in a room
     stash_room: str = ""                # default stash (map/room, e.g. 3/606) for loops without their own
+    stash_loop_start: bool = False      # no stash room set at all: stash in the loop's first room
     party_stash_room: str = ""          # set by a member's '@stash' here: auto-stash items get hidden in it too
     loop_stash: dict = field(default_factory=dict)   # loop file name -> its own stash room "map/room"
     loop_runthru: dict = field(default_factory=dict)  # loop file name -> ["map/room"…] crossed between two rounds
@@ -648,6 +649,7 @@ class Settings:
     tune_baseline: dict = field(default_factory=dict)   # your settings while a test runs (restored if it's cut short)
     ntfy_control: bool = False            # accept status / stop / hang up typed in the ntfy app
     web_on: bool = False                  # phone page over Headscale/Tailscale (watch-only; key in Credential Manager)
+    web_control: bool = False             # paired phones may also press buttons / type (tailnet or this PC only)
     status_broadcast: bool = False        # 0.8.201: send a small status packet (UDP broadcast, this LAN only) for the All characters window
     status_broadcast_port: int = 47870
     web_bind: str = ""                    # blank = this PC's Headscale/Tailscale address

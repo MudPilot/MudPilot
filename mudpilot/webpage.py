@@ -35,11 +35,35 @@ HTML = r'''<!doctype html>
     <span id="cpill" class="pill"></span>
   </header>
   <section id="cstats"></section>
+  <section id="ctl" hidden>
+    <div class="btns">
+      <button id="bstop" class="big stop">Stop</button>
+      <button id="bgoto">Go to</button><button id="brun">Run</button><button id="bsneak">Sneak</button>
+      <button id="bloop">Loop</button>
+    </div>
+    <div class="seg" id="combat"><span class="mut small">Combat</span>
+      <button data-m="fight">Fight</button><button data-m="sneak">Sneak by</button><button data-m="run">Run</button></div>
+    <div class="chips" id="toggles"></div>
+    <form id="typeform"><input id="typed" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false"
+      maxlength="200" placeholder="Type a command"><button type="submit">Send</button></form>
+    <div class="btns"><button id="bconn" class="small">Connect</button></div>
+    <p id="toast" class="small mut"></p>
+  </section>
+  <p id="ctlwhy" class="mut small" hidden></p>
   <section id="cparty"></section>
   <div class="termbar"><span class="mut small">Screen</span>
     <span><button id="fminus" class="small">A&minus;</button><button id="fplus" class="small">A+</button></span></div>
   <pre id="term"></pre>
-  <p class="mut small foot">Watch-only. MudPilot keeps running on the PC whether this page is open or not.</p>
+  <p class="mut small foot">MudPilot keeps running on the PC whether this page is open or not.</p>
+</main>
+<main id="pick" hidden>
+  <header>
+    <button id="pback" class="icon" aria-label="Back">&#8249;</button>
+    <h1 id="ptitle">Go to</h1>
+  </header>
+  <input id="pq" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search, or 12/2085">
+  <div id="plist"></div>
+  <p id="pmsg" class="mut small"></p>
 </main>
 <script src="/app.js"></script>
 </body>
@@ -96,6 +120,25 @@ font:12px/1.35 ui-monospace,"Cascadia Mono",Consolas,"Roboto Mono",monospace;whi
 .b.c0{color:#a0a0a0}.b.c1{color:#ff6464}.b.c2{color:#64ff64}.b.c3{color:#ffff64}.b.c4{color:#8296ff}
 .b.c5{color:#ff78ff}.b.c6{color:#64ffff}.b.c7,.b.cx{color:#fff}
 .foot{margin-top:10px}
+#ctl{background:var(--card);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.btns button{flex:1 1 auto}
+button.big{font-weight:600}
+button.stop{background:#3d1a1a;border-color:#5a2a2a;color:#f6b0b0}
+button.go{background:#1f3a24;border-color:#2f5a36;color:#a8e8b2}
+button.on{background:#1f3a24;border-color:#2f5a36;color:#a8e8b2}
+button.warnon{background:#3d2f12;border-color:#5a4520;color:#f0c060}
+button:disabled{opacity:.45}
+.seg{display:flex;align-items:center;gap:6px;margin:8px 0}
+.seg button{flex:1;padding:6px 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chips button{font-size:13px;padding:5px 10px}
+input.cmd{font-size:16px;letter-spacing:0;text-align:left;width:100%;padding:9px}
+#typeform{margin:8px 0}
+#pick input.cmd{margin-bottom:8px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;cursor:pointer}
+.item .sub{white-space:normal}
+#toast.err{color:var(--bad)}
 '''
 
 JS = r'''"use strict";
@@ -159,7 +202,7 @@ async function api(path, opts) {
 
 function show(v) {
   view = v;
-  for (const id of ["pair", "list", "char"]) $(id).hidden = id !== v;
+  for (const id of ["pair", "list", "char", "pick"]) $(id).hidden = id !== v;
   if (v === "list") pollList(true);
   if (v === "char") { pollMe(true); pollScreen(true); }
 }
@@ -268,6 +311,7 @@ function renderMe(d) {
   const doing = (d.path ? (d.loop ? "Looping " : "Walking ") + d.path + (d.loop && d.laps ? ", lap " + d.laps : "") + " — " : "") + (d.status || "");
   g.appendChild(tile(where || "Room unknown", doing || "Nothing", true));
   s.appendChild(g);
+  renderCtl(d);
   const p = $("cparty");
   p.replaceChildren();
   if (d.leader) p.appendChild(el("div", "p", "Following " + d.leader));
@@ -310,6 +354,110 @@ function addScreen(r) {
   if (atEnd || r.reset) t.scrollTop = t.scrollHeight;
 }
 
+// ---------------------------------------------------------------- controls (web_control)
+const TOGGLES = [["no_wait", "NoWait", 1], ["hands_off", "Hands off", 1], ["no_hang", "NoHang", 1],
+  ["auto_rest", "Rest"], ["auto_nuke", "Nuke"], ["auto_heal", "Heal"], ["auto_bless", "Bless"],
+  ["auto_loot", "Get"], ["loot_cash", "Cash"], ["eco_travel", "Eco"], ["auto_sneak", "Sneak step"]];
+let ME = {};
+function toast(m, bad) { const t = $("toast"); t.textContent = m || ""; t.className = "small " + (bad ? "err" : "mut"); }
+async function act(a, v) {
+  toast("…");
+  try {
+    const r = await api("/api/do", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ a: a, v: v || "" }) });
+    toast(r.msg || (r.ok ? "done" : "didn't work"), !r.ok);
+    setTimeout(() => pollMe(true), 400);
+    return r.ok;
+  } catch (e) { toast("Couldn't reach MudPilot.", true); return false; }
+}
+function renderCtl(d) {
+  ME = d;
+  $("ctl").hidden = !d.control;
+  $("ctlwhy").hidden = !!d.control;
+  $("ctlwhy").textContent = d.control ? "" : (d.control_why || "Watch-only.");
+  if (!d.control) return;
+  const b = $("bstop");
+  if (d.walking || d.planning) { b.textContent = "Stop"; b.className = "big stop"; b.disabled = false; }
+  else if (d.resume) { b.textContent = "Rego"; b.className = "big go"; b.disabled = false; }
+  else { b.textContent = "Stopped"; b.className = "big"; b.disabled = true; }
+  for (const x of $("combat").querySelectorAll("button")) x.className = x.dataset.m === d.combat ? "on" : "";
+  const box = $("toggles");
+  if (!box.childElementCount) {
+    for (const [k, label, warn] of TOGGLES) {
+      const x = el("button", "", label);
+      x.dataset.k = k; x.dataset.w = warn ? "1" : "";
+      x.addEventListener("click", () => act("toggle", k));
+      box.appendChild(x);
+    }
+  }
+  for (const x of box.querySelectorAll("button")) {
+    const k = x.dataset.k, tg = d.toggles || {};
+    x.hidden = !(k in tg);
+    x.className = tg[k] ? (x.dataset.w ? "warnon" : "on") : "";
+  }
+  const c = $("bconn");
+  c.textContent = d.connected ? "Hang up" : "Connect";
+  c.className = "small " + (d.connected ? "stop" : "go");
+}
+$("bstop").addEventListener("click", () => act(ME.walking || ME.planning ? "stop" : "rego"));
+$("bconn").addEventListener("click", () => {
+  if (ME.connected) { if (confirm("Hang up " + (ME.name || "this character") + "? It stays offline until you Connect.")) act("hangup"); }
+  else act("connect");
+});
+for (const x of $("combat").querySelectorAll("button")) x.addEventListener("click", () => act("combat", x.dataset.m));
+$("typeform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const t = $("typed").value.trim();
+  if (!t) return;
+  if (await act("type", t)) $("typed").value = "";
+});
+
+let pickMode = "goto", pickT = 0;
+const PICK_TITLES = { goto: "Go to", run: "Run to", sneak: "Sneak to", loop: "Start a loop" };
+function openPick(m) {
+  pickMode = m;
+  $("ptitle").textContent = PICK_TITLES[m];
+  $("pq").value = "";
+  $("plist").replaceChildren();
+  $("pmsg").textContent = "Loading…";
+  show("pick");
+  loadPick();
+}
+async function loadPick() {
+  try {
+    const r = await api("/api/places?q=" + encodeURIComponent($("pq").value.trim()));
+    renderPick(r);
+  } catch (e) { $("pmsg").textContent = "Couldn't reach MudPilot."; }
+}
+function renderPick(r) {
+  const box = $("plist");
+  box.replaceChildren();
+  $("pmsg").textContent = r.error || "";
+  if (pickMode === "loop") {
+    for (const l of r.loops || []) {
+      const it = el("div", "item", l);
+      it.addEventListener("click", async () => { if (await act("loop", l)) show("char"); });
+      box.appendChild(it);
+    }
+    if (!(r.loops || []).length && !r.error) $("pmsg").textContent = "No loops match.";
+    return;
+  }
+  for (const x of r.rooms || []) {
+    const it = el("div", "item");
+    it.appendChild(el("div", "", x.n));
+    it.appendChild(el("div", "sub", x.k + (x.a ? " · " + x.a : "")));
+    it.addEventListener("click", async () => { if (await act(pickMode, x.k)) show("char"); });
+    box.appendChild(it);
+  }
+  if (!(r.rooms || []).length && !r.error) $("pmsg").textContent = "No rooms match. Try a room number like 12/2085.";
+}
+$("pq").addEventListener("input", () => { clearTimeout(pickT); pickT = setTimeout(loadPick, 350); });
+$("pback").addEventListener("click", () => show("char"));
+$("bgoto").addEventListener("click", () => openPick("goto"));
+$("brun").addEventListener("click", () => openPick("run"));
+$("bsneak").addEventListener("click", () => openPick("sneak"));
+$("bloop").addEventListener("click", () => openPick("loop"));
+
 let fsize = 12;
 try { fsize = Number(localStorage.getItem("mpfont")) || 12; } catch (e) {}
 function setFont(n) {
@@ -321,7 +469,7 @@ setFont(fsize);
 $("fminus").addEventListener("click", () => setFont(fsize - 1));
 $("fplus").addEventListener("click", () => setFont(fsize + 1));
 $("back").addEventListener("click", () => show("list"));
-document.addEventListener("visibilitychange", () => { if (!document.hidden) show(view); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && view !== "pick") show(view); });
 
 show(KEY ? (view === "char" ? "char" : "list") : "pair");
 '''

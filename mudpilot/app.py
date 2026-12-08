@@ -34,6 +34,7 @@ WINDOW_COLOURS = [("tan", "#8a7356"), ("teal", "#4f6b68"), ("olive", "#5f6b3a"),
 TEXT = "#e0e6ef"
 MUTED = "#8a94a6"
 ACCENT = "#2fbf71"
+UPDATE_EVERY_MS = 6 * 3600 * 1000    # look for a new MudPilot every 6 hours while it's open
 QUICK_BUTTONS = (
     ("auto_combat", "Combat", "Click to switch: Fight (fight mobs in range) → Sneak by (sneak every step and walk past "
                               "monsters; fight only if the sneak breaks, one sees hidden or something attacks — and "
@@ -228,6 +229,7 @@ class App:
         self.s.control.on_restart = lambda: self.root.after(0, self._restart_quit)
         if st.update_check:
             self.root.after(8000, lambda: self.check_updates(quiet=True))
+        self.root.after(UPDATE_EVERY_MS, self._update_every)
         back = self.s.control.load_resume()
         # (0.8.201, bug hunt: hung up before the restart — wait out the stay-offline time; -1 = stay off)
         off = float((back or {}).get("hold_off") or 0)
@@ -1733,7 +1735,7 @@ class App:
         self._check(lf, "ignore_mode_defaults", "Ignore manual/auto mode defaults").grid(row=4, column=0, columnspan=2, sticky="w")
         self._check(lf, "backup_settings", "Back up settings files when making changes").grid(row=5, column=0, columnspan=2, sticky="w")
         self._check(lf, "show_toolbar", "Show the quick-button toolbar").grid(row=6, column=0, columnspan=2, sticky="w")
-        self._check(lf, "update_check", "Check for a new MudPilot when it opens (asks GitHub; nothing about you is sent)").grid(
+        self._check(lf, "update_check", "Check for a new MudPilot when it opens and every 6 hours (asks GitHub; nothing about you is sent)").grid(
             row=99, column=0, columnspan=2, sticky="w")
         self._check(lf, "update_others", "When one of your MudPilots updates, update this one too (20 s pop-up to say "
                     "Not now)").grid(row=100, column=0, columnspan=2, sticky="w")
@@ -2440,6 +2442,7 @@ class App:
         self.stash_name = ttk.Label(sr, text="", style="Muted.TLabel")
         self.stash_name.pack(side="left", padx=6)
         self._var("stash_room").trace_add("write", lambda *a: self._stash_label())
+        self._check(sr, "stash_loop_start", "No stash room set? Stash coins at the loop's start").pack(side="left", padx=(8, 0))
         self._row(stf, 1, "Stash these items", "stash_items", kind="entry", width=40, hint="comma list (coins: ticks above)")
         ttk.Label(stf, text="Items you auto-get stay in your pack. Tick Auto-stash on the ones to hide here "
                             "(Game Data → Items, or '@stash <item>').", style="Muted.TLabel").grid(
@@ -3191,6 +3194,10 @@ class App:
         ttk.Label(r0, text="   Address").pack(side="left")
         ttk.Entry(r0, textvariable=self._var("web_bind"), width=16).pack(side="left", padx=4)
         ttk.Label(r0, text="(blank = this PC's Headscale address)", style="Muted.TLabel").pack(side="left")
+        rc = ttk.Frame(box)
+        rc.pack(fill="x", pady=(4, 0))
+        self._check(rc, "web_control", "Let paired phones control this MudPilot (Stop/Rego, Go to/Run/Sneak, loops, "
+                    "Combat, toggles, Connect/Hang up, typing)").pack(side="left")
         st = ttk.Label(box, text="", style="Muted.TLabel")
         st.pack(anchor="w", pady=(4, 0))
 
@@ -3231,13 +3238,87 @@ class App:
                 code_lbl.configure(text="")
         ttk.Button(r1, text="Pair a phone", command=pair).pack(side="left")
         ttk.Button(r1, text="Forget all phones", command=forget).pack(side="left", padx=8)
+        ttk.Button(r1, text="VPN setup help…", command=lambda: self._phone_vpn_help(box)).pack(side="left")
         code_lbl.pack(side="left", padx=8)
-        ttk.Label(box, text="Watch-only: every character on this PC, its live screen, HP/MA, exp/hr, where it is and "
-                            "its party. Nothing on the page can walk, type or change a setting. It only listens on your "
-                            "tailnet address, and a phone needs the pairing code once. Tick it in each MudPilot you "
-                            "want to open from the phone.", style="Muted.TLabel", wraplength=640,
+        ttk.Label(box, text="Needs a private VPN so your phone can reach this PC from anywhere — Tailscale is free and "
+                            "takes five minutes (VPN setup help… walks you through it).", style="Muted.TLabel",
+                  wraplength=640, justify="left").pack(anchor="w", pady=(6, 0))
+        ttk.Label(box, text="Every character on this PC, its live screen, HP/MA, exp/hr, where it is and its party. "
+                            "Watch-only unless 'Let paired phones control' is ticked here — then the page's buttons work "
+                            "for this character (never settings or passwords; every press is logged 'Phone: …'). It "
+                            "only listens on your tailnet address, and a phone needs the pairing code once. Tick it in "
+                            "each MudPilot you want to open from the phone. On Android, Chrome's menu → Add to Home "
+                            "screen gives it an app icon.", style="Muted.TLabel", wraplength=640,
                   justify="left").pack(anchor="w", pady=(6, 0))
         return box
+
+    PHONE_VPN_HELP = """Why you need a VPN
+The phone page runs on this PC. To reach it from your phone on cell data, the phone has to get to this PC across the
+internet. The only other way would be opening a port on your router — and that puts a page that can drive your
+characters on the open internet, where anyone can find it and keep trying. MudPilot won't do that: it only listens
+on a private VPN address (or this PC).
+
+A private VPN (a "tailnet") links just your own devices to each other, encrypted end to end. Your phone can reach
+this PC as if they were on the same desk, nothing on your router is opened, and nobody else can even see the page.
+
+Tailscale — the free, friendly one
+Tailscale is free for personal use (up to 100 devices), takes about five minutes, and needs no router setup. You sign
+in with a Google, Microsoft, Apple or GitHub account; that account is what ties your devices together.
+
+Setting it up
+1. On this PC: get Tailscale from tailscale.com/download, install it and sign in.
+2. On your phone: install Tailscale from the Play Store (or App Store) and sign in with the SAME account. Switch it on.
+3. Here: tick "Run the phone page". The "Now:" line shows its address, like http://100.x.y.z:8770/.
+4. Click "Pair a phone". On the phone, open that address in Chrome and type the 6-digit code (good for 5 minutes).
+5. Want buttons, not just watching? Tick "Let paired phones control this MudPilot" (in each MudPilot you want to
+   drive).
+6. Make it an app: in Chrome tap the ⋮ menu → Add to Home screen (iPhone: Safari → Share → Add to Home Screen).
+
+Good to know
+• Tailscale has to be on on the phone when you open the page. It's fine to leave it on all the time.
+• Every MudPilot on this PC shares the pairing; tick "Run the phone page" in each one and the page lists them all.
+• Lost the phone? "Forget all phones" here and the old pairing stops working at once.
+• Every button pressed on the phone shows in the log as "Phone: …".
+• Headscale (a self-hosted Tailscale server) works the same way, if you'd rather run your own.
+"""
+
+    def _phone_vpn_help(self, parent):
+        d = tk.Toplevel(self.root)
+        d.title("Phone page — VPN setup")
+        d.configure(background=PANEL)
+        d.transient(self.root)
+        fr = ttk.Frame(d, padding=12)
+        fr.pack(fill="both", expand=True)
+        t = tk.Text(fr, width=100, height=34, wrap="word", background="#0f1318", foreground=TEXT, borderwidth=0,
+                    font=("Segoe UI", 10), padx=10, pady=8)
+        t.pack(fill="both", expand=True)
+        t.tag_configure("h", font=("Segoe UI", 12, "bold"), foreground=ACCENT, spacing1=8, spacing3=2)
+        heads = ("Why you need a VPN", "Tailscale — the free, friendly one", "Setting it up", "Good to know")
+        para = []
+        nl = chr(10)
+
+        def flush(gap):
+            if para:
+                t.insert("end", " ".join(para) + nl * gap)
+                para.clear()
+        for line in self.PHONE_VPN_HELP.splitlines():
+            if line in heads:
+                flush(2)
+                t.insert("end", line + nl, "h")
+            elif not line.strip():
+                flush(2)
+            elif line[:2] in ("1.", "2.", "3.", "4.", "5.", "6.") or line.startswith("•"):
+                flush(1)
+                para.append(line)
+            else:
+                para.append(line.strip())
+        flush(1)
+        t.configure(state="disabled")
+        b = ttk.Frame(fr)
+        b.pack(fill="x", pady=(8, 0))
+        ttk.Button(b, text="Open tailscale.com/download",
+                   command=lambda: __import__("webbrowser").open("https://tailscale.com/download")).pack(side="left")
+        ttk.Button(b, text="Close", command=d.destroy).pack(side="right")
 
     def _snd_save(self):
         ev = {k: p.get().strip() for k, (on, p) in self._snd_vars.items() if on.get()}
@@ -4209,6 +4290,7 @@ class App:
             parent=self.root))
         self.s.on_paths_changed = lambda: self.root.after(0, self._paths_changed)
         self.s.on_update_offer = lambda p: self.root.after(0, self._update_offer_popup, p)
+        self.s.phone_ui = self                 # the phone page's buttons do what this window's do
         self.refresh_bosses()
         return f
 
@@ -7255,8 +7337,16 @@ class App:
         self.root.destroy()
 
     # ---------------------------------------------------------- updates (0.8.200)
+    def _update_every(self):
+        """(Dan, 2026-12-07) ask GitHub again every 6 hours, not only at start-up — MudPilot stays open for days."""
+        try:
+            if self.s.settings.update_check:
+                self.check_updates(quiet=True)
+        finally:
+            self.root.after(UPDATE_EVERY_MS, self._update_every)
+
     def check_updates(self, quiet=True):
-        """Ask GitHub for a newer release on a thread; a bar under the menu offers What's new / Update / Skip.
+        """Ask GitHub for a newer release on a thread; a bar under the menu offers Release notes / Update / Skip.
         quiet: at start — say nothing when up to date, offline, or the version was skipped."""
         import threading
         from . import updater
@@ -7279,8 +7369,16 @@ class App:
                 return
             if quiet and info["version"] == (self.s.settings.update_skip or ""):
                 return
-            self.root.after(0, lambda: self._update_bar(info))
+            # already showing that version (maybe mid-download): leave it be
+            self.root.after(0, lambda: None if quiet and self._update_bar_up(info["version"]) else self._update_bar(info))
         threading.Thread(target=work, daemon=True, name="update-check").start()
+
+    def _update_bar_up(self, version) -> bool:
+        bar = getattr(self, "_upd_bar", None)
+        try:
+            return bar is not None and bool(bar.winfo_exists()) and getattr(bar, "_ver", None) == version
+        except tk.TclError:
+            return False
 
     def _update_bar(self, info):
         from . import __version__, updater
@@ -7291,6 +7389,7 @@ class App:
             except tk.TclError:
                 pass
         bar = tk.Frame(self.root, background="#2b4a7a")
+        bar._ver = info["version"]
         self._upd_bar = bar
         lbl = tk.Label(bar, text=f"MudPilot {info['version']} is out — you have {__version__}.", background="#2b4a7a",
                        foreground="#ffffff", font=("Segoe UI", 10, "bold"))
@@ -7298,7 +7397,7 @@ class App:
 
         def whats_new():
             d = tk.Toplevel(self.root)
-            d.title(f"What's new in MudPilot {info['version']}")
+            d.title(f"MudPilot {info['version']} — release notes")
             d.geometry("760x520")
             tx = tk.Text(d, wrap="word", background=PANEL, foreground="#e6e6e6", relief="flat", padx=10, pady=8)
             tx.pack(fill="both", expand=True)
@@ -7371,7 +7470,7 @@ class App:
                                    "install it.")
             ub.destroy()
 
-        for text, fn in (("What's new", whats_new), ("Update", update), ("Skip this version", skip)):
+        for text, fn in (("Release notes", whats_new), ("Update", update), ("Skip this version", skip)):
             b_ = tk.Button(bar, text=text, command=fn, relief="flat", background="#3d66a8", foreground="#ffffff",
                            activebackground="#4f7cc4", activeforeground="#ffffff", padx=10)
             b_.pack(side="left", padx=3, pady=3)

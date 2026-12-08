@@ -500,7 +500,7 @@ class GameData(ttk.Frame):
             fill_sel()
             try:
                 self.app.add_log(f"Game Data → Items: {', '.join(names)} → auto-stash {'on' if on else 'off'}"
-                                 + ("" if not on or cfg.stash_room or cfg.loop_stash or cfg.party_stash_room else
+                                 + ("" if not on or cfg.stash_room or cfg.loop_stash or cfg.party_stash_room or cfg.stash_loop_start else
                                     " (no stash room set yet: Loot tab, Paths → More, or a member's @stash)"))
             except Exception:
                 pass

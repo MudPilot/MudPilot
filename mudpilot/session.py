@@ -238,6 +238,7 @@ class Session:
         self.on_no_route = lambda msg: None       # the app pops this up (goto / loop couldn't find a way)
         self.on_paths_changed = lambda: None
         self.on_banner = lambda text, kind: None   # big notice on the MUD screen (connected / disconnected)
+        self.phone_ui = None                       # the window (app.py), for the phone page's buttons (webremote)
         self.on_update_offer = lambda p: None      # the app's 20 s 'updating with the others' pop-up (updatesync)
         self._down_shown = True
         import queue as _q
