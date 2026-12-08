@@ -141,11 +141,13 @@ class BossHunt:
             s.bosses.save()
             if route is None:
                 s.log(f"Boss hunt: {mon['name']} is due, but there's no route to {room[0]}/{room[1]} from here")
+                self.note(mon["num"], "didn't go — no route from here")
                 self._book_check(mon, rec)
                 continue
             if len(route) > int(cfg.boss_hunt_max_steps or 80) and not rec.get("hunt_far"):
                 s.log(f"Boss hunt: {mon['name']} is due, but it's {len(route)} steps away "
                       f"(limit {cfg.boss_hunt_max_steps}) — not going")
+                self.note(mon["num"], f"didn't go — {len(route)} steps away (limit {cfg.boss_hunt_max_steps})")
                 self._book_check(mon, rec)
                 continue
             origin = None if on_loop else (getattr(self, "_chain_from", None) or here)
@@ -222,10 +224,15 @@ class BossHunt:
               + (f" — it can be in any of {len(sweep)} lairs: checking them all, nearest next" if sweep else ""))
         s.notify.send("track", f"Boss hunt: going for {mon['name']}")
         a = self.active
+        try:
+            s.bosses.on_change()                       # the Bosses tab's Last hunt: 'hunting it now'
+        except Exception:
+            pass
 
         def went(ok):
             if not ok and self.active is a:
                 s.log("Boss hunt: couldn't start the walk" + (" — staying on the loop" if back else ""))
+                self.note(a["num"], "couldn't start the walk", a["t"])
                 self.active = None
         # (off the window's thread, like the bot's other Go tos — goto_bg; headless it's goto() right here)
         r = b.goto_bg(room, done=went)
@@ -318,6 +325,7 @@ class BossHunt:
             self.active = None
             b._boss_ok = None
             s.log("Boss hunt: cancelled (you stopped it)")
+            self.note(a["num"], "cancelled (you stopped it)", a["t"])
             return
         if now - a["t"] > GIVE_UP + SWEEP_LEG_SECS * a.get("lairs", 0) + a.get("trip", 0):
             return self._done("took too long")
@@ -351,6 +359,7 @@ class BossHunt:
                 self.active = None                     # you took over: don't drag it back to the loop
                 b._boss_ok = None
                 s.log("Boss hunt: cancelled (you stopped it)")
+                self.note(a["num"], "cancelled (you stopped it)", a["t"])
                 return
             if now - a.get("leg_t", a["t"]) > 20:
                 return self._done("the walk there stopped")
@@ -439,6 +448,7 @@ class BossHunt:
         s, b = self.s, self.s.bot
         a, self.active = self.active, None
         b._boss_ok = None
+        self.note(a["num"], why.replace(a["name"], "", 1).strip(" —") or why, a["t"])
         rec = s.bosses.data.get(str(a["num"]))
         if rec is not None and not a.get("killed") and rec.get("hunt"):
             mon = s.world.monsters.get(int(a["num"]))
@@ -472,6 +482,33 @@ class BossHunt:
             b.goto_bg(mp.steps[0].room, then=mp, done=lambda ok: ok or b.start_path(mp, loop=loop, checked=True))
             return
         b.start_path(mp, loop=loop, checked=True)
+
+    def note(self, num, result, started=None):
+        """What the last hunt for this boss did, for the Bosses tab's Last hunt column (Dan, 2026-12-07: "if I
+        didn't click it I would never know that it went" — the guardian golem hunt that found nothing)."""
+        rec = self.s.bosses.data.get(str(num))
+        if rec is None:
+            return
+        now = time.time()
+        rec["last_hunt"] = {"t": started or now, "end": now, "result": str(result)[:120]}
+        self.s.bosses.save()
+        try:
+            self.s.bosses.on_change()
+        except Exception:
+            pass
+
+    def last_text(self, num, now=None) -> str:
+        """'2h 5m ago — wasn't there (someone got it first?)', 'on the way now', or '—'."""
+        from .bosses import fmt_dur
+        a = self.active
+        if a and int(a["num"]) == int(num):
+            return "hunting it now" + (f" (lair {a['lairs'] - len(a.get('sweep') or [])} of {a['lairs']})"
+                                       if a.get("lairs", 0) > 1 else "")
+        lh = (self.s.bosses.data.get(str(num)) or {}).get("last_hunt")
+        if not lh:
+            return "—"
+        ago = (now or time.time()) - lh.get("end", lh.get("t", 0))
+        return f"{'just now' if ago < 60 else fmt_dur(ago) + ' ago'} — {lh.get('result', '?')}"
 
     def next_due(self):
         """(boss name, seconds until it's due) for the soonest ticked boss."""

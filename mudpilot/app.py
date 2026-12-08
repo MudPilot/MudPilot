@@ -4249,13 +4249,13 @@ Good to know
         ttk.Entry(ff, textvariable=self._var("boss_loot_cmd"), width=12).pack(side="left", padx=4)
         self.boss_next = ttk.Label(f, text="", style="Muted.TLabel")
         self.boss_next.pack(anchor="w")
-        cols = ("stop", "hunt", "kills", "status", "next", "regen", "last", "room")
+        cols = ("stop", "hunt", "kills", "status", "next", "regen", "last", "lasthunt", "room")
         self.boss_tree = ttk.Treeview(f, columns=cols, show="tree headings", height=12)
         self.boss_tree.heading("#0", text="Boss")
         self.boss_tree.column("#0", width=150)
         self.boss_tree.bind("<Button-1>", self._boss_click, add="+")
-        for c, w, t in zip(cols, (40, 40, 44, 160, 110, 50, 150, 70),
-                           ("Stop", "Hunt", "Kills", "Status", "Next spawn", "Regen", "Last kill", "Room")):
+        for c, w, t in zip(cols, (40, 40, 44, 160, 110, 50, 150, 230, 70),
+                           ("Stop", "Hunt", "Kills", "Status", "Next spawn", "Regen", "Last kill", "Last hunt", "Room")):
             self.boss_tree.heading(c, text=t)
             self.boss_tree.column(c, width=w)
         self.boss_tree.tag_configure("dead", foreground="#ff8a8a")
@@ -4332,6 +4332,7 @@ Good to know
             rg = (f"{regen / 3600:g}h" if regen >= 3600 else f"{regen / 60:g}m") if regen else "—"
             self.boss_tree.insert("", "end", iid=str(mon["num"]), text=mon["name"],
                                   values=(stop, hunt, len(r.get("kills") or []), text, nxt, rg, last,
+                                          self.s.bosshunt.last_text(mon["num"]),
                                           f"{room[0]}/{room[1]}" if room else "—"), tags=(tag,))
         if sel and self.boss_tree.exists(sel[0]):
             self.boss_tree.selection_set(sel)

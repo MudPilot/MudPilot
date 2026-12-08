@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.47
+
+- **Bosses tab: a Last hunt column.** Every boss hunt now leaves a note of when it went and how it ended: killed, wasn't there (someone got it first?), not in any of its lairs, took too long, cancelled, or didn't go (too many steps away, or no route). While a hunt is under way it says "hunting it now". You no longer have to dig through the log to find out a hunt went out and missed.
+
 ## 0.8.227.46
 
 - **Control MudPilot from your phone.** The phone page used to be watch-only. Now it has Stop / Rego, Go to, Run and Sneak to any room (search by name or type a number like 12/2085), start a loop, Combat (Fight / Sneak by / Run), the main toggles (NoWait, Hands off, NoHang, Rest, Nuke, Heal, Bless, Get, Cash, Eco, Sneak step), Connect / Hang up, and a box to type commands. It's off until you tick "Let paired phones control this MudPilot" (Settings → Phone alerts), separately in each MudPilot. Phones can't change settings or see passwords, every press shows in the log as "Phone: …", and control only works over your private Tailscale/Headscale address, never a plain home-network address. On Android, Chrome's ⋮ menu → Add to Home screen gives it an app icon.
