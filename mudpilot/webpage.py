@@ -47,9 +47,7 @@ HTML = r'''<!doctype html>
     <div class="seg" id="combat"><span class="mut small">Combat</span>
       <button data-m="fight">Fight</button><button data-m="sneak">Sneak by</button><button data-m="run">Run</button></div>
     <div class="chips" id="toggles"></div>
-    <form id="typeform"><input id="typed" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false"
-      maxlength="200" placeholder="Type a command"><button type="submit">Send</button></form>
-    <div class="btns"><button id="bconn" class="small">Connect</button></div>
+    <div class="btns" id="connrow"><button id="bconn" class="small">Connect</button></div>
     <p id="toast" class="small mut"></p>
   </section>
   <p id="ctlwhy" class="mut small" hidden></p>
@@ -58,18 +56,12 @@ HTML = r'''<!doctype html>
   <div class="termbar"><span class="mut small">Screen</span>
     <span><button id="fminus" class="small">A&minus;</button><button id="fplus" class="small">A+</button></span></div>
   <pre id="term"></pre>
+  <form id="typeform" hidden><input id="typed" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false"
+    maxlength="200" placeholder="Type a command"><button type="submit">Send</button></form>
   </div></div>
-  <p class="mut small foot">MudPilot keeps running on the PC whether this page is open or not.</p>
-</main>
-<main id="pick" hidden>
-  <header>
-    <button id="pback" class="icon" aria-label="Back">&#8249;</button>
-    <h1 id="ptitle">Go to</h1>
-  </header>
-  <input id="pq" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search, or 12/2085">
-  <div id="plist"></div>
-  <p id="pmsg" class="mut small"></p>
-</main>
+  <section id="mapbox" hidden><div class="maphead"><span id="mapname" class="small"></span>
+    <span><button id="mzout" class="small">&minus;</button><button id="mzin" class="small">+</button></span></div>
+    <canvas id="map"></canvas><div id="maptip" class="small mut"></div></section>
 <div id="chatbox" hidden role="dialog" aria-label="Chat">
   <div class="chathead">
     <h2 id="chattitle">Chat</h2>
@@ -87,6 +79,17 @@ HTML = r'''<!doctype html>
   </form>
   <p id="chatwhy" class="mut small" hidden></p>
 </div>
+  <p class="mut small foot">MudPilot keeps running on the PC whether this page is open or not.</p>
+</main>
+<main id="pick" hidden>
+  <header>
+    <button id="pback" class="icon" aria-label="Back">&#8249;</button>
+    <h1 id="ptitle">Go to</h1>
+  </header>
+  <input id="pq" class="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search, or 12/2085">
+  <div id="plist"></div>
+  <p id="pmsg" class="mut small"></p>
+</main>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -203,6 +206,54 @@ padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
 @media (min-width:1400px){
   .cols{grid-template-columns:480px 1fr}
 }
+/* a laptop or desktop: laid out like MudPilot itself — buttons in a bar along the top, the screen on the left,
+   chat top right and the map bottom right, everything on one screen (the page itself doesn't scroll) */
+#mapbox{display:none}
+@media (min-width:1100px){
+  main#char{max-width:none;height:100vh;padding:8px 12px;display:grid;gap:8px;overflow:hidden;
+    grid-template-columns:minmax(0,1fr) minmax(380px,32%);
+    grid-template-rows:auto auto auto minmax(0,1.1fr) minmax(0,1fr);
+    grid-template-areas:"head head" "stats party" "bar bar" "term chat" "term map"}
+  main#char[hidden]{display:none}
+  #char header{grid-area:head;margin:0}
+  #char .cols,#char .left{display:contents}
+  #cstats{grid-area:stats;display:grid;grid-template-columns:260px minmax(0,1fr);column-gap:14px;align-items:center}
+  #cstats .hpline{grid-column:1;margin:0}
+  #cstats .bar{grid-column:1}
+  #cstats .grid{grid-column:2;grid-row:1/4;grid-template-columns:repeat(7,minmax(0,1fr));margin:0}
+  #cstats .tile.wide{grid-column:auto}
+  #cstats .tile.wide .v{white-space:nowrap}
+  #cparty{grid-area:party;margin:0;max-height:96px;overflow-y:auto;align-self:stretch}
+  #ctl{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0;padding:6px 10px}
+  #ctl[hidden]{display:none}
+  #ctl .btns,#ctl .seg,#ctl .chips{margin:0;flex:0 0 auto}
+  #ctl .btns button{flex:0 0 auto}
+  #ctl .seg button{flex:0 0 auto;padding:6px 12px}
+  #ctl button{padding:5px 10px}
+  #ctl .chips button{padding:4px 8px;font-size:12px}
+  #ctl .chips{gap:4px}
+  #toast{margin:0;flex:1 1 80px;text-align:right}
+  #toast:empty{display:none}
+  #connrow{margin-left:auto}
+  #ctlwhy{grid-area:bar;margin:0;align-self:center}
+  #char .right{grid-area:term;position:static;display:flex;flex-direction:column;min-height:0}
+  #char .termbar{margin:0 0 4px}
+  #term{flex:1;height:auto;min-height:0}
+  #typeform{margin:6px 0 0}
+  #chatbox{grid-area:chat;position:static;inset:auto;width:auto;height:auto;min-height:0;box-shadow:none;
+    border:0;border-radius:10px;background:var(--card);padding:8px}
+  #chatbox[hidden]{display:flex}
+  #chatbox #chatlist{margin:6px 0}
+  #chatbox .chathead h2{font-size:14px;color:var(--mut)}
+  #chatclose,#bchat{display:none}
+  #mapbox,#mapbox[hidden]{grid-area:map;display:flex;flex-direction:column;min-height:0;background:#0b0c0f;
+    border-radius:10px;padding:6px 8px}
+  .maphead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  #mapname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+  #map{flex:1;min-height:0;width:100%;display:block;cursor:pointer}
+  #maptip{min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #char .foot{display:none}
+}
 '''
 
 JS = r'''"use strict";
@@ -270,7 +321,7 @@ function show(v) {
   if (v !== "char") closeChat();
   for (const id of ["pair", "list", "char", "pick"]) $(id).hidden = id !== v;
   if (v === "list") pollList(true);
-  if (v === "char") { pollMe(true); pollScreen(true); pollChat(true); }
+  if (v === "char") { pollMe(true); pollScreen(true); if (DESK.matches) chatOpen = true; pollChat(true); pollMap(true); }
 }
 
 // ---------------------------------------------------------------- pairing
@@ -453,6 +504,7 @@ function renderCtl(d) {
   $("chatwhy").hidden = !!d.control;
   $("chatwhy").textContent = d.control ? "" : (d.control_why || "Watch-only.") + " Reading works; sending needs control.";
   $("ctl").hidden = !d.control;
+  $("typeform").hidden = !d.control;
   $("ctlwhy").hidden = !!d.control;
   $("ctlwhy").textContent = d.control ? "" : (d.control_why || "Watch-only.");
   if (!d.control) return;
@@ -608,7 +660,7 @@ function openChat() {
   pollChat(true);
   if (WIDE) $("chatmsg").focus();
 }
-function closeChat() { chatOpen = false; $("chatbox").hidden = true; }
+function closeChat() { if (DESK.matches && view === "char") return; chatOpen = false; $("chatbox").hidden = true; }
 try { const c = localStorage.getItem("mpchan"); if (c) $("chatch").value = c; } catch (e) {}
 if (!$("chatch").value) $("chatch").value = "Gossip";
 chanUI();
@@ -625,6 +677,103 @@ $("chatform").addEventListener("submit", async (ev) => {
   const ok = await act("chat", JSON.stringify({ ch: ch, to: to, msg: msg }));
   if (ok) { $("chatmsg").value = ""; setTimeout(() => pollChat(true), 500); }
   else $("chatwhy").hidden = false, $("chatwhy").textContent = $("toast").textContent;
+});
+
+// ---------------------------------------------------------------- map (laptop / desktop layout)
+const DESK = window.matchMedia("(min-width: 1100px)");
+let mapT = 0, MAP = null, mapCell = 30, mapPts = [];
+try { mapCell = Number(localStorage.getItem("mpmapcell")) || 30; } catch (e) {}
+async function pollMap(now) {
+  clearTimeout(mapT);
+  if (view !== "char" || !DESK.matches) return;
+  if (!document.hidden || now) {
+    try { const m = await api("/api/map"); const sig = JSON.stringify(m); if (sig !== MAP_SIG || now) { MAP_SIG = sig; MAP = m; drawMap(); } }
+    catch (e) {}
+  }
+  mapT = setTimeout(pollMap, 2000);
+}
+let MAP_SIG = "";
+const ROOMFILL = { P: "#1f4f7a", S: "#4b3b72", L: "#8b2525" };
+function drawMap() {
+  const cv = $("map"), m = MAP;
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  mapPts = [];
+  if (!m || m.error || !m.rooms) {
+    $("mapname").textContent = "Map";
+    g.fillStyle = "#8a94a6"; g.font = "13px system-ui"; g.textAlign = "center";
+    g.fillText(m && m.error === "location unknown" ? "Location unknown — press Enter in the game" : (m && m.error) || "", W / 2, H / 2);
+    return;
+  }
+  $("mapname").textContent = "Map " + m.me[0] + "  Room " + m.me[1] + " — " + m.name;
+  const C = mapCell, B = Math.max(6, Math.round(C * 0.55)), cx = W / 2, cy = H / 2;
+  const P = (r) => [cx + r[2] * C, cy + r[3] * C];
+  g.lineWidth = 2;
+  for (const [a, b, k] of m.edges) {
+    const [x1, y1] = P(m.rooms[a]), [x2, y2] = P(m.rooms[b]);
+    g.strokeStyle = k === "t" ? "#e6c229" : k === "d" ? "#c98a3b" : k === "v" ? "#7aa2d6" : "#4a5568";
+    g.setLineDash(k === "h" ? [3, 3] : k === "v" ? [4, 2] : []);
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+  g.setLineDash([]);
+  for (const r of m.rooms) {
+    const [x, y] = P(r);
+    if (x < -C || y < -C || x > W + C || y > H + C) continue;
+    const f = r[4], me = r[0] === m.me[0] && r[1] === m.me[1];
+    let fill = "#2a3342", out = "#6b7a90";
+    for (const k of ["P", "S", "L"]) if (f.includes(k)) fill = ROOMFILL[k];
+    if (f.includes("C")) out = "#2fbf71";
+    if (me) { fill = "#2fbf71"; out = "#d6ffe6"; }
+    g.fillStyle = fill; g.strokeStyle = out; g.lineWidth = me ? 2 : 1;
+    g.fillRect(x - B / 2, y - B / 2, B, B); g.strokeRect(x - B / 2, y - B / 2, B, B);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    const fs = Math.max(8, Math.round(B * 0.6));
+    if (f.includes("T")) { g.fillStyle = "#ffd23f"; g.font = "bold " + fs + "px system-ui"; g.fillText("!", x, y); }
+    const ud = ["U", "D"].filter((k) => f.includes(k));
+    ud.forEach((k, i) => {
+      g.fillStyle = k === "U" ? "#5fe3ff" : "#ffad4a";
+      g.font = "bold " + Math.max(7, Math.round(B * (ud.length > 1 ? 0.42 : 0.55))) + "px system-ui";
+      g.fillText(k === "U" ? "▲" : "▼", x + (ud.length > 1 ? (k === "U" ? -B / 4 : B / 4) : 0), y);
+    });
+    mapPts.push([x, y, B, r]);
+  }
+  if (m.mobs) {
+    g.fillStyle = "#ff6b6b"; g.font = "bold 12px system-ui"; g.textAlign = "center";
+    g.fillText(String(m.mobs), cx, cy - B);
+  }
+}
+function roomAt(ev) {
+  const b = $("map").getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+  for (const [px, py, B, r] of mapPts) if (Math.abs(x - px) <= B / 2 + 2 && Math.abs(y - py) <= B / 2 + 2) return r;
+  return null;
+}
+$("map").addEventListener("mousemove", (ev) => {
+  const r = roomAt(ev);
+  $("maptip").textContent = r ? r[0] + "/" + r[1] + " — " + r[5] + (ME.control ? "  (click to Go to)" : "") : "";
+});
+$("map").addEventListener("mouseleave", () => { $("maptip").textContent = ""; });
+$("map").addEventListener("click", (ev) => {
+  const r = roomAt(ev);
+  if (!r || !ME.control || (MAP && r[0] === MAP.me[0] && r[1] === MAP.me[1])) return;
+  if (confirm("Go to " + r[5] + " (" + r[0] + "/" + r[1] + ")?")) act("goto", r[0] + "/" + r[1]);
+});
+function mapZoom(d) {
+  mapCell = Math.max(12, Math.min(60, mapCell + d));
+  try { localStorage.setItem("mpmapcell", String(mapCell)); } catch (e) {}
+  drawMap();
+}
+$("mzin").addEventListener("click", () => mapZoom(4));
+$("mzout").addEventListener("click", () => mapZoom(-4));
+$("map").addEventListener("wheel", (ev) => { ev.preventDefault(); mapZoom(ev.deltaY < 0 ? 3 : -3); }, { passive: false });
+window.addEventListener("resize", () => { if (MAP) drawMap(); });
+DESK.addEventListener("change", () => {
+  if (view !== "char") return;
+  if (DESK.matches) { chatOpen = true; pollMap(true); } else { chatOpen = false; $("chatbox").hidden = true; }
 });
 
 const WIDE = window.matchMedia("(min-width: 900px)").matches;

@@ -7085,17 +7085,20 @@ Good to know
         if prev != how:
             self.set_combat_mode(how, why=f"{word} to {key[0]}/{key[1]}")
         self._run_trip = {"prev": prev, "key": tuple(key), "t": time.time(), "seen_walk": False, "how": how}
+        self.s.bot.run_pin = True                       # (mode defaults leave Combat alone till the trip's over)
         self.goto_room(key)
         self.root.after(1000, self._run_trip_watch)
 
     def _run_trip_watch(self):
         rt = getattr(self, "_run_trip", None)
-        if not rt:
-            return
         b = self.s.bot
+        if not rt:
+            b.run_pin = False
+            return
         how = rt.get("how", "run")
         if self.combat_mode() != how:
             self._run_trip = None                       # you changed Combat yourself meanwhile: that stands
+            b.run_pin = False
             return
         busy = bool(b.walking or getattr(b, "_planning", False))
         rt["seen_walk"] = rt["seen_walk"] or busy
@@ -7103,6 +7106,7 @@ Good to know
             self.root.after(1000, self._run_trip_watch)
             return
         self._run_trip = None
+        b.run_pin = False
         prev = rt["prev"]
         if prev != how:
             r = self.s.state.room

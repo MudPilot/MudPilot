@@ -5892,6 +5892,9 @@ class Automation:
             if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search"):
                 continue                              # never switched by a mode — only by you (Search: Dan,
                                                       # 2026-12-05 — stays on until you turn it off)
+            if k == "auto_combat" and getattr(self, "run_pin", False):
+                continue                              # a Run / Sneak trip owns Combat till it's over (report 12-08:
+                                                      # Run picked again mid-walk → stop/start → Combat back on)
             if hasattr(cfg, k) and getattr(cfg, k) != v:
                 setattr(cfg, k, v)
                 changed = True

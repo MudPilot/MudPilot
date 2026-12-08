@@ -397,6 +397,61 @@ class WebRemote:
             out.append([float(t), str(ch), str(who or ""), str(msg or "")[:500]])
         return {"t": round(time.time(), 3), "lines": out[-self.CHAT_MAX:], "reset": since <= 0}
 
+    MAP_RADIUS = 9
+
+    def map_data(self) -> dict:
+        """The rooms around you for the wide page's map (main thread): the same grid the PC's map draws."""
+        from types import SimpleNamespace
+        from .mapview import MapView, VEC
+        s = self.s
+        w, st = s.world, s.state
+        if not getattr(w, "loaded", False):
+            return {"error": "no map data"}
+        me = st.room or (st.candidates[0] if st.candidates else None)
+        if not me or not w.room(me):
+            return {"error": "location unknown"}
+        fake = SimpleNamespace(s=s, radius=self.MAP_RADIUS, VERT=MapView.VERT)
+        pos = MapView.layout(fake, me)
+        path = set()
+        try:
+            if s.bot.walking and s.bot.path:
+                path = {x.room for x in s.bot.path.steps if x.room}
+        except Exception:
+            pass
+        keys = list(pos)
+        idx = {k: i for i, k in enumerate(keys)}
+        cands = set(st.candidates or [])
+        rooms, edges, seen = [], [], set()
+        for k in keys:
+            r = w.room(k)
+            f = ""
+            if r.lair:
+                f += "L"
+            if r.shop:
+                f += "S"
+            if any(e.kind == "trap" for e in r.exits.values()):
+                f += "T"
+            f += "".join(d for d in ("U", "D") if d in r.exits)
+            if k in path:
+                f += "P"
+            if k in cands and k != me:
+                f += "C"
+            x, y = pos[k]
+            rooms.append([k[0], k[1], x, y, f, (r.name or "")[:60]])
+            for d, ex in r.exits.items():
+                if ex.to in idx and d in VEC:
+                    x2, y2 = pos[ex.to]
+                    pair = frozenset((k, ex.to))
+                    if (x2 - x, y2 - y) == VEC[d] and pair not in seen:
+                        seen.add(pair)
+                        kind = "t" if ex.kind == "trap" else "d" if ex.door else "h" if not ex.visible else "n"
+                        edges.append([idx[k], idx[ex.to], kind])
+        for a_, b_, kind in getattr(fake, "_vlinks", []):
+            if a_ in idx and b_ in idx:
+                edges.append([idx[a_], idx[b_], "v"])
+        mobs = len(st.view.monsters) if st.view and st.view.monsters else 0
+        return {"me": list(me), "name": (w.room(me).name or ""), "rooms": rooms, "edges": edges, "mobs": mobs}
+
     def me(self) -> dict:
         with self.lock:
             return dict(self.snap)
@@ -865,6 +920,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, self.remote.screen(since))
         if u.path == "/api/peers":
             return self._json(200, {"peers": self.remote.peers()})
+        if u.path == "/api/map":
+            return self._json(200, self.remote.on_main(self.remote.map_data) or {})
         if u.path == "/api/chat":
             try:
                 since = float((parse_qs(u.query).get("since") or ["0"])[0])

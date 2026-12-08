@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.52
+
+- **Fixed: Run turning Combat back on partway.** The Manual/Auto mode defaults (applied whenever a walk starts or stops) quietly switched Combat back on during a Run — e.g. picking Run again mid-walk — so it stopped to fight on the way. A Run or Sneak trip now keeps Combat as set until the trip's over; the mode defaults still apply to everything else.
+
+## 0.8.227.52
+
+- **The phone page on a laptop or desktop looks like MudPilot.** On a wide screen the buttons sit in a bar along the top that stays put, the game screen fills the left with the command box under it, chat is always open top right, and a live map is bottom right: you in green, your path in blue, regen rooms red, shops purple, doors, traps and up/down marked. Hover a room for its name; click one to Go to it (with phone control on). − / + or the mouse wheel zooms. On a phone the page is the same as before, except the command box now sits under the screen.
+
 ## 0.8.227.51
 
 - **Fixed: every other room walked unsneaked after searching.** Searching breaks a sneak in the game, but MudPilot still thought it was sneaking, so the step after a room's searches went out without `sn`. It sneaks again before every step now.

@@ -91,6 +91,18 @@ r = do({"ch": "Wiz", "msg": "x"})
 check("unknown channel refused", not r.get("ok"))
 r = do({"ch": "Gossip", "msg": "   "})
 check("empty refused", not r.get("ok"))
+# the laptop/desktop layout's map: the rooms around you, like the PC's map
+g = s.state
+g.candidates = []
+code, m = req("/api/map", key=key)
+check("map: location unknown says so", code == 200 and m.get("error") == "location unknown")
+g.candidates = [(1, 1)]
+code, m = req("/api/map", key=key)
+me_row = [r for r in m.get("rooms", []) if r[:2] == [1, 1]]
+check(f"map: rooms around you, you in the middle ({len(m.get('rooms', []))} rooms)", code == 200 and m["me"] == [1, 1]
+      and me_row and me_row[0][2:4] == [0, 0] and len(m["rooms"]) > 20 and m["edges"])
+check("map: no key, no map", req("/api/map")[0] == 403)
+check("page has the desk layout's map", 'id="map"' in webpage.HTML and "/api/map" in webpage.JS)
 check("page has the chat box and button", 'id="chatbox"' in webpage.HTML and 'id="bchat"' in webpage.HTML
       and "/api/chat?since=" in webpage.JS)
 
