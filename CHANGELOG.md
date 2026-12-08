@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.44
+
+- **Update one MudPilot and the others follow.** When you update a MudPilot and restart into the new version, your other characters on the same PC and the MudPilots in your party update too. Each one shows a 20-second countdown ("Not now" stops it), then restarts at a safe moment and logs back in. They only ever install GitHub's newest official release, and only if it's newer than what they have. Settings → Other: "When one of your MudPilots updates, update this one too" (on by default).
+- **No more Enter every few seconds when you're standing idle.** In the bank or anywhere with nothing going on (not walking, resting or fighting, no monsters in the room), MudPilot now sends a keep-alive Enter every 8 minutes instead of every 6 seconds. Anything that walks in still gets an immediate look.
+- **Preview route… opens with a short list of what to watch for on the way:** items or keys it needs and whether you have them, locked doors to pick or bash, tolls, traps, hidden exits, dangerous and risky lairs (the worst one named), and monsters that see hidden. Red is a real problem, orange is worth knowing, and a clear route says so.
+- **See-hidden warnings on the way.** Preview route… now shows in red every place where monsters that see hidden can turn up, with their names in the right-hand column ("Sees hidden: umber hulk"), and says how many there are at the top. Sneaking won't get you past them, so a low-level character that only gets through by sneaking can avoid them (double-click) before going. A Go to started with Combat on Sneak by also logs a heads-up listing those places.
+- **Risky and dangerous lairs on the way.** Preview route… also marks lairs by what they're expected to do to you (your max HP, AC/DR, how fast you kill, your party): orange "Risky: 3 × cave bear, ~45% of your HP" from 35%, red "Dangerous" from your route danger % (60 by default). Routing already goes round dangerous lairs when there's another way; when it can't, the Go to logs a heads-up naming them.
+
 ## 0.8.227.43
 
 - **New: Run and Sneak to a room.** » Run and ◌ Sneak buttons next to Goto (and Run / Sneak beside Go in the Goto window): pick a room and MudPilot walks there with Combat on Run (past everything) or Sneak by. When the trip's over (arrived, stopped, or it couldn't go) Combat goes back to what it was. Switch Combat yourself on the way and your choice stays.

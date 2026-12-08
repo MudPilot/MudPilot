@@ -495,6 +495,10 @@ class RemoteControl:
         self._inv_tick()
         self._paced_tick()
         self._update_tick()
+        try:
+            self.s.updatesync.tick()
+        except Exception:
+            pass
         self._nohang_tick()
         self._ac_tick()
         self._death_tick()
@@ -2196,17 +2200,23 @@ class RemoteControl:
         What gets installed is never up to the sender — only GitHub's latest MudPilot release, only if it's newer
         than this one. The restart is the control folder's own (control.py): waits out fights, deadly rooms, the
         pyramid timer and PvP lair rooms, @stops the leader we follow, writes resume.json, logs back in."""
-        from . import updater
         if self._channel != "telepath":
             return "@update only by telepath"
+        return self.start_update(s)
+
+    def start_update(self, s, quiet=False):
+        """Check GitHub, download the newest release, restart into it (c_update, and updatesync's 'update with the
+        others' — quiet: no telepath replies). Returns a reason it can't, or the status text."""
+        from . import updater
         if getattr(self, "_upd", None):
             return f"already updating ({self._upd.get('state')})"
         if not updater.under_launcher():
             return "can't update itself - it wasn't opened from its shortcut (the launcher)"
         if not updater.frozen():
             return f"runs from source (MudPilot.bat) - it's on {__version__}, update it by hand"
-        self._upd = {"by": s, "state": "checking", "t": time.time()}
-        self.s.log(f"@update from {s}: checking for a newer MudPilot")
+        self._upd = {"by": s, "state": "checking", "t": time.time(), "quiet": quiet}
+        self.s.log(f"@update from {s}: checking for a newer MudPilot" if not quiet else
+                   "Update: checking for a newer MudPilot")
         import threading
 
         def work(u=self._upd):
@@ -2231,17 +2241,18 @@ class RemoteControl:
         if not u or u.get("state") in ("checking", "downloading", "restarting"):
             return
         who, st = u["by"], u["state"]
+        rep = (lambda *_a: None) if u.get("quiet") else self.reply
         if st == "current":
             self._upd = None
             self.s.log(f"@update from {who}: already on the newest MudPilot ({__version__})")
-            self.reply("telepath", who, f"already on the newest MudPilot ({__version__})")
+            rep("telepath", who, f"already on the newest MudPilot ({__version__})")
         elif st == "noasset":
             self._upd = None
-            self.reply("telepath", who, f"{u['ver']} has no download for this system yet - try again in 10-15 min")
+            rep("telepath", who, f"{u['ver']} has no download for this system yet - try again in 10-15 min")
         elif st == "failed":
             self._upd = None
             self.s.log(f"@update from {who} failed: {u.get('why')}")
-            self.reply("telepath", who, f"update failed: {u.get('why')}")
+            rep("telepath", who, f"update failed: {u.get('why')}")
         elif st == "ready":
             u["state"] = "restarting"
             msg = f"Updating to MudPilot {u['ver']} — asked for by {who}; restarting at a safe moment"
@@ -2250,13 +2261,17 @@ class RemoteControl:
                 self.s.on_banner(msg, "down")
             except Exception:
                 pass
-            self.reply("telepath", who, f"{u['ver']} downloaded - restarting into it at a safe moment, back in 2-3 min")
+            rep("telepath", who, f"{u['ver']} downloaded - restarting into it at a safe moment, back in 2-3 min")
+            try:
+                self.s.updatesync.announce(u["ver"])     # (the other MudPilots follow — updatesync.py)
+            except Exception:
+                pass
             try:
                 with open(self.s.control._p("restart.request"), "w") as f:
                     f.write(f"@update from {who}" + chr(10))
             except OSError as e:
                 self._upd = None
-                self.reply("telepath", who, f"update failed: couldn't ask for the restart ({e})"[:120])
+                rep("telepath", who, f"update failed: couldn't ask for the restart ({e})"[:120])
 
     def c_relog(self, s, a):
         why = self._hangup_allowed()

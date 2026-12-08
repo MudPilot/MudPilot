@@ -1221,6 +1221,10 @@ class Automation:
         self._stash_pending = mp if self.loop and not mp.title.startswith("Go to ") else None
         self.set_mode("auto")
         self.log(f"Walking {'loop' if self.loop else 'path'}: {mp.title} ({len(mp.steps)} steps)")
+        try:
+            self._hidden_heads_up(mp)
+        except Exception:
+            pass
 
     def _note_loop_spot(self):
         """The loop we're leaving and the step it was on: start_path carries on from there (loop_walker 2026-12-06)."""
@@ -1678,6 +1682,26 @@ class Automation:
             team = 0
         rounds = math.ceil(hp / max(d.my_dpr(worst) + team, 1))
         return dpr * rounds * 0.5 * d.party_factor(), n, worst
+
+    RISKY_PCT = 35          # Preview route: a lair expected to take this much of your max HP is 'Risky'
+
+    def room_risk(self, room):
+        """(% of your max HP this room's lair is expected to take, how many, the worst monster's name) for Preview
+        route (Dan, 2026-12-07: "risky rooms based on level/hitpoints") — lair_danger, the same estimate the routing
+        uses (your HP, AC/DR, kill speed, the party). None when it's under RISKY_PCT or can't be judged yet."""
+        st = self.st
+        hp = st.max_hp or self._weakest_hp() or 0
+        known = st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class
+        if not hp or not known:
+            return None
+        try:
+            est, n, worst = self.lair_danger(tuple(room))
+        except Exception:
+            return None
+        pct = int(round(100 * est / hp)) if est else 0
+        if pct < self.RISKY_PCT or not worst:
+            return None
+        return pct, n, worst.get("name") or "?"
 
     def danger_room(self, room) -> bool:
         """A lair that would maul you — kept out of routes when there's another way (worlddb.route)."""
@@ -3577,6 +3601,17 @@ class Automation:
         self.start_path(back, loop=True)
         return True
 
+    def _idle_here(self) -> bool:
+        """Nothing going on: not walking, resting, fighting or planning a route, no monsters here, the room known."""
+        st = self.st
+        if self.walking or st.resting or st.in_combat or getattr(self, "_planning", False) or not st.room:
+            return False
+        if st.view and st.view.monsters:
+            return False
+        if getattr(self, "_rego_retry", None):
+            return False
+        return True
+
     def idle_text(self) -> str:
         """'Idle', or why we're parked and that Rego carries on (Dan, 2026-10-30: Revolution sat 'Idle' a long
         while, stopped by a follower's @stop, with nothing saying so)."""
@@ -3821,8 +3856,14 @@ class Automation:
                                                #  parts show up in the room answer; wait for it, 2.5 s at most)
         if not st.room and now - getattr(st, "dark_at", 0) < 20 and self.maybe_locate():
             return                             # Buddy, 2026-10-28: pressed Enter in a dark room for minutes — 'pro'
-        if (now - st.view.t > cfg.refresh_secs if st.view else True) and not self.hurrying():
-            if self.ready("refresh", cfg.refresh_secs) and not st.pending:
+        rs = cfg.refresh_secs
+        if st.view and self._idle_here():
+            # (Dan, 2026-12-07 + a report: "spamming enter when idle" — every 6 s, standing in the bank for hours.
+            #  Anything that walks in or speaks shows by itself and gets its own look; idle, an Enter is only there to
+            #  keep the game from idling you out)
+            rs = max(rs, int(getattr(cfg, "idle_refresh_secs", 480) or 480))
+        if (now - st.view.t > rs if st.view else True) and not self.hurrying():
+            if self.ready("refresh", rs) and not st.pending:
                 self.send("")
                 return
 
@@ -4526,6 +4567,67 @@ class Automation:
     def _sees_hidden(self, rec) -> bool:
         ab = (rec or {}).get("abils") or {}
         return self.ABIL_SEE_HIDDEN in ab or str(self.ABIL_SEE_HIDDEN) in ab
+
+    def hidden_seers(self, room) -> list:
+        """Monsters that can turn up in this room (MME lair / group / boss spawns) and see hidden — sneaking won't get
+        you past them (Dan, 2026-12-07: warn before a route goes through them; low levels get by some spots only
+        sneaking). Names, most exp first."""
+        try:
+            sp = self.s.world.room_spawns(tuple(room))
+        except Exception:
+            return []
+        recs = {r["num"]: r for r, _how in sp if r and self._sees_hidden(r) and (r.get("exp") or 0) > 0}
+        return [r["name"] for r in sorted(recs.values(), key=lambda r: -(r.get("exp") or 0))]
+
+    def _hidden_heads_up(self, mp):
+        """A Go to with Combat on Sneak by: say up front which places on the way have monsters that see hidden. Any
+        Go to: which lairs on the way are expected to take at least the 'dangerous' share of your HP (the routing
+        keeps out of them when there's another way — these are the ones it couldn't)."""
+        if self.loop or not str(getattr(mp, "title", "")).startswith("Go to "):
+            return
+        try:
+            self._risk_heads_up(mp)
+        except Exception:
+            pass
+        if self.combat_mode() != "sneak":
+            return
+        w, places, seen = self.s.world, [], set()
+        for stp in mp.steps or []:
+            k = tuple(stp.room) if getattr(stp, "room", None) else None
+            if not k or k in seen:
+                continue
+            seen.add(k)
+            names = self.hidden_seers(k)
+            if names:
+                r = w.room(k)
+                nm = r.name if r else f"{k[0]}/{k[1]}"
+                if not places or places[-1][0] != nm:
+                    places.append((nm, set(names)))
+                else:
+                    places[-1][1].update(names)
+        if not places:
+            return
+        txt = "; ".join(f"{nm} ({', '.join(sorted(ns)[:3])})" for nm, ns in places[:5]) + (" …" if len(places) > 5 else "")
+        self.log(f"Heads up: {len(places)} place(s) on the way have monsters that see hidden — Sneak by won't get "
+                 f"you past them: {txt}. Preview route… shows them in red")
+
+    def _risk_heads_up(self, mp):
+        lim = int(getattr(self.cfg, "route_danger_pct", 60) or 0)
+        if not lim:
+            return
+        w, out, seen = self.s.world, [], set()
+        for stp in mp.steps or []:
+            k = tuple(stp.room) if getattr(stp, "room", None) else None
+            if not k or k in seen:
+                continue
+            seen.add(k)
+            rk = self.room_risk(k)
+            if rk and rk[0] >= lim:
+                r = w.room(k)
+                out.append(f"{r.name if r else k} {k[0]}/{k[1]} ({rk[1]} × {rk[2]}, ~{rk[0]}% of your HP)")
+        if out:
+            self.log(f"Heads up: {len(out)} dangerous lair(s) on the way that couldn't be routed round: "
+                     + "; ".join(out[:4]) + (" …" if len(out) > 4 else "") + ". Preview route… shows them in red")
 
     def _member_broke(self):
         """A party member whose sneak broke in this room in the last 30 s ('You notice X sneak…'), else None."""

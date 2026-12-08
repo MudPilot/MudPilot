@@ -722,6 +722,8 @@ class Settings:
     events: list = field(default_factory=list)
     # walking
     refresh_secs: int = 6
+    update_others: bool = True           # updating one MudPilot updates the others here / in the party (20 s to say no)
+    idle_refresh_secs: int = 480         # standing idle (bank, town): just a keep-alive Enter this often (Dan, 2026-12-07)
     step_timeout: int = 10
     last_path: str = ""
 

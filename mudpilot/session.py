@@ -141,6 +141,8 @@ class Session:
         self.timeline = Timeline(self)
         from .partysync import PartySync
         self.partysync = PartySync(self)
+        from .updatesync import UpdateSync
+        self.updatesync = UpdateSync(self)
         from .pathshare import PathShare
         self.pathshare = PathShare(self)             # send / take paths over telepath
         from .gearwatch import GearWatch
@@ -234,6 +236,7 @@ class Session:
         self.on_no_route = lambda msg: None       # the app pops this up (goto / loop couldn't find a way)
         self.on_paths_changed = lambda: None
         self.on_banner = lambda text, kind: None   # big notice on the MUD screen (connected / disconnected)
+        self.on_update_offer = lambda p: None      # the app's 20 s 'updating with the others' pop-up (updatesync)
         self._down_shown = True
         import queue as _q
         self._bg = _q.Queue()              # work finished on background threads, applied in poll()

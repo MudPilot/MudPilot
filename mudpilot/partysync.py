@@ -358,6 +358,12 @@ class PartySync:
             items = [i.strip() for i in a[4:].split(";") if i.strip()]
             self.s.trips.sell_here(items, sender)
             return None
+        if a.startswith("update"):
+            # a party member's MudPilot updated (updatesync.py): count down and follow — only ever GitHub's own newest
+            # release, and 'Not now' on the pop-up stops it
+            if sender.lower() in {m.lower() for m in self.members()}:
+                self.s.updatesync.offer(a[6:].strip().split()[0] if a[6:].strip() else "", sender, "party")
+            return None
         if a.startswith("qwatch"):
             m = re.search(r"\d+", a)
             secs = min(int(m.group(0)) if m else QWATCH_SECS, 3600)

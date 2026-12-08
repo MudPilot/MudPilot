@@ -1735,6 +1735,8 @@ class App:
         self._check(lf, "show_toolbar", "Show the quick-button toolbar").grid(row=6, column=0, columnspan=2, sticky="w")
         self._check(lf, "update_check", "Check for a new MudPilot when it opens (asks GitHub; nothing about you is sent)").grid(
             row=99, column=0, columnspan=2, sticky="w")
+        self._check(lf, "update_others", "When one of your MudPilots updates, update this one too (20 s pop-up to say "
+                    "Not now)").grid(row=100, column=0, columnspan=2, sticky="w")
         self._check(lf, "toolbar_icons", "Icon buttons like MegaMUD (off = text buttons; takes effect next start)").grid(
             row=7, column=0, columnspan=2, sticky="w")
         wc = ttk.Frame(lf)
@@ -4206,6 +4208,7 @@ class App:
             "No route", msg.replace(" — blocked by ", "\n\nBlocked by:\n• ").replace("; the ", "\n• the "),
             parent=self.root))
         self.s.on_paths_changed = lambda: self.root.after(0, self._paths_changed)
+        self.s.on_update_offer = lambda p: self.root.after(0, self._update_offer_popup, p)
         self.refresh_bosses()
         return f
 
@@ -7331,6 +7334,10 @@ class App:
                 if messagebox.askyesno("Update", f"MudPilot {info['version']} is downloaded.\n\nRestart now to install "
                                        "it? (MudPilot logs back in and carries on.)", parent=self.root):
                     # (hunt 12-06: the control folder's safe restart — it writes resume.json; closing here didn't)
+                    try:
+                        self.s.updatesync.announce(info["version"])   # the other MudPilots follow (20 s to say no)
+                    except Exception:
+                        pass
                     if self.s.control.restart_for_update(info["version"]):
                         lbl.configure(text=f"Restarting into MudPilot {info['version']} at a safe moment…")
                         ub.destroy()
@@ -7356,6 +7363,64 @@ class App:
             bar.pack(fill="x", before=self.toolbar if self.toolbar.winfo_ismapped() else self._info_row)
         except (tk.TclError, AttributeError):
             bar.pack(fill="x", side="top")
+
+    def _update_offer_popup(self, p):
+        """Another MudPilot updated: 'Updating to X in 20 s' with Update now / Not now (updatesync.py)."""
+        us = self.s.updatesync
+        try:
+            d = tk.Toplevel(self.root)
+        except tk.TclError:
+            return
+        d.title("MudPilot update")
+        d.configure(background=PANEL)
+        d.attributes("-topmost", True)
+        d.transient(self.root)
+        f = ttk.Frame(d, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"{p['who']} updated to MudPilot {p['ver']}.", style="Head.TLabel").pack(anchor="w")
+        lbl = ttk.Label(f, text="", wraplength=420, justify="left")
+        lbl.pack(anchor="w", pady=(6, 10))
+        b = ttk.Frame(f)
+        b.pack(fill="x")
+
+        def close():
+            try:
+                d.destroy()
+            except tk.TclError:
+                pass
+
+        def now():
+            close()
+            us.go_now()
+
+        def no():
+            close()
+            us.cancel()
+        ttk.Button(b, text="Update now", style="Accent.TButton", command=now).pack(side="left")
+        ttk.Button(b, text="Not now", command=no).pack(side="left", padx=6)
+        d.protocol("WM_DELETE_WINDOW", no)
+
+        def count():
+            cur = us.pending
+            if not cur or cur.get("ver") != p["ver"]:
+                close()                              # it started (or was called off) — nothing to show
+                return
+            left = max(0, int(round(cur["until"] - time.time())))
+            try:
+                lbl.configure(text=f"This one updates too in {left} s — it restarts at a safe moment and logs back in. "
+                                   "Not a good time? Click Not now.")
+                d.after(500, count)
+            except tk.TclError:
+                pass
+        count()
+        try:
+            d.update_idletasks()
+            x = self.root.winfo_rootx() + (self.root.winfo_width() - d.winfo_reqwidth()) // 2
+            y = self.root.winfo_rooty() + self.root.winfo_height() // 3
+            d.geometry(f"+{max(0, x)}+{max(0, y)}")
+            self._alert(f"{p['who']} updated to MudPilot {p['ver']} — this one follows in 20 s unless you say Not now")
+        except tk.TclError:
+            pass
 
     def _restart_quit(self):
         """The control folder asked for a restart: close normally, and tell the launcher to reopen us."""
