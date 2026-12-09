@@ -4336,18 +4336,23 @@ Good to know
         ttk.Entry(ff, textvariable=self._var("boss_loot_cmd"), width=12).pack(side="left", padx=4)
         self.boss_next = ttk.Label(f, text="", style="Muted.TLabel")
         self.boss_next.pack(anchor="w")
-        cols = ("stop", "hunt", "kills", "status", "next", "regen", "last", "lasthunt", "room")
+        # (Dan, 2026-12-09: the Last hunt column sat off the right edge — "last killed or checked" goes next to the
+        #  Hunt box; hover a row for the kill history)
+        cols = ("stop", "hunt", "contact", "status", "next", "regen", "kills", "last", "lasthunt", "room")
         self.boss_tree = ttk.Treeview(f, columns=cols, show="tree headings", height=12)
         self.boss_tree.heading("#0", text="Boss")
         self.boss_tree.column("#0", width=150)
         self.boss_tree.bind("<Button-1>", self._boss_click, add="+")
-        for c, w, t in zip(cols, (40, 40, 44, 160, 110, 50, 150, 230, 70),
-                           ("Stop", "Hunt", "Kills", "Status", "Next spawn", "Regen", "Last kill", "Last hunt", "Room")):
+        for c, w, t in zip(cols, (40, 40, 190, 150, 110, 50, 44, 150, 230, 70),
+                           ("Stop", "Hunt", "Last killed / checked", "Status", "Next spawn", "Regen", "Kills",
+                            "Last kill", "Last hunt", "Room")):
             self.boss_tree.heading(c, text=t)
             self.boss_tree.column(c, width=w)
         self.boss_tree.tag_configure("dead", foreground="#ff8a8a")
         self.boss_tree.tag_configure("up", foreground="#5cff7a")
         self.boss_tree.tag_configure("unk", foreground=MUTED)
+        self.boss_tree.bind("<Motion>", self._boss_hover, add="+")
+        self.boss_tree.bind("<Leave>", lambda e: self._boss_hover_hide(), add="+")
         # the rows under the list go in first, from the bottom up: the list takes what height is left, so a short
         # or narrow window squeezes the list, never the buttons or the Track box
         a = ttk.Frame(f)
@@ -4404,7 +4409,8 @@ Good to know
         for mon in b.tracked():
             text, left = b.status(mon["num"])
             rows.append((left is None, left or 0, mon, text))
-        rows.sort(key=lambda r: (r[0], r[1]))
+        # hunted ones first (soonest due on top), then the rest as before
+        rows.sort(key=lambda r: (not (b.data.get(str(r[2]["num"])) or {}).get("hunt"), r[0], r[1]))
         for _n, left, mon, text in rows:
             r = b.data.get(str(mon["num"]), {})
             last = (time.strftime("%b %d %H:%M", time.localtime(r["last_kill"])) + f" ({_bfmt(time.time() - r['last_kill'])} ago)"
@@ -4418,8 +4424,8 @@ Good to know
                    if r.get("dead_since") and regen else "—")
             rg = (f"{regen / 3600:g}h" if regen >= 3600 else f"{regen / 60:g}m") if regen else "—"
             self.boss_tree.insert("", "end", iid=str(mon["num"]), text=mon["name"],
-                                  values=(stop, hunt, len(r.get("kills") or []), text, nxt, rg, last,
-                                          self.s.bosshunt.last_text(mon["num"]),
+                                  values=(stop, hunt, b.last_contact(mon["num"])[1], text, nxt, rg,
+                                          len(r.get("kills") or []), last, self.s.bosshunt.last_text(mon["num"]),
                                           f"{room[0]}/{room[1]}" if room else "—"), tags=(tag,))
         if sel and self.boss_tree.exists(sel[0]):
             self.boss_tree.selection_set(sel)
@@ -4433,6 +4439,35 @@ Good to know
                 self.boss_next.configure(text="Tick Hunt on a boss to have MudPilot go kill it when it's back up.")
         except Exception:
             pass
+
+    def _boss_hover(self, e):
+        """A boss's kill history while the mouse is over its row (Dan, 2026-12-09)."""
+        t = self.boss_tree
+        iid = t.identify_row(e.y)
+        if iid == getattr(self, "_boss_tip_row", None):
+            return
+        self._boss_hover_hide()
+        if not iid or not iid.isdigit():
+            return
+        self._boss_tip_row = iid
+        try:
+            text = self.s.bosses.history_text(int(iid))
+        except Exception:
+            return
+        tw = self._boss_tip = tk.Toplevel(t)
+        tw.wm_overrideredirect(True)
+        tw.geometry(f"+{e.x_root + 16}+{e.y_root + 12}")
+        tk.Label(tw, text=text, background="#2a3342", foreground=TEXT, font=("Segoe UI", 9), padx=6, pady=3,
+                 justify="left").pack()
+
+    def _boss_hover_hide(self):
+        tw = getattr(self, "_boss_tip", None)
+        if tw is not None:
+            try:
+                tw.destroy()
+            except tk.TclError:
+                pass
+        self._boss_tip, self._boss_tip_row = None, None
 
     def _boss_click(self, e):
         """Tick/untick 'Stop' — unticked bosses are walked in on and fought (small ones you can AFK)."""

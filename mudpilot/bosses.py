@@ -291,6 +291,58 @@ class BossTracker:
         self.save()
         self.on_change()
 
+    def last_contact(self, num, now=None):
+        """(when, text) — the latest of: killed it, a hunt that went to check on it, seen it alive. (None, '—') if
+        never. Dan, 2026-12-09: "should say when the last time we either killed them or checked on them was"."""
+        now = now or time.time()
+        r = self.data.get(str(num), {})
+        ev = []
+        if r.get("last_kill"):
+            ev.append((r["last_kill"], "killed"))
+        lh = r.get("last_hunt") or {}
+        if lh.get("end"):
+            ev.append((lh["end"], "checked — " + str(lh.get("result") or "?")))
+        if r.get("seen"):
+            ev.append((r["seen"], "seen alive"))
+        if not ev:
+            return None, "—"
+        t, what = max(ev, key=lambda e: e[0])
+        ago = now - t
+        return t, f"{'just now' if ago < 60 else fmt_dur(ago) + ' ago'}: {what}"
+
+    def history_text(self, num, now=None) -> str:
+        """The hover on a boss's row: its last kills (with the gaps between them) and when it's due over the next few
+        spawns from the last one — so a missed kill can still be worked out. Dan, 2026-12-09."""
+        now = now or time.time()
+        r = self.data.get(str(num), {})
+        mon = self.s.world.monsters.get(int(num))
+        name = (mon or {}).get("name") or r.get("name") or str(num)
+        regen = self.respawn_secs(num) if mon else 0
+        kills = sorted(k["t"] for k in (r.get("kills") or []) if k.get("t"))
+        fmt = lambda t: time.strftime("%a %b %d %I:%M %p", time.localtime(t))
+        out = [name + (f" — respawns every ~{fmt_dur(regen)}" if regen else "")]
+        if kills:
+            out.append("Last kills:")
+            prev = None
+            for t in kills[-6:]:
+                gap = f"   (+{fmt_dur(t - prev)})" if prev else ""
+                out.append(f"  {fmt(t)}{gap}")
+                prev = t
+        else:
+            out.append("No kills recorded yet.")
+        lh = r.get("last_hunt") or {}
+        if lh.get("end"):
+            out.append(f"Last hunt: {fmt(lh['end'])} — {lh.get('result', '?')}")
+        if r.get("seen"):
+            out.append(f"Last seen alive: {fmt(r['seen'])}")
+        base = r.get("dead_since") or (kills[-1] if kills else None)
+        if base and regen:
+            nxt = [base + k * regen for k in range(1, 12) if base + k * regen > now - regen][:3]
+            if nxt:
+                out.append("Due back (from the last kill, if nobody else got it): " +
+                           ", ".join(time.strftime("%I:%M %p", time.localtime(t)) for t in nxt))
+        return "\n".join(out)
+
     def mark_alive(self, mon: dict):
         r = self.rec(mon)
         r["seen"] = time.time()

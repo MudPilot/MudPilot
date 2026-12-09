@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.62
+
+- **Bosses tab: hunted bosses first, and when you last killed or checked on each.** Bosses with Hunt ticked sit at the top, soonest due first. A new "Last killed / checked" column next to the Hunt box shows the most recent of: killed it, a hunt that went to look, or seen alive. Before, the Last hunt column sat off the right edge.
+- **Hover a boss** to see its last kills with the time between them, the last hunt, and when it's due back over the next few spawns. So if you miss a kill, you can still work out roughly when it'll be back.
+
 ## 0.8.227.61
 
 - **Fixed: Go to stood still in look-alike rooms with 'Calculating route…'.** When it couldn't tell which of a few identical rooms it was in, it planned from the likeliest one. Then it threw the plan away because the tracker still wasn't sure, and planned again, forever, without taking the step that would tell them apart. It now walks on, and the next room settles it.
