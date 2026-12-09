@@ -2350,8 +2350,9 @@ class RemoteControl:
             except Exception:
                 pass
             try:
+                from . import control
                 with open(self.s.control._p("restart.request"), "w") as f:
-                    f.write(f"@update from {who}" + chr(10))
+                    f.write(control.request_text(f"@update from {who}"))
             except OSError as e:
                 self._upd = None
                 rep("telepath", who, f"update failed: couldn't ask for the restart ({e})"[:120])

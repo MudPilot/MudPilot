@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.60
+
+- **Update switches on the Basic page.** A new Updates box on Settings → Basic holds "Update by itself", "Tell me when a new MudPilot is out" and "When one of my MudPilots updates, update this one too". Update by itself is still off until you tick it, and worth ticking.
+- **Low-level characters train by themselves.** Below level 15, when a trainer for your class and level is within 30 steps of your loop, MudPilot goes and trains at the end of a lap, even with Auto-train off. Leading a MudPilot party, it takes members who are also under the line to their trainers too. Anyone short of their fee gets it from the bank first: the leader stops at the nearest bank on the way, and each party member withdraws their own fee there. This also applies to party training with Auto-train on; before, a member who couldn't pay was left out. Settings → Loot → Training: "Even with that off, train by itself below level" (on by default; untick it, or change the level and steps).
+- **Party heals can keep their own mana floor.** The Party tab's Party heal box now has "Only heal the party when your mana is above", one line for in a fight and one for out of a fight. "Same as Heal & rest" is ticked by default, so nothing changes until you untick it. Then you can, say, stop healing the party at 40% mana out of a fight so they rest instead, while still healing them in a fight down to 10%. Anyone under 30% HP is still healed whatever your mana.
+- **Fixed: Update said "restarting at a safe moment" but never restarted.** If a second MudPilot was open on the same character (opened "anyway" from the character picker), it could take the restart the first one asked for and restart itself instead, leaving the first on the old version. A restart asked for by Update, @update or "update with" now belongs to the MudPilot that asked; another one on the same folder leaves it alone.
+- **Fixed: casting spells you don't have after a reroll.** The spell list was read once each time MudPilot started, so after rerolling in the character editor it kept casting from the old list ("Your command had no effect."). Now it reads your spells every time you come back into the realm, and after the character editor it reads `stat` and `spells` again before casting anything.
+
 ## 0.8.227.59
 
 - **Fixed: a character showing "already open" when it isn't running.** If MudPilot was closed the hard way (crash, Task Manager, a restart that didn't finish), its "in use" mark stayed behind. Once Windows gave that process number to another program, the character picker said it was open and wouldn't let you pick it. MudPilot now checks that the process really is the one that marked it, and that the character is still actually running. If it still says "already open" and you know it isn't, you can now click it and open it anyway.

@@ -40,4 +40,20 @@ check("party member at 50%, mana under the line: not healed",
       go(1000, 200, False, {"Miserable": {"hp": 50, "t": t}}) == [])
 check("party member at 20%: healed anyway",
       go(1000, 200, False, {"Miserable": {"hp": 20, "t": t}}) == ["mihe Miserable"])
+
+# (Dan, 2026-12-09) the party's own lines (Party tab), when 'Same as Heal & rest' is unticked
+st.party_heal_ma_same = False
+st.party_heal_min_ma_rest, st.party_heal_min_ma_fight = 30, 5
+check("own party line (30) out of a fight, 40% mana: member healed",
+      go(1000, 200, False, {"Miserable": {"hp": 50, "t": t}}) == ["mihe Miserable"])
+check("…but your own heal still keeps the Heal & rest line (60)", go(600, 200, False) == [])
+check("own party line, 20% mana: member not healed",
+      go(1000, 100, False, {"Miserable": {"hp": 50, "t": t}}) == [])
+check("in a fight, own party line 5: healed at 10% mana",
+      go(1000, 50, True, {"Miserable": {"hp": 50, "t": t}}) == ["mihe Miserable"])
+st.party_heal_min_ma_rest = 0
+check("own party line 0 = any mana", go(1000, 20, False, {"Miserable": {"hp": 50, "t": t}}) == ["mihe Miserable"])
+st.party_heal_ma_same = True
+check("ticked again: back on the Heal & rest line",
+      go(1000, 200, False, {"Miserable": {"hp": 50, "t": t}}) == [])
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

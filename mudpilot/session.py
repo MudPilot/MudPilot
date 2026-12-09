@@ -417,6 +417,7 @@ class Session:
         if self._entered:
             self._entered = False
             self._left_at = time.time()
+            self._left_why = why
             self.log(f"Paused: {why} — waiting until you're back in the realm")
 
     def show_down(self, why):
@@ -946,6 +947,14 @@ class Session:
             if getattr(self, "_form_hold", None) and self._form_hold["seen"] and not self.training.me:
                 self.end_form_hold("back in the realm")   # (your own train stats; auto-train ends its own)
             self._left_at = 0.0
+            # (Dan, 2026-12-08 — Dimebag on Omniverse cast 'harm' after a reroll: the spell list was read once a run,
+            #  so a new class kept the old list.) Every time we're in the realm: read the spells again; out of the
+            #  character editor (a reroll / class change) the old list and class are gone, and 'stat' comes first
+            self.bot._spells_asked = False
+            if getattr(self, "_left_why", "") == "character editor":
+                self.state.known_spells = None
+                self.bot._want_stat = True
+            self._left_why = ""
             self._entered = True             # first HP prompt = we're in the game
             self._at_login = False
             # (0.8.227.18, security hunt: a login prompt never matched — the board's own wording — left the password

@@ -2117,7 +2117,7 @@ class App:
             ttk.Spinbox(hl, from_=1, to=100, width=5, textvariable=self._var(pk)).grid(row=i, column=2, sticky="w")
         mh = ttk.Frame(hl)
         mh.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(mh, text="Only heal when mana is above", style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(mh, text="Only heal when your mana is above (party: Party tab)", style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
         self._pct_row(mh, 1, "  in a fight, MA %", "heal_min_ma_fight", "ma")
         self._pct_row(mh, 2, "  out of a fight, MA %", "heal_min_ma_rest", "ma")
         ttk.Label(hl, text="Party heals: Party tab.", style="Muted.TLabel").grid(row=4, column=0, columnspan=4,
@@ -2554,6 +2554,14 @@ class App:
         ttk.Label(r1, text="levels banked · don't train above level").pack(side="left")
         ttk.Spinbox(r1, from_=0, to=999, width=5, textvariable=self._var("train_max_level")).pack(side="left", padx=4)
         ttk.Label(r1, text="(0 = no cap)", style="Muted.TLabel").pack(side="left")
+        r1b = ttk.Frame(tf)
+        r1b.pack(fill="x", pady=(4, 0))
+        # (Dan, 2026-12-09: low-level characters looping near a trainer just go and train)
+        self._check(r1b, "train_low", "Even with that off, train by itself below level").pack(side="left")
+        ttk.Spinbox(r1b, from_=0, to=999, width=4, textvariable=self._var("train_low_below")).pack(side="left", padx=4)
+        ttk.Label(r1b, text="when a trainer is within").pack(side="left")
+        ttk.Spinbox(r1b, from_=1, to=300, width=4, textvariable=self._var("train_low_steps")).pack(side="left", padx=4)
+        ttk.Label(r1b, text="steps of the loop").pack(side="left")
         r2 = ttk.Frame(tf)
         r2.pack(fill="x", pady=(4, 0))
         self._check(r2, "train_stats", "After training, spend CP by my CP plan (train stats):").pack(side="left")
@@ -2741,8 +2749,36 @@ class App:
         ttk.Label(ph, text="Request healing at").grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 2))
         ttk.Spinbox(ph, from_=0, to=100, width=4, textvariable=self._var("request_heal_pct")).grid(row=5, column=3, sticky="w")
         ttk.Label(ph, text="% (0 = off)").grid(row=5, column=4, columnspan=2, sticky="w")
+        # (Dan, 2026-12-09: "don't want to run out of mana healing someone when they can just rest … default should
+        #  be what they set the heal/rest tab at but they should be able to be different also")
+        ttk.Label(ph, text="Only heal the party when your mana is above").grid(row=6, column=0, columnspan=6,
+                                                                              sticky="w", pady=(6, 0))
+        same = self._var("party_heal_ma_same")
+        mf = ttk.Frame(ph)
+        mf.grid(row=7, column=0, columnspan=6, sticky="w")
+        spins = []
+        for lbl, k in (("in a fight", "party_heal_min_ma_fight"), ("   out of a fight", "party_heal_min_ma_rest")):
+            ttk.Label(mf, text=lbl).pack(side="left")
+            sp = ttk.Spinbox(mf, from_=0, to=100, width=4, textvariable=self._var(k))
+            sp.pack(side="left", padx=(4, 0))
+            spins.append(sp)
+            ttk.Label(mf, text="%").pack(side="left")
+
+        def _same_changed(*_a, copy=True):
+            on = bool(same.get())
+            if on:
+                # show what's in force: the Heal & rest numbers
+                self._var("party_heal_min_ma_fight").set(self._var("heal_min_ma_fight").get())
+                self._var("party_heal_min_ma_rest").set(self._var("heal_min_ma_rest").get())
+            for sp in spins:
+                sp.state(["disabled"] if on else ["!disabled"])
+        ttk.Checkbutton(ph, text="Same as Heal & rest", variable=same,
+                        command=_same_changed).grid(row=8, column=0, columnspan=6, sticky="w")
+        _same_changed()
+        ttk.Label(ph, text="0 = any mana. Anyone under 30% HP is healed whatever your mana.",
+                  style="Muted.TLabel", wraplength=300).grid(row=9, column=0, columnspan=6, sticky="w")
         ttk.Label(ph, text="Minor/Major: {name} = who (blank Minor = your heal + name).",
-                  style="Muted.TLabel", wraplength=300).grid(row=6, column=0, columnspan=6, sticky="w", pady=(4, 0))
+                  style="Muted.TLabel", wraplength=300).grid(row=10, column=0, columnspan=6, sticky="w", pady=(4, 0))
         pr = ttk.LabelFrame(left, text="Priority", padding=8)
         pr.pack(fill="x", pady=(8, 0))
         self._row(pr, 0, "Heal these first", "party_heal_priority", kind="entry", width=20, hint="")

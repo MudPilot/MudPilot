@@ -85,6 +85,12 @@ SECTIONS = (
         ("check", "hands_off", "Hands off (nothing automatic; hang-ups still work)"),
         ("check", "no_wait", "NoWait (ignore @wait — timed lairs only)"),
     )),
+    # (Dan, 2026-12-09: "add it to basic … I think everybody should generally have it ticked", still off by default)
+    ("Updates", "General", "auto_update", (
+        ("check", "auto_update", "Update by itself (every hour, at a safe moment)"),
+        ("check", "update_check", "Tell me when a new MudPilot is out"),
+        ("check", "update_others", "When one of my MudPilots updates, update this one too"),
+    )),
 )
 LEFT = ("Character", "Combat", "Heal", "Bless")
 

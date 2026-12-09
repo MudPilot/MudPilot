@@ -316,6 +316,9 @@ class Settings:
     auto_train: bool = False             # 0.8.200: a level banked → the nearest trainer at the end of a lap (training.py)
     train_keep_levels: int = 0           # …but keep this many levels banked
     train_max_level: int = 0             # …and never train above this level (0 = no cap)
+    train_low: bool = True               # (Dan, 2026-12-09) under train_low_below, a trainer near the loop: train by
+    train_low_below: int = 15            #   itself, even with auto_train off — low levels come fast and the trip is
+    train_low_steps: int = 30            #   short (trainer within this many steps of where the lap ends)
     train_stats: bool = False            # 0.8.200: after training, spend CP by the plan below with 'train stats'
     train_stats_plan: str = ""           # "10: STR 60 AGL 50; 20: STR 70" — target stats by level (cumulative)
     party_train: bool = False            # 0.8.200: leader takes its MudPilot members training too (@ptrain)
@@ -351,6 +354,9 @@ class Settings:
     major_heal_pct: int = 35
     heal_min_ma_fight: int = 0          # heal in a fight only while mana is at or above this % (0 = any mana)
     heal_min_ma_rest: int = 0           # out of a fight (resting, walking) only at or above this % (0 = any mana)
+    party_heal_ma_same: bool = True     # party heals use the two lines above (Dan, 2026-12-09)…
+    party_heal_min_ma_fight: int = 0    # …or, unticked, their own: heal the party in a fight only at/above this % mana
+    party_heal_min_ma_rest: int = 0     # …and out of a fight
     hp_regen_cmd: str = ""              # cast when you start resting (HP low)
     ma_regen_cmd: str = ""              # cast when you start meditating/resting for mana
     hp_full_cmd: str = ""               # cast once when HP tops out

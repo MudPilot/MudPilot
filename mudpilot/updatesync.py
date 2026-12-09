@@ -140,8 +140,9 @@ class UpdateSync:
             except Exception:
                 pass
             try:
+                from . import control
                 with open(self.s.control._p("restart.request"), "w") as f:
-                    f.write(f"update with {p['who']}" + chr(10))
+                    f.write(control.request_text(f"update with {p['who']}"))
             except OSError as e:
                 self.s.log(f"Update failed: couldn't ask for the restart ({e})")
             return

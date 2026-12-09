@@ -245,11 +245,21 @@ class Training:
 
     @property
     def on(self) -> bool:
-        return bool(getattr(self.cfg, "auto_train", False))
+        return bool(getattr(self.cfg, "auto_train", False)) or self.low_on or             bool(self.busy and getattr(self, "_low_trip", False))     # (a trip that trained us past the line ends as usual)
+
+    @property
+    def low_on(self) -> bool:
+        """(Dan, 2026-12-09: "lower level characters that script near a trainer to just go train themselves") —
+        under 'Train by itself below level', with a trainer close to the loop (lap_end checks the distance)."""
+        cfg, lvl = self.cfg, int(self.s.state.level or 0)
+        return bool(getattr(cfg, "train_low", False) and lvl and lvl < int(getattr(cfg, "train_low_below", 0) or 0))
 
     @property
     def party_on(self) -> bool:
-        return self.on and bool(getattr(self.cfg, "party_train", False))
+        # (0.8.227.60) the low-level rule brings MudPilot party members too (Dan: "will Dimebag leading Miserable take
+        # them both to train?")
+        return self.on and bool(getattr(self.cfg, "party_train", False) or
+                                (not getattr(self.cfg, "auto_train", False) and getattr(self.cfg, "train_low", False)))
 
     @property
     def busy(self) -> bool:
@@ -413,11 +423,43 @@ class Training:
             return False
         mine = self.levels_to_train()
         ready = self.ready_members() if self.party_on else []
+        low_only = not getattr(self.cfg, "auto_train", False)
+        if (mine or ready) and low_only and not self._low_trainer_near(mine, ready):
+            return False                     # low-level only: no trainer close by — keep looping
+        self._low_trip = bool((mine or ready) and low_only)
         if not mine and not ready:
             if self.party_on:
                 self._ask_members()
             return False
         return self._start(back=(mp, True), mine=mine, ready=ready)
+
+    def _low_trainer_near(self, mine, ready) -> bool:
+        """Every trainer stop (ours and the party's) within 'train_low_steps' of here — asked once per room, level and
+        who's ready."""
+        st = self.s.state
+        if not st.room:
+            return False
+        key = (tuple(st.room), int(st.level or 0), bool(mine), tuple(sorted(ready or [])))
+        cache = self.__dict__.setdefault("_low_near", {})
+        if key not in cache:
+            steps = int(getattr(self.cfg, "train_low_steps", 30) or 30)
+            try:
+                stops, _notes = self.plan_stops(st.room, mine, ready)
+                dist = dict(self._dist_from(st.room))
+                dist[tuple(st.room)] = 0
+                far = [x for x in stops if dist.get(tuple(x["room"]), 10 ** 6) > steps]
+                d = max((dist.get(tuple(x["room"]), 0) for x in stops), default=None)
+            except Exception:
+                stops, far, d = [], [1], None
+            cache[key] = bool(stops) and not far
+            if cache[key]:
+                who = "me" if mine else ""
+                if ready:
+                    who = (who + " and " if who else "") + ", ".join(ready)
+                self.s.log(f"Training: low level and the trainer{'s' if len(stops) > 1 else ''} within {d} step"
+                           f"{'s' if d != 1 else ''} — taking {who} to train (Settings → Loot → Training: "
+                           "'train by itself below level')")
+        return cache[key]
 
     def ready_members(self) -> list:
         now = time.time()
@@ -475,6 +517,7 @@ class Training:
         dist.setdefault(tuple(here), 0)
         stops: dict = {}
         notes = []
+        self._member_short = {}
         for n in ready:
             p = self.peers.get(n) or {}
             pick = self.choose(int(p.get("c") or 0), int(p.get("l") or 0), here, dist)
@@ -483,8 +526,11 @@ class Training:
                 continue
             cost = fee(int(p["l"]), pick[2])
             if int(p.get("cash") or 0) < cost:
-                notes.append(f"{n}: carrying {int(p.get('cash') or 0):,} of the {cost:,} copper fee — left out")
-                continue
+                # (Dan, 2026-12-09: "if they don't have cash will they get it?" — "Yes, bank first") they come too,
+                # and withdraw it at the bank on the way (@ptrain bank)
+                self._member_short[n] = cost - int(p.get("cash") or 0)
+                notes.append(f"{n}: carrying {int(p.get('cash') or 0):,} of the {cost:,} copper fee — "
+                             "they'll get it at the bank on the way")
             stops.setdefault(pick[0], {"room": pick[0], "markup": pick[2], "members": [], "me": False,
                                        "targets": {}})
             stops[pick[0]]["members"].append(n)
@@ -524,8 +570,11 @@ class Training:
         for n in self.mudpilot_members():
             self.s.send(f"/{n} @ptrain trip on", from_bot=True)
         mystop = next((x for x in stops if x["me"]), None)
-        if mystop and self._bank_for(mystop["markup"], self.trip, mine, redo=False):
-            return True                               # short of the fee: the bank on the way out
+        shorts = {n: v for n, v in (getattr(self, "_member_short", None) or {}).items()
+                  if any(n in x["members"] for x in stops)}
+        if (mystop or shorts) and self._bank_for(mystop["markup"] if mystop else 0, self.trip,
+                                                 mine if mystop else 0, redo=False, members=shorts):
+            return True                               # short of the fee (me or a member): the bank on the way out
         self._next_stop()
         return True
 
@@ -559,6 +608,7 @@ class Training:
 
     def tick(self):
         s = self.s
+        self._bank_order_tick()
         if self.me:
             self._me_tick()                 # the counter and the form (Session doesn't tick us with Hands off on)
         h = self.hold
@@ -715,16 +765,17 @@ class Training:
                 return
         self._next_stop()
 
-    def _bank_for(self, markup, t, levels=1, redo=False) -> bool:
+    def _bank_for(self, markup, t, levels=1, redo=False, members=None) -> bool:
         """Short of the fee(s): the existing bank trip (shoptrips.withdraw_for), then on to the trainer — before
         setting off (redo False) or back to the stop we're at (redo True, after a money refusal). Once a trip."""
         st = self.s.state
-        if st.wealth is None or t.get("banked_once"):
+        members = dict(members or {})
+        if t.get("banked_once") or (st.wealth is None and not members):
             return False
         lvl = int(st.level or 0)
-        need = sum(fee(lvl + k, markup) for k in range(max(int(levels), 1)))
+        need = sum(fee(lvl + k, markup) for k in range(max(int(levels), 1))) if levels else 0
         have = int(st.wealth or 0)
-        if have >= need:
+        if have >= need and not members:
             return False
         mp = (t.get("back") or (None, None))[0]
 
@@ -737,10 +788,17 @@ class Training:
             tr["me_done_at_stop"] = False
             self._next_stop()
         t["banked_once"] = True
-        ok = self.s.trips.withdraw_for(mp, True, need - have, why="training", after=back_to_trainer)
+        ok = self.s.trips.withdraw_for(mp, True, max(need - have, 0), why="training", after=back_to_trainer)
         if ok:
             t["phase"], t["bank_t"] = "bank", time.time()
-            self.s.log(f"Training: {need:,} copper in fees, carrying {have:,} — the bank first")
+            if need > have:
+                self.s.log(f"Training: {need:,} copper in fees, carrying {have:,} — the bank first")
+            for n, short in members.items():
+                # each member withdraws its own fee when it's in the bank with us
+                self.s.send(f"/{n} @ptrain bank {short}", from_bot=True)
+            if members:
+                self.s.log(f"Training: the bank first for {', '.join(members)} (short of their fee"
+                           f"{'s' if len(members) > 1 else ''})")
         return ok
 
     def _regroup_tick(self, now):
@@ -1250,7 +1308,28 @@ class Training:
             return None
         if verb == "train":
             self._member_train(sender, words[1:])
+        elif verb == "bank" and len(words) > 1 and words[1].isdecimal():
+            self._bank_order = {"short": int(words[1]), "t": time.time(), "leader": sender}
+            self.s.log(f"Training: {sender} is taking us by the bank — {int(words[1]):,} copper short of my fee")
         return None
+
+    def _bank_order_tick(self):
+        """Member: in a bank room with an order from the leader — withdraw what the fee needs (plus a little)."""
+        o = getattr(self, "_bank_order", None)
+        if not o:
+            return
+        st = self.s.state
+        if time.time() - o["t"] > 600:
+            self._bank_order = None
+            return
+        if not st.room or st.in_combat or tuple(st.room) not in set(self.s.trips.banks()):
+            return
+        self._bank_order = None
+        amt = int(o["short"] * 1.1) + 100
+        cmd = (self.cfg.withdraw_cmd or "withdraw {copper}").replace("{copper}", str(amt))
+        self.s.bot.send(cmd)
+        self.s.bot.send("i")                          # (the purse, for the fee)
+        self.s.log(f"Training: withdrew {amt:,} copper for my training fee")
 
     def _member_train(self, leader, words):
         st, s = self.s.state, self.s

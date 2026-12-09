@@ -6261,7 +6261,8 @@ class Automation:
             return False
         self._spells_asked = True
         self._spells_asked_at = time.time()
-        if not (st.char_class or self.cfg.char_class) or not st.level:
+        if not (st.char_class or self.cfg.char_class) or not st.level or getattr(self, "_want_stat", False):
+            self._want_stat = False
             self.send("stat")
         self.send("spells")
         return True
@@ -8523,6 +8524,15 @@ class Automation:
 
         def mana_ok(hp_pct):
             return not ma_low or hp_pct < 30
+        # (Dan, 2026-12-09: party heals can keep their own mana lines — Party tab; ticked 'same' = the ones above)
+        if getattr(cfg, "party_heal_ma_same", True):
+            pma_low = ma_low
+        else:
+            pline = int((cfg.party_heal_min_ma_fight if st.in_combat else cfg.party_heal_min_ma_rest) or 0)
+            pma_low = bool(pline and st.max_ma and 100 * st.ma < pline * st.max_ma)
+
+        def party_mana_ok(hp_pct):
+            return not pma_low or hp_pct < 30
         broke = False       # wanted to heal yourself but can't pay for it
         if st.max_hp:
             hp = st.hp_pct()
@@ -8563,7 +8573,7 @@ class Automation:
                     hurt += 1
                 b = bonus if low in pri else 0
                 minor = (cfg.party_heal_cmd or "").strip() or (f"{cfg.heal_cmd} {{name}}" if cfg.heal_cmd else "")
-                if not mana_ok(hp):
+                if not party_mana_ok(hp):
                     continue
                 if cfg.party_major_cmd and hp < cfg.party_major_pct + b and afford(cfg.party_major_cmd):
                     cands.append((hp - b, name, cfg.party_major_cmd))
@@ -8572,7 +8582,7 @@ class Automation:
             if st.max_hp and st.hp_pct() < cfg.party_area_pct:
                 hurt += 1
         # area heal
-        if cfg.party_heal and cfg.party_area_cmd and hurt >= max(2, cfg.party_area_count) and                 (not ma_low or any(c[0] < 30 for c in cands)):
+        if cfg.party_heal and cfg.party_area_cmd and hurt >= max(2, cfg.party_area_count) and                 (not pma_low or any(c[0] < 30 for c in cands)):
             major_needed = any(c[2] in (cfg.party_major_cmd, cfg.major_heal_cmd) for c in cands if c[2])
             if cfg.area_over_major or not major_needed:
                 if self.slot_free() and self.ready("heal", 3):

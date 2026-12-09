@@ -35,6 +35,13 @@ def by_launcher() -> bool:
     return os.environ.get("MUDPILOT_LAUNCHER") == "1"
 
 
+def request_text(why: str) -> str:
+    """What an in-app restart.request says: why, and which MudPilot asked. (A report, 2026-12-09: a second MudPilot
+    opened 'anyway' on the same character took the Update button's request and restarted itself; the one that asked
+    sat at 'restarting at a safe moment' on the old version.) Only the pid line is read (_for_someone_else)."""
+    return f"{why}{chr(10)}pid={os.getpid()}{chr(10)}"
+
+
 class ControlBox:
     def __init__(self, session, folder: str = CONTROL_DIR):
         self.s = session
@@ -205,6 +212,8 @@ class ControlBox:
         if mt < self.started - 5:
             self._drop(req)                 # left over from before this start
             return
+        if self._for_someone_else(req):
+            return                              # another MudPilot on this folder asked: it's theirs to take
         if not by_launcher():
             if not self._refused:
                 self._refused = now
@@ -253,6 +262,24 @@ class ControlBox:
         if self.on_restart:
             self.on_restart()
 
+    @staticmethod
+    def _for_someone_else(req) -> bool:
+        """Asked for by another MudPilot that's still running (request_text's pid line). Requests from the desktop
+        (minipc.py, rollout) carry no pid and are for whoever runs here, as before."""
+        try:
+            with open(req, encoding="utf-8", errors="replace") as f:
+                txt = f.read(400)
+        except OSError:
+            return False
+        pid = next((ln[4:].strip() for ln in txt.splitlines() if ln.startswith("pid=")), "")
+        if not pid.isdigit() or int(pid) == os.getpid():
+            return False
+        try:
+            from .launcher import _pid_alive
+            return bool(_pid_alive(int(pid)))
+        except Exception:
+            return False
+
     def restart_for_update(self, ver) -> bool:
         """The Update button's 'Restart now': this folder's own safe restart, the one @update uses — it waits out a
         fight, @stops the leader we follow and writes resume.json, so MudPilot logs back in and carries on as the box
@@ -260,7 +287,7 @@ class ControlBox:
         auto-connect) sat offline 2-11 min after each update on 12-04/05 until Dan clicked Connect.)"""
         try:
             with open(self._p("restart.request"), "w") as f:
-                f.write("Update button" + chr(10))
+                f.write(request_text("Update button"))
         except OSError:
             return False
         self.s.log(f"Updating to MudPilot {ver} — restarting at a safe moment")

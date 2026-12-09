@@ -26,6 +26,7 @@ class Tel:
 
 def make(name):
     st = config.Settings(); st.save = lambda: None; st.board = "Paradigm"; st.my_name = name
+    st.train_low = False                         # (the low-level 'train by itself' has its own test: test_train_low)
     s = Session(st); s._no_log_file = True
     s.telnet = Tel(); s._entered = True
     s.log = lambda m, *a, **k: logs.append(m)
@@ -270,8 +271,9 @@ check(f"stops: his (druid room / any-class room, nearest) first, mine last ({[(x
       and stops[-1]["me"] and stops[-1]["room"] == (1, 399))
 Tr.party_msg("Revolution", f"st s=r l=5 c={druid} n=1 cash=10")
 stops, notes = Tr.plan_stops((1, 300), 1, ["Revolution"])
-check(f"a member who can't pay his own fee is left out ({notes})",
-      all(not x["members"] for x in stops) and "left out" in notes[0])
+check(f"a member who can't pay his own fee comes too, via the bank ({notes})",
+      any(x["members"] == ["Revolution"] for x in stops) and "bank" in notes[0]
+      and Tr._member_short.get("Revolution", 0) > 0)
 Tr.party_msg("Revolution", f"st s=r l=5 c={druid} n=1 cash=100000")
 sent.clear(); calls.clear()
 g.candidates = [(1, 300)]
