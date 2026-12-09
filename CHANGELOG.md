@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.57
+
+- **Fixed: standing still instead of resting before a dangerous room.** On a path whose step is marked "don't rest" in that room, "Danger ahead — resting to N% HP first" held the walk there but never sat down, so it waited minutes for HP to creep back up on its own. Now it doesn't hold in a don't-rest room. A don't-rest room is also no longer picked as the "quieter room" to walk to and rest in; it rests where it is instead.
+
 ## 0.8.227.56
 
 - **Fixed: standing in the dark after a light spell fizzles.** After "You attempt to cast starlight, but fail." it waited 20 seconds before trying again. Two or three fails in a row meant most of a minute in the dark. Now it tries again about a round later.

@@ -7972,6 +7972,9 @@ class Automation:
             j = (self.idx + k) % len(steps) if steps else 0
             dest = steps[j].dest if steps else None
             r = w.room(dest) if dest else None
+            nxt = steps[(j + 1) % len(steps)] if (steps and (j + 1 < len(steps) or self.loop)) else None
+            if nxt is not None and nxt.flag("DONTREST"):
+                continue                          # (0.8.227.57: a don't-rest room is no place to go and rest)
             if r and not r.lair:
                 self.status = f"Resting in a quieter room {k + 1} step{'s' if k else ''} on"
                 return True
@@ -11527,7 +11530,12 @@ class Automation:
         """should_rest won't sit down right now (Stop's 2 minutes, a message rule's 'keep going', the pyramid timer):
         holding a step to 'rest first' would then stand there until that runs out (0.8.221, bug hunt: Black Dragons
         6/415). Same test as should_rest's."""
-        return time.time() < getattr(self, "_no_rest_until", 0) and not self._fled and self.st.hp_pct() > 30
+        if time.time() < getattr(self, "_no_rest_until", 0) and not self._fled and self.st.hp_pct() > 30:
+            return True
+        # (0.8.227.57, Dan's report 12-08 — Stock CaveWorm loop: the step out of 1/865 is marked don't-rest, and
+        #  'Danger ahead — resting to 87% HP first' held the walk there while should_rest refused to sit down: he stood
+        #  1-4 min a lap waiting on natural regen)
+        return self._step_flag("DONTREST") and not self._fled and not self._dontrest_window([])
 
     def _hurt_ahead(self, step) -> bool:
         """0.8.190 (Dan): rest to full before a trap or a stretch of rooms that hurt (Volcano magma, a bog, a river
