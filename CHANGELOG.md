@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.59
+
+- **Fixed: a character showing "already open" when it isn't running.** If MudPilot was closed the hard way (crash, Task Manager, a restart that didn't finish), its "in use" mark stayed behind. Once Windows gave that process number to another program, the character picker said it was open and wouldn't let you pick it. MudPilot now checks that the process really is the one that marked it, and that the character is still actually running. If it still says "already open" and you know it isn't, you can now click it and open it anyway.
+
 ## 0.8.227.58
 
 - **Old update zips are cleaned up.** Each Update left its zip in your Downloads folder. When MudPilot opens, it now deletes the update zips it has already installed. A newer one that isn't installed yet stays, and so does anything that isn't a MudPilot update.

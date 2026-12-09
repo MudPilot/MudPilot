@@ -114,14 +114,62 @@ def _pid_alive(pid) -> bool:
         return False
 
 
-def folder_in_use(data_dir) -> bool:
-    import json
+def _pid_started(pid):
+    """When the process started (epoch seconds), or None if we can't tell (not Windows, no access)."""
+    if not sys.platform.startswith("win"):
+        return None
     try:
-        with open(os.path.join(data_dir, "control", IN_USE), encoding="utf-8") as f:
-            pid = json.load(f).get("pid")
-    except (OSError, ValueError):
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return None
+        try:
+            ft = [wintypes.FILETIME() for _ in range(4)]
+            if not k.GetProcessTimes(h, *[ctypes.byref(x) for x in ft]):
+                return None
+            v = (ft[0].dwHighDateTime << 32) | ft[0].dwLowDateTime
+            return v / 1e7 - 11644473600.0               # FILETIME (100 ns since 1601) → epoch
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return None
+
+
+STALE_MARK = 300      # a mark this old, with no status.json for as long, no hold and no install going: left over
+
+
+def folder_in_use(data_dir) -> bool:
+    """Is a MudPilot open on this character's folder? (0.8.227.59, a report: a character that wasn't running showed
+    'already open' in the picker — its in-use mark was left behind, and Windows had given the PID to another
+    program.) The process must be alive, must have started before it wrote the mark, and — a mark over 5 minutes
+    old — MudPilot must still be writing status.json, unless it's held or another character is installing."""
+    import json
+    ctl = os.path.join(data_dir, "control")
+    try:
+        with open(os.path.join(ctl, IN_USE), encoding="utf-8") as f:
+            rec = json.load(f)
+        pid, t = rec.get("pid"), float(rec.get("t") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
         return False
-    return pid != os.getpid() and _pid_alive(pid)
+    if pid == os.getpid() or not _pid_alive(pid):
+        return False
+    started = _pid_started(pid)
+    if t and started is not None and started > t + 5:
+        return False                                     # a newer process with the same PID: the mark is stale
+    now = time.time()
+    if t and now - t > STALE_MARK:
+        def age(p):
+            try:
+                return now - os.path.getmtime(p)
+            except OSError:
+                return None
+        st = age(os.path.join(ctl, "status.json"))
+        busy = os.path.exists(os.path.join(ctl, "hold")) or os.path.exists(os.path.join(ROOT, INSTALL_LOCK))
+        if not busy and (st is None or st > STALE_MARK):
+            return False                                 # nothing's been running here for 5 minutes
+    return True
 
 
 def mark_in_use():
@@ -215,7 +263,16 @@ def pick_folder(root=None):
     for n, f, who in character_folders(root):
         label = f"{who or 'character'}   ({os.path.basename(f)})"
         if folder_in_use(f):
-            ttk.Button(fr, text=label + " — already open", state="disabled").pack(fill="x", pady=2)
+            # (0.8.227.59: clickable, with a warning — if it isn't really open, you're never locked out of it)
+            def anyway(n=n, who=who):
+                if messagebox.askyesno("MudPilot", f"{who or 'That character'} looks open in another MudPilot "
+                                       "already. Two on one character log each other off.\n\nIf it isn't really "
+                                       "open (no window for it), open it anyway?", parent=win):
+                    choice.update(v=("open", n))
+                    sys.argv.append("--anyway")          # (_run's own check would stop it again)
+                    log("Opening anyway: you said it isn't really open")
+                    win.destroy()
+            ttk.Button(fr, text=label + " — already open", command=anyway).pack(fill="x", pady=2)
             continue
         ttk.Button(fr, text=label, command=lambda n=n: (choice.update(v=("open", n)), win.destroy())).pack(fill="x",
                                                                                                           pady=2)
@@ -585,7 +642,7 @@ def prune_zips(root=None):
     """Update zips already installed: deleted (Dan, 2026-12-08: "or we gonna have to keep deleting them"). Only
     our own MudPilot-x.y.z zips, in the folders find_newer looks in, at or below the version that's running —
     a newer one (not installed yet, or skipped after a crash) stays. Roll-back never needs a zip: the old version
-    is kept in app\ (compiled) or .mp-prev\ (source)."""
+    is kept in app\\ (compiled) or .mp-prev\\ (source)."""
     root = root or ROOT
     have = vtuple(running_version())
     gone = []
@@ -715,17 +772,24 @@ def main(argv=()):
     elif opened_by_hand and folder_in_use(DATA):
         if "--data" in argv:
             # that character's MudPilot is open already: a second one on the same folder is what went wrong
-            log("Not opening a second MudPilot on this folder — it's already open")
+            go = False
             try:
                 from tkinter import messagebox
-                messagebox.showinfo("MudPilot", f"{os.path.basename(DATA)} is already open in another MudPilot.")
+                go = messagebox.askyesno("MudPilot", f"{os.path.basename(DATA)} looks open in another MudPilot "
+                                         "already. Two on one character log each other off.\n\nIf it isn't really "
+                                         "open (no window for it), open it anyway?")
             except Exception:
                 pass
-            return
-        name = pick_folder()
-        if name is None:
-            return
-        use_data(name)
+            if not go:
+                log("Not opening a second MudPilot on this folder — it's already open")
+                return
+            log("Opening anyway: you said it isn't really open")
+            sys.argv.append("--anyway")
+        else:
+            name = pick_folder()
+            if name is None:
+                return
+            use_data(name)
     try:
         _run(just)
     finally:
@@ -733,7 +797,7 @@ def main(argv=()):
 
 
 def _run(just):
-    if folder_in_use(DATA) and "--relaunched" not in sys.argv:
+    if folder_in_use(DATA) and "--relaunched" not in sys.argv and "--anyway" not in sys.argv:
         # last guard: two MudPilots on one folder log in as the same character and knock each other off
         log("Not opening a second MudPilot on this folder — it's already open")
         return
