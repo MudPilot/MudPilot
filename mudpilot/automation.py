@@ -3901,7 +3901,12 @@ class Automation:
             # except sneak and hide to break combat')
             self.log(f"Only {', '.join(sh for sh, _r in st.view.monsters)} left — nothing to kill; breaking combat")
             self.send(cfg.break_cmd)
-        mobs = self.manual.prefer(self._eco_filter(self.x.leader_target(self.x.party_limits(targets_))))
+        lim_ = self.x.leader_target(self.x.party_limits(targets_))
+        eco_ = self._eco_filter(lim_)
+        if lim_ and len(eco_) < len(lim_) and cfg.sneak_by and cfg.auto_combat and self.walking \
+                and self._member_fighting():
+            eco_ = lim_                               # (sneaking by and a member's fighting: the whole room, not Eco's pick)
+        mobs = self.manual.prefer(eco_)
         self._sneak_by_count()
         pre_sneak = mobs
         mobs = self._sneak_by_filter(mobs, (now - self._attacked_at) < 6 or st.in_combat)
@@ -4662,6 +4667,44 @@ class Automation:
             self.log(f"Heads up: {len(out)} dangerous lair(s) on the way that couldn't be routed round: "
                      + "; ".join(out[:4]) + (" …" if len(out) > 4 else "") + ". Preview route… shows them in red")
 
+    def _sneak_mode(self) -> bool:
+        """Sneaking by: leading with Sneak by on, or following a leader that's sneaking by (or with our own auto-sneak)."""
+        cfg = self.cfg
+        if not cfg.sneak_cmd:
+            return False
+        if self.walking:
+            return bool(cfg.sneak_by and cfg.auto_combat)
+        try:
+            if self.s.partysync.sneakby_leader():
+                return True
+        except Exception:
+            pass
+        return bool(cfg.auto_sneak and (getattr(self.x, "_following", None) or self.x.leader()))
+
+    def _sneak_heal_room(self) -> bool:
+        """Dan, 2026-12-09: "healing while sneaking by should only happen in non regen rooms and it should sneak
+        immediately after… the second he steps foot into the room". A room with no monsters in it and no lair."""
+        st = self.st
+        if not st.room or (st.view and st.view.monsters):
+            return False
+        r = self.s.world.room(st.room)
+        return not (r is not None and getattr(r, "lair", None))
+
+    def _member_fighting(self):
+        """Sneak by (leading): a party member started a fight in the last 8 s, here or with a monster that's here now
+        (it followed us in). Dan, 2026-12-09: "Revolution broke sneak or isn't sneaking and engaged and Miserable kept
+        running... that's when it's time to clear the room and start sneaking by again." The member's name, else None."""
+        mf = getattr(self, "_member_fight", None)
+        st = self.st
+        if not mf or time.time() - mf[3] > 8 or not (st.view and st.view.monsters):
+            return None
+        if mf[2] == st.room and not mf[1]:
+            return mf[0]
+        if mf[1] and any(sh.lower() == mf[1] or sh.lower().endswith(mf[1]) or mf[1].endswith(sh.lower())
+                         for sh, _r in st.view.monsters):
+            return mf[0]
+        return mf[0] if mf[2] == st.room else None
+
     def _member_broke(self):
         """A party member whose sneak broke in this room in the last 30 s ('You notice X sneak…'), else None."""
         sb = getattr(self, "_sneak_broke", None)
@@ -4701,8 +4744,8 @@ class Automation:
                 self.why("sneak_by_follow", room=st.room, leader=leader, skipped=[sh for sh, _r in mobs])
                 self.log(f"Sneak by ({leader}): not attacking {names}")
             return []
-        if getattr(self, "_sneak_by_said", None) != key:
-            self._sneak_by_said = key
+        if getattr(self, "_sneak_by_said", None) != key + (why,):
+            self._sneak_by_said = key + (why,)
             self.log(f"Sneak by ({leader}): {why} — fighting {names}")
         return mobs
 
@@ -4748,6 +4791,8 @@ class Automation:
             why = "being attacked"
         elif self._member_broke():
             why = f"{self._member_broke()}'s sneak broke (noticed sneaking in)"
+        elif self._member_fighting():
+            why = f"{self._member_fighting()} is fighting here — clearing the room"
         elif not st.sneaking:
             why = "not sneaking here (it broke or couldn't be done)"
         else:
@@ -7106,9 +7151,16 @@ class Automation:
             self.__dict__.setdefault("_hurt_rest_rooms", {})[st.room] = time.time()
             self.end_swap("the room is hurting you")
         self.manual.note_line(text)
+        try:
+            self.s.trips.note_bal_line(text)
+        except Exception:
+            pass
         self.redress.note_line(text)
         self.errands.note_line(text)
         self.lights.note_line(text)
+        if self.__dict__.get("_token_router") is None and getattr(self.cfg, "sys_gotos", False):
+            from .tokens import router as _tok_router
+            _tok_router(self)                     # (sys goto's: learn where each lands from the first use)
         if self.__dict__.get("_token_router") is not None:
             self._token_router.note_line(text)    # a teleport token that didn't go: walk instead (tokens.py)
         if hasattr(self.s, "scrolls"):
@@ -7369,7 +7421,10 @@ class Automation:
         if low.startswith("you may not sneak right now"):
             self._no_sneak_room = st.room             # move on without sneaking here, don't spam 'sn'
         self.x.note_line(text)
-        if self.HURT_HINT_RE.search(low):
+        if self.HURT_HINT_RE.search(low) and not low.startswith("you cast ") and "healing" not in low:
+            # (Dan, 2026-12-09: Revolution's own "You cast greater mend on Revolution, healing 44 damage!" read as
+            #  something hurting it; its disease took 2 HP a moment later beside two stitched zombies, so it was
+            #  'being attacked', cast infe at one and broke the party's Sneak by)
             self._hurt_line_at = time.time()       # an HP drop with no such line near it is a regen tick, not a hit
         self._note_aggro(text)
         self._search_line(text)
@@ -7656,6 +7711,9 @@ class Automation:
                 if started or mobs_here:
                     self._party_engaged_at = time.time()
                 if started:
+                    mt = re.match(r"^\w+\s+moves to attack (?:the |an? )?(.+?)[.!]*$", text.strip())
+                    tgt = (mt.group(1).strip().lower() if mt else "")
+                    self._member_fight = (nm, "" if tgt.startswith("everyone") else tgt, st.room, time.time())
                     self._attack_after_party(nm)
         for b in self.cfg.buffs or []:
             msg = (b.get("off_msg") or "").strip().lower()
@@ -8615,6 +8673,9 @@ class Automation:
             return False
         if who is None and st.in_combat and self._heal_too_small(cmd):
             return False
+        sneaky = self._sneak_mode()
+        if sneaky and not st.in_combat and hp_now >= 30 and not self._sneak_heal_room():
+            return False                          # sneaking by: heal in the next quiet room, not beside monsters
         if not self.ready("heal", 3):
             return False
         if st.in_combat:
@@ -8628,6 +8689,11 @@ class Automation:
             self.log(self.status)
             self.send(cmd.replace("{name}", who).replace("{target}", who) if "{" in cmd else f"{cmd} {who}")
             self._cool["par"] = now - float(cfg.party_check_secs or 5) + 2; self._par_soon_until = time.time() + 20   # re-check the party soon
+        if sneaky and not st.in_combat and cfg.sneak_cmd:
+            # (Dan, 2026-12-09: "kind of a grme;sn double simultaneous command") the cast shows us: hide again at once,
+            # before the leader walks us into the next room
+            self.send(cfg.sneak_cmd)
+            self._follow_sneak_room = (st.room, st.view_seq)
         ac = getattr(self, "_attack_cmd", None)
         if st.in_combat and ac and now - ac[1] < 60 and self._bot_attack_ok():
             # the heal stopped the attack the game was repeating: put it straight back, so the next round

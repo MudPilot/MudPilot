@@ -28,6 +28,10 @@ import time
 
 from .megamud_files import Step
 
+# 'sys goto X' landings seen on Omni (Dan's traces 2026-12-08): a room name; the rest are learned the first time one's used
+SYS_GOTO_KNOWN = {"sil": "Temple, Halls of the Dead", "newh": "Newhaven, Arena"}
+SYS_GOTO_RE = re.compile(r"^sys goto (\w+)\s*$", re.I)
+SYS_ROOMS = 2            # a sys goto is instant (no spell round): about a look's worth
 TOKEN_ROOMS = 5          # what one use costs, in rooms of walking (a spell round + the look where you land)
 FAIL_MINS = 30           # a token that didn't work is left alone this long
 BLOCK_SECS = 90          # monsters in the room: walk instead, and don't plan that token from here for this long
@@ -118,13 +122,73 @@ class TokenRouter:
                 out.add(n)
         return out
 
+    # ------------------------------------------------------------ sys goto's (realms that have them)
+    def _sys_file(self):
+        import os
+        from . import config
+        return os.path.join(config.DATA_DIR, "sys_gotos.json")
+
+    def sys_dests(self) -> dict:
+        """{'sil': (map, room)} — learned landings, else the known room names when they're one room on this map."""
+        import json
+        a = self.a
+        if getattr(self, "_sys_loaded", None) is None:
+            try:
+                with open(self._sys_file(), encoding="utf-8") as f:
+                    self._sys_loaded = {k: tuple(v) for k, v in (json.load(f) or {}).items()}
+            except (OSError, ValueError, TypeError):
+                self._sys_loaded = {}
+        w = a.s.world
+        out = {}
+        for c in re.split(r"[,\s]+", getattr(a.cfg, "sys_goto_cmds", "") or ""):
+            c = c.strip().lower()
+            if not c:
+                continue
+            if c in self._sys_loaded and tuple(self._sys_loaded[c]) in w.rooms:
+                out[c] = tuple(self._sys_loaded[c])
+                continue
+            nm = SYS_GOTO_KNOWN.get(c)
+            hits = [k for k, r in w.rooms.items() if nm and r.name == nm] if nm else []
+            if len(hits) == 1:
+                out[c] = tuple(hits[0])
+        return out
+
+    def _sys_learn(self, cmd, room):
+        import json
+        self.sys_dests()
+        if self._sys_loaded.get(cmd) == tuple(room):
+            return
+        self._sys_loaded[cmd] = tuple(room)
+        try:
+            with open(self._sys_file(), "w", encoding="utf-8") as f:
+                json.dump({k: list(v) for k, v in self._sys_loaded.items()}, f)
+        except OSError:
+            pass
+        r = self.a.s.world.room(tuple(room))
+        self.a.log(f"Go to: 'sys goto {cmd}' lands at {r.name if r else '?'} ({room[0]}/{room[1]}) — remembered")
+
+    def _sys_watch(self):
+        """A 'sys goto X' just went (you or us): the room we land in is where it goes."""
+        p, st = getattr(self, "_sys_pending", None), self.a.st
+        if not p:
+            return
+        if time.time() - p["t"] > 8:
+            self._sys_pending = None
+        elif st.view_seq != p["seq"] and st.room and tuple(st.room) != p["from"]:
+            self._sys_pending = None
+            self._sys_learn(p["cmd"], st.room)
+
     def carried(self) -> list:
-        """[(item number or name, info)] the tokens you carry that know where they land."""
+        """[(item number or name, info)] the tokens you carry that know where they land (and the realm's sys goto's)."""
         a = self.a
         w = a.s.world
         tab = token_table(w)
         held = a.held_items() or set()
         out = [(n, tab[n]) for n in sorted(held) if n in tab]
+        if getattr(a.cfg, "sys_gotos", False):
+            for c, to in self.sys_dests().items():
+                out.append((f"sys:{c}", {"name": f"sys goto {c}", "cmd": f"sys goto {c}", "to": to, "level": 0,
+                                         "price": 0, "uses": 0, "nomonsters": False, "sys": True}))
         manual = getattr(a.cfg, "route_token_dest", None) or {}
         if manual:
             names = self._names()
@@ -160,6 +224,8 @@ class TokenRouter:
 
     def spent(self, num, info) -> bool:
         """Used up as far as we know: its uses today are gone, or it was used and 'i' hasn't shown it since."""
+        if info.get("sys"):
+            return False                              # (a sys goto never runs out)
         now = time.time()
         n = len([t for t in self.uses.get(num, []) if now - t < 86400])
         if info.get("uses") and n >= int(info["uses"]):
@@ -169,13 +235,16 @@ class TokenRouter:
     def usable(self, here) -> list:
         a, now = self.a, time.time()
         self._settle()
-        if not getattr(a.cfg, "route_tokens", False) or not here or not self._solo():
+        if not (getattr(a.cfg, "route_tokens", False) or getattr(a.cfg, "sys_gotos", False)) or not here \
+                or not self._solo():
             return []
         st = a.st
         lvl = st.level or a.cfg.char_level or 0
         cash = st.wealth
         out = []
         for num, info in self.carried():
+            if not info.get("sys") and not getattr(a.cfg, "route_tokens", False):
+                continue
             if self.failed.get(num, 0) > now or self.blocked.get((num, here), 0) > now:
                 continue
             if info["to"] == tuple(here) or self.spent(num, info):
@@ -195,7 +264,9 @@ class TokenRouter:
         if not here or not target or isinstance(target, (set, frozenset)) or tuple(here) == tuple(target):
             return None
         toks = self.usable(here)
-        if not toks or not self.room_clear():
+        if toks and not self.room_clear():
+            toks = [x for x in toks if x[1].get("sys")]       # (a sys goto doesn't care what's in the room)
+        if not toks:
             return None
         w = a.s.world
         save = max(1, int(getattr(a.cfg, "route_token_min_save", 40) or 40))
@@ -215,7 +286,7 @@ class TokenRouter:
             rest = [] if to == tuple(target) else w.route(to, tuple(target), level=lvl, have=have, avoid=avoid)
             if rest is None:
                 continue
-            cost = len(rest) + TOKEN_ROOMS
+            cost = len(rest) + (SYS_ROOMS if info.get("sys") else TOKEN_ROOMS)
             if walking - cost < save:
                 continue
             if best is None or cost < best[0]:
@@ -234,7 +305,8 @@ class TokenRouter:
     def step(self, here, num, info) -> Step:
         w = self.a.s.world
         r = w.room(here)
-        s = Step(r.mega_hash if r else "", 0, f"use {info['name'].lower()}", [], tuple(here), tuple(info["to"]))
+        s = Step(r.mega_hash if r else "", 0, info.get("cmd") or f"use {info['name'].lower()}", [], tuple(here),
+                 tuple(info["to"]))
         s._token = num
         return s
 
@@ -246,6 +318,10 @@ class TokenRouter:
         num = getattr(step, "_token", None)
         if num is None:
             return ""
+        if str(num).startswith("sys:"):
+            self.sent = {"num": num, "room": tuple(here), "t": now, "retries": 0, "retry": False,
+                         "seq": a.st.view_seq}
+            return ""                                 # (instant, any time: no clear room or spell round needed)
         if not self.room_clear():
             self.blocked[(num, tuple(here))] = now + BLOCK_SECS
             who = ", ".join(sorted({sh for sh, _r in ((a.st.view.monsters if a.st.view else None) or [])}))[:60]
@@ -291,6 +367,12 @@ class TokenRouter:
     def note_line(self, text):
         """The game's answer to a token use that didn't go: fall back to walking at once (not after the step times
         out)."""
+        m = SYS_GOTO_RE.match((text or "").strip())
+        if m:
+            st = self.a.st
+            self._sys_pending = {"cmd": m.group(1).lower(), "t": time.time(), "seq": st.view_seq,
+                                 "from": tuple(st.room) if st.room else None}
+        self._sys_watch()
         s = self.sent
         if not s or time.time() - s["t"] > 6:
             return

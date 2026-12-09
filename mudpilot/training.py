@@ -221,6 +221,8 @@ def payloads(current, targets) -> list:
     return seq + ["", "", ""]
 
 
+NO_MONEY_SECS = 1800     # short of the fee with nothing in the bank: not off to train again for this long
+
 class Training:
     def __init__(self, session):
         self.s = session
@@ -422,6 +424,12 @@ class Training:
                 self.s.bot.send("exp")
             return False
         mine = self.levels_to_train()
+        nm = getattr(self, "_no_money", None)
+        st_ = self.s.state
+        if mine and nm and nm["level"] == int(st_.level or 0) and time.time() - nm["t"] < NO_MONEY_SECS and                 (st_.wealth is None or int(st_.wealth) < nm["fee"]):
+            # (Dan, 2026-12-09: Dimebag, 84 copper for a 250 fee and nothing in the bank, walked to the trainer and
+            #  back every lap) not again until we carry the fee, level up, or half an hour's gone by
+            mine = 0
         ready = self.ready_members() if self.party_on else []
         low_only = not getattr(self.cfg, "auto_train", False)
         if (mine or ready) and low_only and not self._low_trainer_near(mine, ready):
@@ -557,6 +565,13 @@ class Training:
             self.mute_until = time.time() + MUTE_SECS
             self.s.log("Training: nowhere to train — carrying on (trying again in 30 min)")
             return False
+        money = self._money_check(stops, mine)
+        if money == "wait":
+            return False                              # reading 'bal' first: decided at the next lap's end
+        mine = mine if any(x["me"] for x in stops) else 0
+        stops = [x for x in stops if x["me"] or x["members"]]
+        if not stops:
+            return False
         members0 = self.members()
         self.trip = {"phase": "start", "t": time.time(), "back": back, "stops": stops, "i": -1,
                      "members0": members0, "trained": 0, "joined": {}, "next_at": 0}
@@ -569,11 +584,11 @@ class Training:
         self.s.bot.walking = False                    # (the loop picks up again when we're done)
         for n in self.mudpilot_members():
             self.s.send(f"/{n} @ptrain trip on", from_bot=True)
-        mystop = next((x for x in stops if x["me"]), None)
-        shorts = {n: v for n, v in (getattr(self, "_member_short", None) or {}).items()
-                  if any(n in x["members"] for x in stops)}
+        mystop = next((x for x in stops if x["me"]), None) if money.get("me_bank") else None
+        shorts = money.get("member_bank") or {}
         if (mystop or shorts) and self._bank_for(mystop["markup"] if mystop else 0, self.trip,
-                                                 mine if mystop else 0, redo=False, members=shorts):
+                                                 mine if mystop else 0, redo=False, members=shorts,
+                                                 room=money.get("room")):
             return True                               # short of the fee (me or a member): the bank on the way out
         self._next_stop()
         return True
@@ -756,6 +771,11 @@ class Training:
                 t["stops"][t["i"]]["me"] = False
                 self._next_stop()
                 return
+        if why == "no_money" and t.get("banked_once"):
+            lv = int(self.s.state.level or 0)
+            self._no_money = {"level": lv, "fee": fee(lv, t["stops"][t["i"]]["markup"]), "t": time.time()}
+            self.s.log("Training: still short of the fee after the bank — not going back to train until I carry it "
+                       f"(or in {NO_MONEY_SECS // 60} min)")
         if why == "no_money" and not t.get("banked_once"):
             # re-read the purse and do one bank top-up, then train again (MudPlay: money refusals once locked the run)
             stop = t["stops"][t["i"]]
@@ -765,7 +785,111 @@ class Training:
                 return
         self._next_stop()
 
-    def _bank_for(self, markup, t, levels=1, redo=False, members=None) -> bool:
+    def _money_check(self, stops, mine):
+        """Who can pay, before anyone walks (Dan, 2026-12-09: "the party should share cash for training… request
+        @balance… If they don't, auto training should be suspended until everybody's financially stable" — and "never
+        goto lost city to get cash to train in silvermere… If there's no money in the nearby bank it should just skip").
+        In order: my purse; gold handed over in the party; a bank within the trip limit that holds it ('bal' — accounts
+        are per bank). Whoever none of that covers is left out of this trip (and I don't try again for half an hour
+        unless I'm carrying the fee). 'wait' = 'bal' sent, decide at the next lap's end. Else {"me_bank": bool,
+        "member_bank": {name: short}, "room": bank room}."""
+        st, s = self.s.state, self.s
+        mystop = next((x for x in stops if x["me"]), None)
+        shorts = {n: v for n, v in (getattr(self, "_member_short", None) or {}).items()
+                  if any(n in x["members"] for x in stops)}
+        if not mystop and not shorts:
+            return {}
+        lvl = int(st.level or 0)
+        my_need = sum(fee(lvl + k, mystop["markup"]) for k in range(max(int(mine or 1), 1))) if mystop else 0
+        me_short = max(0, my_need - int(st.wealth)) if (mystop and st.wealth is not None) else 0
+        if not me_short and not shorts:
+            return {}
+        tr = s.trips
+        covered = self._share_cash(mystop, mine, shorts)
+        if ("" in covered or not me_short) and all(n in covered for n in shorts):
+            return {}
+        if not tr.bal_fresh():
+            if tr.ask_bal(every=120):
+                s.log("Training: short of a fee — reading the bank balance first ('bal')")
+            return "wait"
+        out, lim = {"member_bank": {}}, int(self.cfg.trip_max_steps or 60)
+        if me_short and "" not in covered:
+            room = tr.near_bank_with(me_short, lim)
+            if room:
+                out["me_bank"], out["room"] = True, room
+            else:
+                mystop["me"] = False
+                self._no_money = {"level": lvl, "fee": my_need, "t": time.time()}
+                s.log(f"Training: {me_short:,} copper short of my fee, nobody in the party to spare it and no bank "
+                      f"within {lim} steps has it — not training till that's sorted")
+        for n, short in shorts.items():
+            if n in covered:
+                continue
+            p = self.peers.get(n) or {}
+            if int(p.get("bank") or 0) >= short:
+                out["member_bank"][n] = short
+                continue
+            for x in stops:
+                if n in x["members"]:
+                    x["members"].remove(n)
+                    (x.get("targets") or {}).pop(n, None)
+            s.log(f"Training: {n} is {short:,} copper short of their fee, with nothing to spare in the party or a "
+                  "bank nearby — left out till that's sorted")
+        if out["member_bank"] and "room" not in out:
+            out["room"] = tr.near_bank_with(0, lim)
+            if not out["room"]:
+                for n in list(out["member_bank"]):
+                    for x in stops:
+                        if n in x["members"]:
+                            x["members"].remove(n)
+                out["member_bank"] = {}
+        return out
+
+    def _share_cash(self, mystop, mine, shorts) -> set:
+        """Dan, 2026-12-09: "the party should share cash for training as needed... have your homie pull out 20 gold to
+        hand over... sharing is caring." Before the bank: a member short of their fee gets the gold from me; me short,
+        I ask a MudPilot member carrying enough to hand it over (party sync's toll top-up, @mpsync toll — at least
+        50 gold). What's covered: member names, and '' for me. The bank is still there if the gold doesn't come."""
+        s, st = self.s, self.s.state
+        covered = set()
+        ps = getattr(s, "partysync", None)
+        if ps is None or not getattr(self.cfg, "party_sync", True):
+            return covered
+        here = {n.lower() for n in (getattr(getattr(st, "view", None), "players", None) or [])}
+        lvl = int(st.level or 0)
+        my_need = sum(fee(lvl + k, mystop["markup"]) for k in range(max(int(mine or 1), 1))) if mystop else 0
+        spare = (int(st.wealth) - my_need) if st.wealth is not None else 0
+        gave = self.__dict__.setdefault("_gave_cash", {})
+        now = time.time()
+        for n, short in shorts.items():
+            if now - gave.get(n.lower(), 0) < 600:
+                covered.add(n)                        # (handed over already: their purse reading is just behind)
+                continue
+            gold = -(-int(short) // 100) + 1
+            if n.lower() in here and spare >= gold * 100:
+                gave[n.lower()] = now
+                s.send(f"give {gold} gold {n}", from_bot=True)
+                s.log(f"Training: gave {n} {gold} gold for their training fee")
+                spare -= gold * 100
+                st.wealth = int(st.wealth) - gold * 100
+                covered.add(n)
+        if mystop and st.wealth is not None and int(st.wealth) < my_need and now - gave.get("", 0) < 600:
+            covered.add("")                           # (asked already: the gold's on its way)
+        elif mystop and st.wealth is not None and int(st.wealth) < my_need:
+            short = my_need - int(st.wealth)
+            party = {n.lower() for n in ps.members()}
+            rich = [(int((p.get("me") or {}).get("cash") or 0), n) for n, p in ps.peers.items()
+                    if n.lower() in party and n.lower() in here]
+            rich = [x for x in rich if x[0] >= max(short, ps.POCKET) + 100]
+            if rich:
+                _c, n = max(rich)
+                s.send(f"/{n} @mpsync toll {short} fee", from_bot=True)
+                s.log(f"Training: {short:,} copper short of my fee — asking {n} (carrying {_c:,}) for gold")
+                covered.add("")
+                gave[""] = now
+        return covered
+
+    def _bank_for(self, markup, t, levels=1, redo=False, members=None, room=None) -> bool:
         """Short of the fee(s): the existing bank trip (shoptrips.withdraw_for), then on to the trainer — before
         setting off (redo False) or back to the stop we're at (redo True, after a money refusal). Once a trip."""
         st = self.s.state
@@ -788,7 +912,14 @@ class Training:
             tr["me_done_at_stop"] = False
             self._next_stop()
         t["banked_once"] = True
-        ok = self.s.trips.withdraw_for(mp, True, max(need - have, 0), why="training", after=back_to_trainer)
+        if room is None:
+            # (a re-try at the counter: only a bank near here that holds it — never across the map)
+            tr = self.s.trips
+            room = tr.near_bank_with(max(need - have, 0), int(self.cfg.trip_max_steps or 60)) if tr.bal_fresh() else None
+            if room is None:
+                return False
+        ok = self.s.trips.withdraw_for(mp, True, max(need - have, 0), why="training", after=back_to_trainer,
+                                       room=room)
         if ok:
             t["phase"], t["bank_t"] = "bank", time.time()
             if need > have:
@@ -1241,7 +1372,17 @@ class Training:
 
     def status_msg(self) -> str:
         s_, l, c, n, cash = self._status_fields()
-        return f"@ptrain st s={s_} l={l} c={c} n={n} cash={cash}"
+        extra = ""
+        tr = getattr(self.s, "trips", None)
+        if tr is not None and n > 0:
+            if tr.bal_fresh():
+                try:
+                    extra = f" bank={int(tr.near_bank_balance())}"   # (what a bank near here holds for me)
+                except Exception:
+                    extra = ""
+            else:
+                tr.ask_bal()                          # (so the leader can tell if I can pay — answered next time)
+        return f"@ptrain st s={s_} l={l} c={c} n={n} cash={cash}{extra}"
 
     def _push_status(self, force=False):
         """Member: tell the leader when what we'd report changes (no heartbeat)."""
@@ -1257,7 +1398,7 @@ class Training:
         self._told, self._told_at = key, time.time()
         self.s.send(f"/{lead} {self.status_msg()}", from_bot=True)
 
-    ST_FIELD_RE = re.compile(r"\b(s|l|c|n|cash)=([\w-]+)")
+    ST_FIELD_RE = re.compile(r"\b(s|l|c|n|cash|bank)=([\w-]+)")
 
     def party_msg(self, sender, args):
         """'@ptrain …' from a party member (remote.py: c_ptrain)."""

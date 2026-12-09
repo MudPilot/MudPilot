@@ -2220,6 +2220,8 @@ class WorldDB:
             return False                             # a party / telepath command, not a way to walk
         if self.limited_use_item(mv):
             return False                             # 'use silverm': the token has 5 uses a day — yours to spend
+        if mv.lower().startswith("sys "):
+            return False                             # 'sys goto sil' works from anywhere: not an exit of this room
         if (tuple(src), mv.lower(), tuple(dst)) in getattr(self, "forgotten", set()):
             return False                             # tried and failed (0.8.224: remembered across sessions)
         if self.look_alike(src) and self.look_alike(dst):

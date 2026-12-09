@@ -31,6 +31,8 @@ RESYNC = 0.8        # a round this far off the predicted beat: take its phase in
 CARRY = 1800        # carry the phase across this long without a fight
 SAVED_MAX_AGE = 6 * 3600
 KEEP_GAPS = 40
+KEEP_ROUNDS = 400     # round times kept for the beat between fights (~30 min of fighting)
+FIT_SPAN = 1800
 
 
 class CombatClock:
@@ -38,6 +40,7 @@ class CombatClock:
         self.last_line = 0.0
         self.last_round = 0.0
         self.gaps: list = []
+        self.rounds: list = []      # recent round times, for the beat's phase between fights
         self.period = 5.0
         self.learned = False
         self.anchor = 0.0           # a round's time on the beat; rounds land at anchor + n × period
@@ -60,6 +63,8 @@ class CombatClock:
                         self.period, self.learned = p, True
             self._on_beat(now)
             self.last_round = now
+            self.rounds = (self.rounds + [now])[-KEEP_ROUNDS:]
+            self._fit_at = None
         self.last_line = now
 
     def measure(self):
@@ -73,7 +78,11 @@ class CombatClock:
         if not base:
             return None
         rounds = [max(1, round(x / base)) for x in g]
-        fit = [(x, k) for x, k in zip(g, rounds) if abs(x - k * base) <= 0.15 * base]
+        # (Dan, 2026-12-09: spammed illu while resting, and it went off ~2 s after the bar said a new round. Paradigm's
+        #  rounds come ~5.06 s apart with every ~16th ~1 s early; at 15 % the early ones (−20 %) were thrown out, so the
+        #  length read 5.03-5.06 instead of the 5.000 the beat really is — fine mid-fight (each round re-anchors), but
+        #  ~2 s off six minutes after one. A quarter of a round keeps them.)
+        fit = [(x, k) for x, k in zip(g, rounds) if abs(x - k * base) <= 0.25 * base]
         if len(fit) < need:
             return None
         p = sum(x for x, _k in fit) / sum(k for _x, k in fit)
@@ -98,26 +107,59 @@ class CombatClock:
             return True
         return bool(self.last_round) and now - self.last_round <= self.period * 6
 
-    def _phase_from(self):
-        return self.anchor if (self.anchor and self.learned) else self.last_round
+    def _long_fit(self):
+        """(period, a time on the beat) fitted over the last half hour of rounds: the period near the measured one at
+        which the round times line up best. Single rounds wobble ±1 s, so between fights this beats projecting from
+        the last round. None if there isn't enough to go on."""
+        if getattr(self, "_fit_at", None) == self.last_round:
+            return self._fit
+        import math
+        self._fit_at, self._fit = self.last_round, None
+        ts = [t for t in self.rounds if self.last_round - t <= FIT_SPAN]
+        if len(ts) < 8 or ts[-1] - ts[0] < 60:
+            return None
+        t0 = ts[-1]
+        best = None
+        for i in range(-60, 61):
+            p = self.period * (1 + i * 0.0005)
+            c = sum(math.cos(2 * math.pi * (t - t0) / p) for t in ts)
+            sn = sum(math.sin(2 * math.pi * (t - t0) / p) for t in ts)
+            r = math.hypot(c, sn) / len(ts)
+            if not best or r > best[0]:
+                best = (r, p, t0 + math.atan2(sn, c) / (2 * math.pi) * p)
+        if best[0] >= 0.5:
+            self._fit = (best[1], best[2])
+        return self._fit
+
+    def _beat(self, now: float | None = None):
+        """(period, a time on the beat). Mid-fight: the last round (re-anchored every round). Between fights: the
+        long fit, since any one round can be up to a second early or late."""
+        now = now or time.time()
+        base = self.anchor if (self.anchor and self.learned) else self.last_round
+        if self.learned and now - self.last_round > 2 * self.period:
+            f = self._long_fit()
+            if f:
+                return f
+        return self.period, base
 
     def left(self, now: float | None = None):
         """(seconds to the next round, fraction of the round left) — None if the beat isn't known."""
         now = now or time.time()
         if not self._fresh(now):
             return None
-        since = (now - self._phase_from()) % self.period
-        rem = self.period - since
-        return rem, rem / self.period
+        p, base = self._beat(now)
+        since = (now - base) % p
+        rem = p - since
+        return rem, rem / p
 
     def same_round(self, t1: float, t2: float) -> bool | None:
         """Were t1 and t2 in the same game round? None = no fight seen lately to tell by."""
         if not self.learned or not self._fresh(t2):
             return None
         import math
-        base = self._phase_from()
-        a = math.floor((t1 - base) / self.period)
-        b = math.floor((t2 - base) / self.period)
+        p, base = self._beat(t2)
+        a = math.floor((t1 - base) / p)
+        b = math.floor((t2 - base) / p)
         return a == b
 
     # ------------------------------------------------------------ across restarts

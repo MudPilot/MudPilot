@@ -334,7 +334,8 @@ class PartySync:
             p = self.peers.setdefault(sender, {"rest": 0, "hp": 100, "ma": 100, "t": time.time()})
             p["toll_need"], p["toll_t"] = int(m.group(0)) if m else 0, time.time()
             p.setdefault("me", {})["cash"] = 0
-            self.s.log(f"Party sync: {sender} can't pay a toll — giving them gold when we're together")
+            self.s.log(f"Party sync: {sender} is short of their training fee — giving them gold" if " fee" in a else
+                       f"Party sync: {sender} can't pay a toll — giving them gold when we're together")
             self.pay_tolls()
             return None
         if a.startswith("leaving"):

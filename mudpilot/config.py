@@ -326,6 +326,8 @@ class Settings:
     char_race: str = ""
     route_pay_tolls: bool = True         # route through toll exits you can afford
     route_spell_traps: bool = False      # route through spell-trap exits (only when much shorter)
+    sys_gotos: bool = False              # (Dan, 2026-12-09) the realm has 'sys goto sil / khaz / rhud / lost…' (Omni, PVE realms)
+    sys_goto_cmds: str = "sil, khaz, rhud, lost"   # the sys goto's Go to may use (where each lands is learned / known)
     route_tokens: bool = False           # 0.8.201: Go to may 'use' a teleport token you carry (token of Silvermere…)
     route_token_min_save: int = 40       # …only when it saves at least this many rooms of walking
     route_token_dest: dict = field(default_factory=dict)  # token name (lower) → "map/room" where it lands (beats MME's)

@@ -103,6 +103,24 @@ g.candidates = [START]
 pump(4, until=idle)
 check("moved meanwhile: plans again from there next tick", b.walking and P.need_plan and P.given is None)
 
+# 3b: look-alikes (Dan, 2026-12-09, Dimebag in a Sewer Tunnel): the plan made from the likeliest one is used while the
+# tracker is still unsure between them — the step is what tells them apart (it used to throw it away, forever)
+walking_goto(); knock_off()
+g.candidates = [OFF, START]
+check("look-alikes: the tracker isn't sure", g.room is None)
+P.need_plan = False
+P._replan_bg(OFF, frozenset(), tk_after)
+pump(4, until=idle)
+check(f"…the plan from the guess is used ({b.path.steps[0].room if b.path and b.path.steps else None}, need_plan "
+      f"{P.need_plan})", b.walking and not P.need_plan and b.path.steps and b.path.steps[0].room == OFF)
+walking_goto(); knock_off()
+g.candidates = [OFF, START]
+P.need_plan = False
+P._replan_bg(OFF, frozenset(), tk_after)
+g.candidates = [(1, 999)]
+pump(4, until=idle)
+check("…but walked somewhere else meanwhile: plans again", P.need_plan)
+
 # 4: the planner raises → said and stopped (not a re-plan every tick)
 walking_goto(); knock_off(); logs.clear()
 def boom(here):

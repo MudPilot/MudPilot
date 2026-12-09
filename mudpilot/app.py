@@ -2927,6 +2927,11 @@ class App:
                     "walking — solo, room clear, out of combat; walks if it fails").grid(row=40, column=0, columnspan=3,
                                                                                          sticky="w")
         self._row(rt, 41, "Token: saves at least", "route_token_min_save", to=999, width=6, hint="rooms of walking")
+        # (Dan, 2026-12-09: "should be a check box in moving section for has goto's… sys goto sil, sys goto khaz…")
+        self._check(rt, "sys_gotos", "This realm has goto's (sys goto sil, khaz, rhud, lost…): Go to uses them when "
+                    "they save the same walking as a token — solo; where each lands is learned the first time it's "
+                    "used").grid(row=44, column=0, columnspan=3, sticky="w")
+        self._row(rt, 45, "Goto's", "sys_goto_cmds", kind="entry", width=30, hint="e.g. sil, khaz, rhud, lost")
         self._check(rt, "hazard_counters", "Rooms that hurt on the way (cold, magma, swamp…): buy a cheap item that stops "
                     "it when the damage is worth it (one you carry comes first)").grid(row=42, column=0, columnspan=3,
                                                                                         sticky="w")

@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.61
+
+- **Fixed: Go to stood still in look-alike rooms with 'Calculating route…'.** When it couldn't tell which of a few identical rooms it was in, it planned from the likeliest one. Then it threw the plan away because the tracker still wasn't sure, and planned again, forever, without taking the step that would tell them apart. It now walks on, and the next room settles it.
+- **Training money: the party shares, and only a nearby bank.** Someone short of their training fee:
+  - The leader hands a short member gold on the spot. A short leader asks a member carrying enough to hand some over (at least 50 gold).
+  - Only then does it check the banks. MudPilot reads `bal`, which lists each bank separately, and only uses a bank within the trip limit that actually holds the money. It never crosses the map for it.
+  - If nothing covers the fee, that character skips training and says so. It doesn't walk to the trainer every lap with 84 copper for a 250 fee, as Dimebag did.
+- **New: `@balance`.** Answers with what's in each bank and the cash carried.
+- **New: realms with goto's.** Settings → Moving → "This realm has goto's (sys goto sil, khaz, rhud, lost…)". Go to uses a `sys goto` when it saves as much walking as a teleport token would (solo only, for now). `sys goto sil` is known to land in Temple, Halls of the Dead. Where the others land is learned the first time you or MudPilot use one.
+- **Sneak by: the leader clears the room when a party member starts a fight.** If a member attacks something the leader was sneaking past, or a monster it attacked follows the party into the next room, the leader now fights the room. It then sneaks on again. Before, Eco or Sneak by kept walking and left the member fighting behind with the monsters following.
+- **Sneak by: heals wait for a quiet room, then sneak again at once.** While the party is sneaking by, heals wait for a room with no monsters and no lair, unless someone is under 30% HP. Right after the heal it sends sneak (like typing `grme;sn`), so it's hidden again before the leader walks it into the next room. Before, Revolution healed beside the monsters, which gave it away.
+- **Fixed: a follower broke Sneak by after healing itself.** A follower's own heal line ("You cast greater mend on …, healing 44 damage!") counted as something hurting it. An HP tick from disease or poison right after then looked like being attacked, so it cast at a monster the party was sneaking past. Its log now also says why it started a fight.
+- **Fixed: the round timer drifted between fights.** Paradigm's rounds average exactly 5 s, but the timer threw out the rounds that come early and learned about 5.04 s. Mid-fight it re-syncs every round, so that didn't show, but a few minutes after a fight the bar could be 2 s off: it said a new round when a spell still got "already cast a spell this round". Now the early rounds count, and between fights the bar follows the last half hour of rounds.
+
 ## 0.8.227.60
 
 - **Update switches on the Basic page.** A new Updates box on Settings → Basic holds "Update by itself", "Tell me when a new MudPilot is out" and "When one of my MudPilots updates, update this one too". Update by itself is still off until you tick it, and worth ticking.

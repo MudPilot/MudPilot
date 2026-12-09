@@ -42,7 +42,7 @@ CATEGORIES = {
 COMMANDS = {
     "@version": "query", "@help": "query", "@health": "query", "@exp": "query", "@level": "query",
     "@status": "query", "@lives": "query", "@timer": "query", "@spawn": "query", "@ac": "query", "@death": "query",
-    "@flags": "query",
+    "@flags": "query", "@balance": "query",
     "@where": "location", "@path": "location", "@who": "location",
     "@inventory": "inventory", "@inv": "inventory",
     "@what": "inventory", "@wealth": "inventory", "@deposit-all": "inventory", "@enc": "inventory", "@have": "inventory",
@@ -79,6 +79,8 @@ HELP = [
     ("query", "@spawn", "One monster's respawn (pMUD's format, so pMUD and MudPilot share timers)",
      "/Miserable @spawn ice queen"),
     ("query", "@lives", "Lives left", "/Miserable @lives"),
+    ("query", "@balance ★", "Bank balances (each bank holds its own) and the cash it's carrying (from 'bal')",
+     "/Miserable @balance"),
     ("query", "@ac ★", "AC/DR with blesses on — vs evil and good too (from 'stat all')", "/Miserable @ac"),
     ("query", "@death ★", "Its last 3 deaths: when, what killed it, where (from 'pro')", "/Miserable @death"),
     ("query", "@flags ★", "Its quest flags (from 'abil'; reads them again). With a name or number: that one flag "
@@ -502,6 +504,7 @@ class RemoteControl:
             pass
         self._nohang_tick()
         self._ac_tick()
+        self._bal_tick()
         self._death_tick()
         self._summon_tick()
         if self._relog_at and time.time() >= self._relog_at:
@@ -806,6 +809,40 @@ class RemoteControl:
                     r = w.room(k)
                     out.append(f"{m.group(1)} {m.group(2)} at {r.name if r else '?'} ({k[0]}/{k[1]})")
             self.reply(channel, sender, " | ".join(out) if out else "no deaths listed")
+
+    def c_balance(self, s, a):
+        """MudPilot extra: @balance — what's in each bank and the cash carried (Dan, 2026-12-09: so the party knows who
+        has money to help train). Read fresh with 'bal' (works anywhere)."""
+        if not self.s.telnet.connected:
+            return self._balance_text() or "not connected"
+        self._bal_waiting = getattr(self, "_bal_waiting", []) + [(self._channel, s, time.time())]
+        self.s.trips._bal_asked = 0
+        self.s.trips.ask_bal()
+        return None
+
+    def _balance_text(self) -> str:
+        tr, st = self.s.trips, self.s.state
+        bal = getattr(tr, "balances", {}) or {}
+        gold = lambda c: f"{c / 100:,.0f} gold" if c >= 100 else f"{c} copper"
+        parts = [f"{n}: {gold(v)}" for n, v in sorted(bal.items(), key=lambda kv: -kv[1]) if v]
+        cash = f"carrying {gold(int(st.wealth))}" if st.wealth is not None else ""
+        if not getattr(tr, "bal_at", 0):
+            return cash
+        return ("; ".join(parts) or "nothing in the bank") + (f" | {cash}" if cash else "")
+
+    def _bal_tick(self):
+        waiting = getattr(self, "_bal_waiting", [])
+        if not waiting:
+            return
+        now = time.time()
+        for w in list(waiting):
+            channel, sender, asked = w
+            if getattr(self.s.trips, "bal_at", 0) > asked and now - self.s.trips.bal_at > 0.6:
+                waiting.remove(w)
+                self.reply(channel, sender, self._balance_text())
+            elif now - asked > 8:
+                waiting.remove(w)
+                self.reply(channel, sender, "no answer to 'bal' — " + (self._balance_text() or "nothing known"))
 
     def _ac_tick(self):
         waiting = getattr(self, "_ac_waiting", [])

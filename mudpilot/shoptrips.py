@@ -47,6 +47,13 @@ def _count(have: dict, item: str) -> int:
     return 0
 
 
+# 'bal' (works anywhere): one block per bank — Buddy's trace 2026-12-07:
+#   Your balance at Bank of Godfrey is:
+#   On deposit: 6074766 copper farthings [60,747.66 gold crowns]
+BAL_HEAD_RE = re.compile(r"^Your balance at (.+?) is:\s*$", re.I)
+BAL_AMT_RE = re.compile(r"^On deposit:\s*([\d,]+) copper", re.I)
+BAL_FRESH = 1800        # a 'bal' reading this old is still good enough to plan a training trip on
+
 class ShopTrips:
     def __init__(self, session):
         self.s = session
@@ -397,7 +404,73 @@ class ShopTrips:
             self.s.log(f"Trip: {', '.join(waiting)} didn't say they'd sold — going back anyway")
         return False
 
-    def withdraw_for(self, mp, loop, short, why="the toll", after=None) -> bool:
+    # ------------------------------------------------------------ bank balances
+    def note_bal_line(self, text):
+        """Read 'bal': which bank holds how much (accounts are per bank — Godfrey's gold isn't at Silvermere)."""
+        t = (text or "").strip()
+        m = BAL_HEAD_RE.match(t)
+        if m:
+            if time.time() - getattr(self, "bal_at", 0) > 5:
+                self.balances = {}                   # a new listing
+            self._bal_name = m.group(1).strip()
+            self.bal_at = time.time()
+            return
+        m = BAL_AMT_RE.match(t)
+        if m and getattr(self, "_bal_name", None):
+            self.balances = getattr(self, "balances", {})
+            self.balances[self._bal_name] = int(m.group(1).replace(",", ""))
+            self.bal_at = time.time()
+            self._bal_name = None
+
+    def bal_fresh(self, secs=BAL_FRESH) -> bool:
+        return time.time() - getattr(self, "bal_at", 0) < secs
+
+    def ask_bal(self, every=300) -> bool:
+        """Send 'bal' (at most every `every` s). True = sent."""
+        if time.time() - getattr(self, "_bal_asked", 0) < every:
+            return False
+        self._bal_asked = time.time()
+        self.s.bot.send("bal")
+        return True
+
+    def bank_balance(self, room):
+        """What's in our account at the bank in this room (0 = no account there), None = never read."""
+        if not getattr(self, "bal_at", 0):
+            return None
+        names = [(sh.get("name") or "") for sh in self.s.world.shops.values()
+                 if tuple(room) in {tuple(r) for r in sh.get("rooms") or []}]
+        r = self.s.world.room(tuple(room))
+        names += [r.name] if r else []
+        norm = lambda x: re.sub(r"[^a-z ]", "", x.lower()).replace("the ", "").strip()
+        best = 0
+        for bank, amt in (getattr(self, "balances", {}) or {}).items():
+            b = norm(bank)
+            if b and any(n and (b == norm(n) or b in norm(n) or norm(n) in b) for n in names):
+                best = max(best, amt)
+        return best
+
+    def near_bank_with(self, need, limit=None):
+        """The nearest bank within `limit` steps (default: the trip limit) holding at least `need` copper for us."""
+        lim = int(limit or self.s.settings.trip_max_steps or 60)
+        rooms = [r for r in self.banks() if (self.bank_balance(r) or 0) >= need]
+        if not rooms:
+            return None
+        room, _n = self._nearest(rooms, lim)
+        return room
+
+    def near_bank_balance(self, limit=None) -> int:
+        """Most we could take out at a bank within `limit` steps (0 if none, or never read)."""
+        lim = int(limit or self.s.settings.trip_max_steps or 60)
+        rooms = [r for r in self.banks() if (self.bank_balance(r) or 0) > 0]
+        best = 0
+        for r in sorted(rooms, key=lambda r: -(self.bank_balance(r) or 0)):
+            room, _n = self._nearest([r], lim)
+            if room:
+                best = max(best, self.bank_balance(r) or 0)
+                break
+        return best
+
+    def withdraw_for(self, mp, loop, short, why="the toll", after=None, room=None) -> bool:
         """pMUD: short of a toll (or a boat fare) → the nearest bank, withdraw what's missing (plus a little),
         then on with the path. Once per path per 10 minutes, so an empty account can't loop.
         after: called instead of going back to the path (0.8.200: auto-train's fee — back to the trainer, not the
@@ -409,10 +482,12 @@ class ShopTrips:
         last = getattr(self, "_withdrew", {})
         if time.time() - last.get(key, 0) < 600:
             return False
-        room, _n = self._nearest(self.banks(), int(cfg.trip_max_steps or 60) * 2)
+        if room is None:
+            room, _n = self._nearest(self.banks(), int(cfg.trip_max_steps or 60) * 2)
         if not room:
             return False
         amt = int(short * 1.1) + 100
+        self.bal_at = 0                               # (the balance changes: read it again before the next plan)
         self._withdrew = {**last, key: time.time()}
         cmd = (cfg.withdraw_cmd or "withdraw {copper}").replace("{copper}", str(amt))
         self.trip = {"kind": "withdraw", "room": room, "cmds": [cmd], "back": (mp, loop), "t": time.time(),
@@ -446,6 +521,8 @@ class ShopTrips:
         if self.trip:
             return False
         b = self.s.bot
+        if kind == "deposit":
+            self.bal_at = 0                           # (the balance changes: read it again before the next plan)
         self.trip = {"kind": kind, "room": room, "cmds": list(cmds), "back": (mp, True), "t": time.time(),
                      "phase": "going", "next_at": 0, "why": why,
                      # 'sell when the party's full': the MudPilot followers sell theirs at the shop too

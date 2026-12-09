@@ -86,11 +86,13 @@ check(f"…and it's going for them ({[l for l in logs if 'Training' in l][:2]})"
 s, st, Tr = setup(7, 12)
 s.state._exp_since_line = 0
 Tr.members = lambda: ["Miserable"]
-Tr.peers["Miserable"] = {"s": "r", "l": 5, "c": T.class_num(s.world, "Mage"), "n": 1, "cash": 0, "t": time.time()}
+Tr.peers["Miserable"] = {"s": "r", "l": 5, "c": T.class_num(s.world, "Mage"), "n": 1, "cash": 0, "bank": 10 ** 6,
+                         "t": time.time()}
 sent = []
 s.send = lambda c, *a, **k: sent.append(c)
 banks = s.trips.banks()
-s.trips.withdraw_for = lambda mp_, loop, short, why="", after=None: sent.append(("bank", short)) or True
+s.trips.withdraw_for = lambda mp_, loop, short, why="", after=None, room=None: sent.append(("bank", short)) or True
+s.trips.bal_at = time.time(); s.trips.near_bank_with = lambda need, limit=None: (1, 297)
 check("a member short of their fee: the trip goes, by the bank", Tr.lap_end(mp) is True)
 check(f"…the leader needs nothing itself ({[x for x in sent if isinstance(x, tuple)]})", ("bank", 0) in sent)
 check(f"…and tells the member how much it's short ({[x for x in sent if isinstance(x, str)]})",
@@ -112,5 +114,73 @@ m.state.candidates = [banks[0]]
 MT.tick()
 check(f"…in the bank: withdraws the fee and a little more ({msent})",
       "withdraw 650" in msent and "i" in msent and not MT._bank_order)
+# sharing is caring (Dan, 2026-12-09): gold from the party before the bank
+import types as _ty
+s, st, Tr = setup(7, 12)
+s.state._exp_since_line = 0
+Tr.members = lambda: ["Miserable"]
+Tr.peers["Miserable"] = {"s": "r", "l": 5, "c": T.class_num(s.world, "Mage"), "n": 1, "cash": 0, "t": time.time()}
+s.state.wealth = 10 ** 6
+s.state.view = _ty.SimpleNamespace(monsters=[], items=[], players=["Miserable"], exits=[])
+sent = []
+s.send = lambda c, *a, **k: sent.append(c)
+s.trips.withdraw_for = lambda mp_, loop, short, why="", after=None, room=None: sent.append(("bank", short)) or True
+s.trips.bal_at = time.time(); s.trips.near_bank_with = lambda need, limit=None: (1, 297)
+check("member short, I've plenty: the trip goes", Tr.lap_end(mp) is True)
+check(f"…I hand them the gold ({[x for x in sent if isinstance(x, str) and 'give' in x]})",
+      any(isinstance(x, str) and x.startswith("give ") and x.endswith(" gold Miserable") for x in sent))
+check(f"…and nobody goes to the bank ({[x for x in sent if isinstance(x, tuple)]})",
+      not any(isinstance(x, tuple) for x in sent) and not any("@ptrain bank" in str(x) for x in sent))
+
+s, st, Tr = setup(5, 12)
+Tr.levels_to_train = lambda: 1
+s.state.wealth = 84
+s.state.view = _ty.SimpleNamespace(monsters=[], items=[], players=["Miserable"], exits=[])
+s.partysync.members = lambda: ["Dimebag", "Miserable"]
+s.partysync.peers["Miserable"] = {"me": {"cash": 500000}, "t": time.time()}
+sent = []
+s.send = lambda c, *a, **k: sent.append(c)
+s.trips.withdraw_for = lambda mp_, loop, short, why="", after=None, room=None: sent.append(("bank", short)) or True
+s.trips.bal_at = time.time(); s.trips.near_bank_with = lambda need, limit=None: (1, 297)
+check("me short, a member's carrying plenty: the trip goes", Tr.lap_end(mp) is True)
+check(f"…I ask them for gold ({[x for x in sent if isinstance(x, str) and '@mpsync' in x]})",
+      any(isinstance(x, str) and x.startswith("/Miserable @mpsync toll ") and x.endswith(" fee") for x in sent))
+check(f"…not the bank ({[x for x in sent if isinstance(x, tuple)]})", not any(isinstance(x, tuple) for x in sent))
+s.partysync.peers["Miserable"] = {"me": {"cash": 100}, "t": time.time()}
+Tr.trip = None; sent.clear(); Tr.__dict__.pop("_low_near", None); Tr.__dict__.pop("_gave_cash", None)
+check("…a member who's broke too: the bank, as before", Tr.lap_end(mp) is True and any(isinstance(x, tuple) for x in sent))
+
+# short of the fee with an empty bank: not back to the trainer every lap (Dan, 2026-12-09: Dimebag, 84 of 250)
+s, st, Tr = setup(5, 12)
+Tr.levels_to_train = lambda: 1
+s.state.wealth = 84
+Tr._no_money = {"level": int(s.state.level or 0), "fee": 250, "t": time.time()}
+check("still short after the bank: keeps looping", Tr.lap_end(mp) is False and Tr.trip is None)
+s.state.wealth = 10 ** 6
+check("…carrying the fee now: off to train", Tr.lap_end(mp) is True)
+s, st, Tr = setup(5, 12)
+Tr.levels_to_train = lambda: 1
+s.state.wealth = 84
+Tr._no_money = {"level": int(s.state.level or 0), "fee": 250, "t": time.time() - 2000}
+sent = []
+s.bot.send = lambda c, *a, **k: sent.append(c)
+check(f"…half an hour later: tries again — reads 'bal' first, no walking yet ({sent})",
+      Tr.lap_end(mp) is False and "bal" in sent and Tr.trip is None)
+
+# 'bal' (Dan, 2026-12-09: "never goto lost city to get cash to train in silvermere… no money in the nearby bank: skip")
+tr = s.trips
+for line in ["Your balance at Bank of Godfrey is:", "On deposit: 6074766 copper farthings [60,747.66 gold crowns]",
+             "Your balance at Arlysia Bank is:", "On deposit: 100 copper farthings [1.00 gold crowns]"]:
+    tr.note_bal_line(line)
+check(f"'bal' read per bank ({tr.balances})", tr.balances == {"Bank of Godfrey": 6074766, "Arlysia Bank": 100}
+      and tr.bal_fresh())
+godfrey = next((r for r in tr.banks() if (tr.bank_balance(r) or 0) == 6074766), None)
+check(f"…matched to the Bank of Godfrey's room ({godfrey})", godfrey is not None)
+tr.near_bank_with = lambda need, limit=None: None          # nothing near here holds it
+s.bot.send = lambda c, *a, **k: sent.append(c)
+sent.clear(); logs.clear()
+check("short, no bank nearby has it: no trip", Tr.lap_end(mp) is False and Tr.trip is None)
+check(f"…and says so ({[l for l in logs if 'sorted' in l]})", any("not training till that's sorted" in l for l in logs))
+check("…and doesn't try again next lap", Tr.lap_end(mp) is False and not any(c == "bal" for c in sent))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

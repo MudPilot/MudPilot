@@ -710,6 +710,7 @@ class Pilot:
         from . import bgplan
         a, mp, seq0 = self.a, self.mp, getattr(self.a, "_stop_seq", 0)
         a.status = "Calculating route — one moment please…"
+        guessed = self.st.room is None and tuple(here) in {tuple(c) for c in (self.st.candidates or [])}
 
         def done(plan, err):
             a._pilot_plan = False
@@ -725,7 +726,13 @@ class Pilot:
                     pass
                 a.stop(f"Stopped: working out the route from {here[0]}/{here[1]} failed")
                 return
-            if self.st.room != here:
+            # (Dan, 2026-12-09, Dimebag in a Sewer Tunnel with 3 look-alikes: the plan was made from the likeliest
+            #  one while the tracker still said 'not sure' — 'not in that room' threw it away, planned again, forever:
+            #  'Calculating route' and not a step, when the step is what tells them apart. Still unsure between the same
+            #  look-alikes = still there)
+            still = self.st.room == here or (guessed and self.st.room is None and
+                                              tuple(here) in {tuple(c) for c in (self.st.candidates or [])})
+            if not still:
                 self.need_plan, self.given = True, None
                 return                                # knocked on (fled, a drop) meanwhile: plan again from there
             self._use(here, plan, ts_)

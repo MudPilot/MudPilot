@@ -144,5 +144,25 @@ check("leader sneaking: walks past", L.bot._sneak_by_filter([orc], False) == [])
 L.bot.x.note_line("You notice Revolution sneak into the room from the north.")
 check("leader: Revolution's sneak broke — fights", L.bot._sneak_by_filter([orc], False) == [orc])
 check("…says why", any("Revolution's sneak broke" in m for m in llogs))
+# ---- the leader clears the room when a member starts a fight (Dan, 2026-12-09: "Revolution … engaged and Miserable
+# kept running... that's when it's time to clear the room and start sneaking by again")
+import types, time as _t
+L.state.candidates = [(1, 21)]; L.state.sneaking = True
+L.state.view = types.SimpleNamespace(monsters=[orc], items=[], players=[], exits=[])
+L.bot._sneak_by_said = None
+check("next room, sneaking: walks past", L.bot._sneak_by_filter([orc], False) == [])
+L.bot.note_line("Revolution moves to attack orc.")
+check("Revolution attacks the orc: the leader fights it", L.bot._sneak_by_filter([orc], False) == [orc])
+check("…says why", any("Revolution is fighting here" in m for m in llogs))
+L.state.candidates = [(1, 22)]
+gob = ("goblin", {"name": "goblin", "abils": {}, "exp": 100, "hp": 50})
+L.state.view = types.SimpleNamespace(monsters=[gob], items=[], players=[], exits=[])
+check("a room on, a different monster: walks past again", L.bot._sneak_by_filter([gob], False) == [])
+L.state.view = types.SimpleNamespace(monsters=[orc], items=[], players=[], exits=[])
+check("…but the orc followed us in: fights it", L.bot._sneak_by_filter([orc], False) == [orc])
+L.bot._member_fight = ("Revolution", "orc", (1, 21), _t.time() - 20)
+check("…not 20 s later", L.bot._sneak_by_filter([orc], False) == [])
+L.bot.note_line("Revolution moves to attack everyone in the room.")
+check("'everyone in the room' here: fights", L.bot._sneak_by_filter([orc], False) == [orc])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

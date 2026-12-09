@@ -210,7 +210,9 @@ sent.clear()
 Tr.tick()
 check(f"purse short: 'train' not sent ({res})", "train" not in sent and res == [(0, "no_money")])
 wd = []
-s.trips.withdraw_for = lambda mp, loop, short, why="", after=None: wd.append((short, why, after)) or True
+s.trips.withdraw_for = lambda mp, loop, short, why="", after=None, room=None: wd.append((short, why, after)) or True
+s.trips.bal_at = time.time()                      # ('bal' read: a bank near here holds it)
+s.trips.near_bank_with = lambda need, limit=None: (1, 297)
 Tr.trip = None
 g.candidates = [(1, 300)]
 Tr._dist_from = lambda here: {(14, 1792): 3}
