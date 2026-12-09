@@ -16,6 +16,7 @@ import time
 from types import SimpleNamespace
 
 WAIT_MINS = 20            # give up on a monster that hasn't dropped the item after this long in its room
+WALK_MINS = 30            # give up on the errand when the walk to its item room hasn't got there in this long
 SHOP_TRIES = 3
 ASK_SECS = 15             # how long the party gets to answer '@have log raft'
 GIVE_TRIES = 2            # a member too heavy to take the raft: this many more tries after they drop coins
@@ -62,7 +63,12 @@ class Errands:
                 for rm in sh.get("rooms") or []:
                     if time.time() - empty.get((num, tuple(rm)), 0) < 1800:
                         continue                     # out of stock a moment ago (0.8.201, bug hunt)
-                    cands.append(("shop", tuple(rm), f"sold: {sh.get('name') or f'shop #{n}'} ({rm[0]}/{rm[1]})", {}))
+                    try:
+                        price = self.s.trips.price(num, sh.get("markup"))   # (its markup: shops differ, p:errands)
+                    except Exception:
+                        price = None
+                    cands.append(("shop", tuple(rm), f"sold: {sh.get('name') or f'shop #{n}'} ({rm[0]}/{rm[1]})",
+                                  {"price": price} if price else {}))
             else:
                 mon = w.monsters.get(n) or {}
                 what = f"drop: {mon.get('name') or f'monster #{n}'}" + (f" {pct}%" if pct else "")
@@ -142,10 +148,13 @@ class Errands:
                     tour.append(nxt)
                     left.remove(nxt)
                 mon = w.monster_names.get(re.sub(r"^drop:\s*|\s+[\d.]+%|\s*\(its lair\)$", "", best[3]).strip().lower())
-                return {"num": num, "kind": "farm", "key": None, "room": tour[0], "rooms": tour, "dist": best[0][1],
-                        "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round {len(tour)} of its rooms for the "
-                                f"{w.item_name(num)}", "mon": mon, "drop": best[3]}   # (drop: its %, for _item_cost)
-        return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[0][1], **best[4]}
+                if len(tour) > 1:
+                    return {"num": num, "kind": "farm", "key": None, "room": tour[0], "rooms": tour, "dist": best[5],
+                            "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round {len(tour)} of its rooms "
+                                    f"for the {w.item_name(num)}", "mon": mon, "drop": best[3]}   # (drop: its %, for _item_cost)
+                # (review 8, 2026-11-29: every other lair farther than LAIR_HOP — a 'tour' of one room stood in it up to
+                #  45 min, 'Idle at one lair'. One room is the plain monster wait: fight it there, 20 min cap)
+        return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[5], **best[4]}
 
     def _near_lairs(self, rooms, ref, here, num, extra=(), without=()):
         """The 12 rooms of a dropper to weigh: nearest by room number on ref's map — the ones you can walk to first
@@ -172,11 +181,36 @@ class Errands:
             pass
         return rooms[:12]
 
+    PRICE_PCT_ROOM = 2       # a shop that asks more: one room of walking for every 2% over the cheapest one...
+    PRICE_ROOMS_MAX = 60     # ...up to this many (a dearer shop next door still beats a cheap one far off)
+    PRICE_BROKE_ROOMS = 100  # dearer than the cash you carry while a cheaper one isn't: a bank run saved
+
+    def _price_rooms(self, cands):
+        """{room: extra rooms} for the dearer shops among cands (p:errands, 2026-11-29: the shop was picked by distance
+        only — a cheaper one a little farther off is worth the walk, as source_for weighs detours). Differences
+        under a gold piece don't count."""
+        prices = [x.get("price") for k, _r, _w, x in cands if k == "shop" and x.get("price")]
+        if len(prices) < 2:
+            return {}
+        low = min(prices)
+        cash = getattr(self.bot.st, "wealth", None)
+        out = {}
+        for k, r, _w, x in cands:
+            p = x.get("price") if k == "shop" else None
+            if not p or p - low < 100:
+                continue
+            pen = min(self.PRICE_ROOMS_MAX, int(round(100.0 * (p - low) / max(low, 1) / self.PRICE_PCT_ROOM)))
+            if cash is not None and low <= cash < p:
+                pen += self.PRICE_BROKE_ROOMS
+            out[r] = max(out.get(r, 0), pen)
+        return out
+
     def _rank(self, cands, here, toward, num, lvl, avoid, have):
-        """The nearest source by the walk there and on (shops and asks before monsters): (score, kind, room, what,
-        extra) or None if none can be reached."""
+        """The nearest source by the walk there and on (shops and asks before monsters; a dearer shop counts as a
+        longer walk): (score, kind, room, what, extra, walk) or None if none can be reached."""
         w = self.s.world
         best = None
+        dear = self._price_rooms(cands)
         # two searches for all of them (how far each is from here, and on to where we're going), not two each
         d_here = w.dist_map(tuple(here), level=lvl, have=have, avoid=avoid) if here and len(cands) > 1 else None
         d_on = w.dist_map(tuple(toward), level=lvl, have=set(have) | {num}, avoid=avoid, reverse=True) \
@@ -198,11 +232,11 @@ class Errands:
                     on = w.route(room, tuple(toward), level=lvl, have=set(have) | {num}, avoid=avoid)
                     dist += len(on) if on is not None else 500
             # no fighting first (shop / ask), then by the walk
-            score = (0 if kind in ("shop", "ask", "stash") else 1, dist)
+            score = (0 if kind in ("shop", "ask", "stash") else 1, dist + (dear.get(room, 0) if kind == "shop" else 0))
             if kind == "stash":
                 score = (0, max(0, dist - 60))       # yours already: worth a longer walk than a shop
             if best is None or score < best[0]:
-                best = (score, kind, room, what, extra)
+                best = (score, kind, room, what, extra, dist)
         return best
 
     COPPER = (1, 10, 100, 10000, 1000000)         # copper, silver, gold, platinum, runic
@@ -841,6 +875,8 @@ class Errands:
         bot, st, w = self.bot, self.bot.st, self.s.world
         a = self.active
         if st.room != cur["room"]:
+            if self._walk_too_long(cur, now):
+                return True
             if not bot.walking and bot.ready("errand_go", 5):
                 def done(ok, a=a, cur=cur):
                     # (0.8.225: a Go to refused for an item already said why — no second give-up)
@@ -873,6 +909,20 @@ class Errands:
         if now - cur["checked"] > 8:
             self._give_up(f"Stopped: the {w.item_name(cur['num'])} didn't come (the commands went in at "
                           f"{w.room(cur['room']).name})")
+        return True
+
+    def _walk_too_long(self, cur, now) -> bool:
+        """p:errands (2026-11-29): no overall limit on the walk to the item room — every walk there that stopped short
+        was tried again every 5 s, for good. After WALK_MINS: log it and give the errand up. True = gave up."""
+        t0 = cur.setdefault("walk_t0", now)
+        if now - t0 <= WALK_MINS * 60:
+            return False
+        w = self.s.world
+        r = w.room(cur["room"]) if cur.get("room") else None
+        where = f"{r.name if r else 'the room'} ({cur['room'][0]}/{cur['room'][1]})" if cur.get("room") else "it"
+        self.bot.log(f"Errand: still not at {where} for the {w.item_name(cur['num'])} after {WALK_MINS} min — "
+                     "giving the errand up")
+        self._give_up(f"Stopped: couldn't get to {where} for the {w.item_name(cur['num'])} in {WALK_MINS} min")
         return True
 
     def _give_up(self, why):
@@ -967,6 +1017,8 @@ class Errands:
         if st.in_combat:
             return False
         if st.room != cur["room"]:
+            if self._walk_too_long(cur, now):
+                return True
             if bot.ready("errand_go", 5):
                 def done(ok, a=a, cur=cur):
                     if not ok and self.active is a and time.time() - getattr(bot, "_goto_refused_at", 0) > 2:
@@ -977,6 +1029,7 @@ class Errands:
                 return True
             return False
         # in the room
+        cur.pop("walk_t0", None)
         if a["at"] is None:
             a["at"] = now
         if cur["kind"] == "stash":
@@ -1069,6 +1122,14 @@ class Errands:
                 bot.log(f"Too heavy to carry a {nm} — making room first (coins in the shop swapped, then dropped)")
                 rc.make_room(nm, shop=True)
                 return True
+            if cur.get("broke") and a["tries"]:
+                # 'You cannot afford …' to our own buy: to the bank now (p:errands, 2026-11-29: it made all 3 tries —
+                # ~12 s and two more buys the game had already refused — before going)
+                cur["broke"] = False
+                if self._bank_for(cur, a):
+                    bot.log(f"Can't afford the {nm} — to the bank first")
+                    return True
+                return self._give_up(f"Stopped: can't afford the {nm} (not enough cash on you, and no bank run)")
             if bot.ready("errand_buy", 6):
                 if a["tries"] >= SHOP_TRIES:
                     # 0.8.201, bug hunt: only a bank run when it's money ("You cannot afford", or less cash than the

@@ -1,6 +1,6 @@
-"""Coverage (bug hunt 2026-11-29): Automation._deadly_run and its helpers (_stretch_counter, _ask_counter,
-_boxed_in) — rooms that hurt for more than your whole max HP: another way = ask (no answer = the other way, the answer
-remembered 3 h); only way = offer a shop item that stops them, else just go; under max HP = just go."""
+"""Coverage (bug hunt 2026-11-29): the shop-item counter helpers (_stretch_counter, _ask_counter) for rooms that hurt
+for more than your whole max HP. (Automation._deadly_run, which used to call them, was dead code and was removed
+2026-12-09; _hurt_choice handles hurting runs.)"""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["MUDPILOT_NO_RECORD"] = "1"
@@ -32,18 +32,6 @@ b.held_items = lambda: set()
 b.avoid_set = lambda: frozenset()
 asks = []
 
-check("under max HP: just goes", (state.update(dmg=200) or b._deadly_run(here, tgt, route, None)) is route)
-state["dmg"] = 500
-check("area target: not checked", b._deadly_run(here, {tgt}, route, None) is route)
-check("nobody to ask, another way: the other way", b._deadly_run(here, tgt, route, None) is alt)
-yes = lambda *a: (asks.append(a), True)[1]
-check("asked, yes: through them", b._deadly_run(here, (1, 8), route, yes) is route and asks)
-n = len(asks)
-check("asked again within 3 h: the remembered answer, no new ask", b._deadly_run(here, (1, 8), route, yes) is route
-      and len(asks) == n)
-old_ask = lambda a, b_, c: False                  # an old 3-argument asker
-check("an old-style asker still works (no)", b._deadly_run(here, (1, 7), route, old_ask) is alt)
-
 # ---- only way: a shop item that stops them
 state["alt"] = None
 hazards_counters, hazards_price = hazards.counters, hazards.shop_price
@@ -65,7 +53,6 @@ check("_ask_counter: text names the item and price", said and "swamp boots (25 g
 check("_ask_counter: yes = counts as carried for this Go to",
       b._ask_counter(tgt, ([(1, 2)], 500), (1234, 2500, "swamp boots"), lambda *a: True)
       and w.stretch_counter.get(tgt) == 1234 and b._counter_buy["item"] == 1234)
-check("only way, nobody to ask: goes anyway", b._deadly_run(here, (1, 6), route, None) is route)
 hazards.counters, hazards.shop_price = hazards_counters, hazards_price
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

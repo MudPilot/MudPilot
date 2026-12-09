@@ -2,6 +2,30 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.64
+
+- **Treasure digging: monsters that come out of a dig are attacked straight away.** It used to wait about 2.5 s for a room look. The bless-timer `st` read no longer goes out between digs either.
+- **A boss you're timing your way past is left alone** unless it attacks you first.
+- **The "Last 10 min" log line now shows how long a step takes to show the next room.** When steps are slow (over 1.5 s) and you're Medium or Heavy encumbered, the log suggests carrying less, at most once an hour.
+- **Errands: a dropper with only one lair within reach** is now fought in that room, and the errand gives up after 20 minutes. Before, it stood there idle for up to 45 minutes "farming" a single room.
+- **Errands: buying an item weighs price as well as distance.** A much cheaper shop a little farther away wins, and a shop you can't afford loses to one you can.
+- **Errands: after "You cannot afford" at a shop, MudPilot goes to the bank right away** instead of trying to buy twice more first.
+- **Errands: a restart in the middle of an errand for a loop or path** (not a Go to) now carries on with that loop, instead of walking to the shop and standing there.
+- **Errands: if the walk to a shop or item room hasn't arrived after 30 minutes**, MudPilot logs it, gives the errand up and goes back to the loop.
+- **"Too heavy to move" when you're just overloaded now drops your cheapest coins and says so.** It drops copper, then silver. Gold goes only when a party member's MudPilot is there to pick it up. It only says "weakened, waiting" when a weakness really is the cause.
+- **Imported loops find their place more reliably when the room is unsure.** A step in one of the possible rooms now wins over a look-alike match.
+- **Loops that pass the same room twice** (dead ends like Jungle Trail) no longer flick back and forth between the two steps after a missed move.
+- **Treasure digging with no light now stops after 3 digs it can't see**, with a "carry a light" message, instead of digging blind in the pit for minutes.
+- **Boss hunting no longer freezes the window** while it decides which boss to go for. It works out the full route only for the boss it actually picks.
+- **The How? window, Bosses → Go to spawn and Paths → Build a loop** work out their routes in the background, so the window stays responsive on big maps.
+- **More of your changes show in the log** ("You: set …", listing what was added, changed or removed): Item rules, How? "Not safe", the Bless tab and Bless rules window, and the Events tab. Problem reports include them.
+- **Record Path / Record Loop won't save a recording with a blank name.**
+- **The Paths tab search waits until you pause typing** instead of searching on every letter.
+- **New profiles: "Drop the usual junk" starts off.** At low level everything sells. Turn it on once money stops mattering. Profiles that already have it on keep it.
+- **Arriving or starting a loop also turns Bless back on**, along with combat, rest and heal (never Nuke).
+- **New: "Only cast attack spells above N% mana"** (Settings → Combat, under Combat spells — both mana boxes moved up there from Spell choice). Below that line, attack spells stop and the character melees, so a healer keeps its mana for heals. Heals, cures and blesses still cast. It doesn't make the walk stop to rest for attack mana.
+- **Coins picked up the moment they drop.** When "N gold drops to the ground" comes up, MudPilot sends `g g` straight away instead of waiting for the look after the fight, so a MegaMUD partner no longer gets there first. Other coins get the same treatment with `get <coin>`. Your cash rules, the stash room and the encumbrance limits still apply.
+
 ## 0.8.227.63
 
 - **Fixed: a party stood still for hours after training a member.** After the member trained, both sat down to rest. The leader and the member were each waiting for their own rest to end before carrying on, but in MajorMUD "(Resting)" lasts until you do something, so nobody ever moved again. Training now waits on a rest for at most a minute, then goes back to the loop.

@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
-from . import config
+from . import config, uilog
 from .ansi import COLORS
 from .extras import room_text
 from .mapview import MapView, MapSearch
@@ -733,6 +733,14 @@ class App:
             self.root.after_cancel(self._save_after)
         self._save_after = self.root.after(600, self._save_and_log)
 
+    def _ui_pending(self, key):
+        """A setting you're changing in a dialog (not a box tied to it): remember what it was, so _save_and_log
+        logs it once ('You: set buffs: changed 'bless'')."""
+        import copy
+        pend = self.__dict__.setdefault("_ui_changed", {})
+        if key not in pend:
+            pend[key] = copy.deepcopy(getattr(self.s.settings, key, None))
+
     def _save_and_log(self):
         """Settings you changed: saved, and logged once each ('You: set auto_rest: True → False')."""
         from . import uilog
@@ -807,8 +815,8 @@ class App:
         self.paths_q = tk.StringVar()
         self.paths_entry = ttk.Entry(sr, textvariable=self.paths_q)
         self.paths_entry.pack(side="left", fill="x", expand=True)
-        self.paths_entry.bind("<Return>", lambda e: self._paths_go())
-        self.paths_q.trace_add("write", lambda *a: self._paths_filter())
+        self.paths_entry.bind("<Return>", lambda e: (self._paths_flush(), self._paths_go()))
+        self.paths_q.trace_add("write", lambda *a: self._paths_typed())
         self.paths_btn = ttk.Button(sr, text="Run loop", style="Accent.TButton", command=self._paths_go, width=12)
         self.paths_btn.pack(side="left", padx=(6, 0))
         ttk.Button(sr, text="How?", command=self.how_dialog, width=6).pack(side="left", padx=(6, 0))
@@ -879,6 +887,34 @@ class App:
                                             "Pick a path and Run. MudPilot walks to its start first if needed."))
             self.refresh_paths()
         self.paths_entry.focus_set()
+
+    PATHS_TYPE_MS = 250
+
+    def _paths_typed(self):
+        """The search box changed: search once you pause typing (~250 ms), not on every key (bug hunt 11-29: the Go to
+        room mode ran the monster + room search on each letter)."""
+        old = getattr(self, "_paths_after", None)
+        if old:
+            try:
+                self.root.after_cancel(old)
+            except tk.TclError:
+                pass
+        if not self.paths_q.get().strip():
+            self._paths_after = None
+            self._paths_filter()                 # (cleared — a mode switch, Enter on a lair: the list at once)
+            return
+        self._paths_after = self.root.after(self.PATHS_TYPE_MS, self._paths_flush)
+
+    def _paths_flush(self):
+        """A search still waiting on the pause: run it now (Enter goes with what you typed)."""
+        if getattr(self, "_paths_after", None) is None:
+            return
+        try:
+            self.root.after_cancel(self._paths_after)
+        except tk.TclError:
+            pass
+        self._paths_after = None
+        self._paths_filter()
 
     def _paths_filter(self):
         if self.paths_mode.get() == "camp":
@@ -971,40 +1007,65 @@ class App:
         tv.bind("<Double-1>", lambda e: (rows.get(tv.selection()[0]) and self.show_on_map(rows[tv.selection()[0]]))
                 if tv.selection() else None)
 
-        def fill():
-            tv.delete(*tv.get_children())
-            rows.clear()
-            rooms = [x.room for x in mp.steps if x.room] + ([mp.steps[-1].dest] if mp.steps and mp.steps[-1].dest else [])
-            here = st.room
-            avoid = self.s.bot.avoid_set()
-            note = ""
+        def work(here, rooms):
+            """The slow part — the way there from here and what's dangerous on it — on the route planner's thread
+            (bug hunt 11-29: worked out on the window's thread, it froze the window on long maps)."""
+            out = {"there": None, "loop": self._waypoints(rooms) if rooms else []}
             if here and rooms and here not in rooms:
-                self.s.bot.__dict__.pop("_way_memo", None)
+                bot = self.s.bot
+                avoid = bot.avoid_set()
+                bot.__dict__.pop("_way_memo", None)
                 try:
-                    rt = self.s.bot.plan_route(here, rooms[0])
+                    rt = bot.plan_route(here, rooms[0])
                 except Exception:
                     rt = None
                 if rt:
                     way = [here] + [ex.to for ex in rt]
-                    tv.insert("", "end", text=f"Getting there from here — {len(rt)} steps", tags=("part",))
-                    for n, k in self._waypoints(way):
-                        bad = self.s.bot.danger_room(k) or k in avoid
-                        rows[tv.insert("", "end", text=f"   {n}", values=(f"{k[0]}/{k[1]}", "dangerous" if bad else ""),
-                                       tags=("bad",) if bad else ())] = k
-                    nb = [ex.to for ex in rt if self.s.bot.danger_room(ex.to) or ex.to in avoid]
-                    if nb:
-                        note = f"Careful: the way there passes {len(nb)} dangerous or avoided room(s). "
+                    out["there"] = (len(rt), [(n, k, bool(bot.danger_room(k) or k in avoid)) for n, k in self._waypoints(way)],
+                                    sum(1 for ex in rt if bot.danger_room(ex.to) or ex.to in avoid))
                 else:
-                    tv.insert("", "end", text="No way there from here on the map (with what you avoid)", tags=("bad",))
+                    out["there"] = ()
+            return out
+
+        def show(res, err):
+            try:
+                if not d.winfo_exists():
+                    return                           # (closed while it was worked out)
+            except tk.TclError:
+                return
+            tv.delete(*tv.get_children())
+            rows.clear()
+            if err is not None or res is None:
+                tv.insert("", "end", text=f"Couldn't work the way out: {err}", tags=("bad",))
+                return
+            note = ""
+            if res["there"]:
+                steps, pts, nb = res["there"]
+                tv.insert("", "end", text=f"Getting there from here — {steps} steps", tags=("part",))
+                for n, k, bad in pts:
+                    rows[tv.insert("", "end", text=f"   {n}", values=(f"{k[0]}/{k[1]}", "dangerous" if bad else ""),
+                                   tags=("bad",) if bad else ())] = k
+                if nb:
+                    note = f"Careful: the way there passes {nb} dangerous or avoided room(s). "
+            elif res["there"] is not None:
+                tv.insert("", "end", text="No way there from here on the map (with what you avoid)", tags=("bad",))
             tv.insert("", "end", text=f"{'The loop' if mp.is_loop else 'The path'} — {len(mp.steps)} steps", tags=("part",))
-            if rooms:
-                for n, k in self._waypoints(rooms):
+            if res["loop"]:
+                for n, k in res["loop"]:
                     rows[tv.insert("", "end", text=f"   {n}", values=(f"{k[0]}/{k[1]}", ""))] = k
             else:
                 tv.insert("", "end", text="   (its rooms aren't matched to the map yet)", tags=("part",))
             head.configure(text=note + "Double-click a place to see it on the map. Pick one and mark it not safe: it goes on your avoid list (Settings → "
                                        "Moving → Routing — asked before going through) and the way there is worked "
                                        "out again. A loop's own rooms are fixed — pick another loop if they're the problem.")
+
+        def fill():
+            tv.delete(*tv.get_children())
+            rows.clear()
+            tv.insert("", "end", text="Working out the way — one moment…", tags=("part",))
+            rooms = [x.room for x in mp.steps if x.room] + ([mp.steps[-1].dest] if mp.steps and mp.steps[-1].dest else [])
+            here = st.room
+            self.bg_work(lambda: work(here, rooms), show)
 
         def picked():
             sel = tv.selection()
@@ -1016,6 +1077,7 @@ class App:
                 messagebox.showinfo("How?", "Pick one of the places first.", parent=d)
                 return
             r = w.room(k)
+            before = uilog.snap(cfg, "avoid_names", "avoid_rooms")
             if area:
                 name = (r.name.split(",")[0].strip() if r else "")
                 if not name:
@@ -1032,6 +1094,7 @@ class App:
                     lst.append(key)
                 cfg.avoid_rooms = lst
                 self.add_log(f"Routing: {key} {r.name if r else ''} marked not safe — routes keep out of it")
+            uilog.log_changes(cfg, before)
             cfg.save()
             fill()
         b = ttk.Frame(fr)
@@ -1251,6 +1314,16 @@ class App:
                     "not sure who's here, or just after the party breaks up").grid(row=r, column=0, columnspan=3,
                                                                                   sticky="w"); r += 1
         self._row(f, r, "Max attack casts", "max_off_casts", to=99, hint="per fight, then melee (0 = no limit)"); r += 1
+        # (Dan, 2026-12-09: "it should be up next to the combat spells area" — it sat under Spell choice, far down)
+        # (Discord, 12-02: "where is the min mana% for combat spell?" — warlocks / gypsies look for it by that name)
+        self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999, hint="mana points kept back",
+                  tip="Attack spells stop when casting one would leave less mana than this; MudPilot melees "
+                      "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast. It's mana points, not %.\n"
+                      "0 = spend it all on attack spells."); r += 1
+        self._row(f, r, "Only cast attack spells above", "spell_mana_reserve_pct", to=100, hint="% mana (0 = off)",
+                  tip="The same as the box above, in % of your max mana: below it, attack spells stop and MudPilot "
+                      "melees, so a healer keeps its mana for heals. Heals, cures and blesses still cast. When both "
+                      "boxes are set, the one that keeps more mana wins."); r += 1
         return f
 
     def _spells_tab(self, nb):
@@ -1293,11 +1366,6 @@ class App:
                       "damage. If it would take less than this %, MudPilot uses another spell instead — or melees, "
                       "if 'Melee when no spell is effective enough' is on.\n75 = skip a spell the monster shrugs off "
                       "more than a quarter of. 0 = never skip."); r += 1
-        # (Discord, 12-02: "where is the min mana% for combat spell?" — warlocks / gypsies look for it by that name)
-        self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999, hint="mana points kept back",
-                  tip="Attack spells stop when casting one would leave less mana than this; MudPilot melees "
-                      "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast. It's mana points, not %.\n"
-                      "0 = spend it all on attack spells."); r += 1
         self._check(f, "spell_fallback_melee", "Melee when no spell is effective enough").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         # overkill (Grimor, 12-02): don't spend the big spell on a monster that's nearly dead
@@ -2306,7 +2374,7 @@ class App:
                     pct = 0
                 if not pct:
                     continue
-                mana = st.max_ma * pct // 100 - int(cfg.spell_mana_reserve or 0)
+                mana = st.max_ma * pct // 100 - max(int(cfg.spell_mana_reserve or 0), st.max_ma * int(getattr(cfg, 'spell_mana_reserve_pct', 0) or 0) // 100)
                 bits = [f"{max(0, mana) // max(1, int(sp.get('ManaCost') or 1))}× {sp.get('Short')} "
                         f"({int(sp.get('ManaCost') or 0)})" for sp in spells if int(sp.get("ManaCost") or 0)]
                 if bits:
@@ -2849,10 +2917,11 @@ class App:
                 except ValueError:
                     secs = 0
                 rows.append({"cast": c, "secs": secs, "enabled": True})
+        self._ui_pending("party_blesses")
         self.s.settings.party_blesses = rows
         if self._save_after:
             self.root.after_cancel(self._save_after)
-        self._save_after = self.root.after(600, self.s.settings.save)
+        self._save_after = self.root.after(600, self._save_and_log)   # (logged 'You: set party_blesses: …')
 
     def _moving_tab(self, nb):
         """How it walks (Dan, 12-08 settings tidy): doors, running, stealth and light, routing, loop pacing, the
@@ -2942,7 +3011,7 @@ class App:
         ttk.Label(rt, text="Class, race and ability gates use your stat screen; when you lead, a class gate has to let "
                            "the whole party through. Traps cost extra so the way round is taken when it's close.",
                   style="Muted.TLabel", wraplength=640, justify="left").grid(row=26, column=0, columnspan=3, sticky="w")
-        self._check(rt, "arrive_auto_on", "When a loop starts or a Go to arrives, turn combat, rest and heal back on (never Nuke)").grid(
+        self._check(rt, "arrive_auto_on", "When a loop starts or a Go to arrives, turn combat, rest, heal and bless back on (never Nuke)").grid(
             row=5, column=0, columnspan=3, sticky="w")
         lp = ttk.LabelFrame(f, text="On a loop", padding=8)
         lp.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
@@ -4056,7 +4125,9 @@ Good to know
             bf = {"name": f"{sp['Name']} ({item})", "cast": f"use {word}", "every": 0, "enabled": True,
                   "op": ">=", "value": 0, "equip_cmd": "" if on else f"eq {item}"}
             cfg = self.s.settings
+            before = uilog.snap(cfg, "buffs")
             cfg.buffs = [b for b in (cfg.buffs or []) if (b.get("cast") or "").lower() != bf["cast"]] + [bf]
+            uilog.log_changes(cfg, before)
             cfg.save()
             self.add_log(f"Bless added: {bf['name']} — " + ("used while worn" if on else
                          f"equips the {item}, uses it, then puts your weapon back"))
@@ -4100,10 +4171,11 @@ Good to know
             b.update({"cast": c, "every": every, "in_combat": bool(pv.get()), "priority": bool(pv.get())})
             b.setdefault("name", c)
             rows.append(b)
+        self._ui_pending("buffs")
         cfg.buffs = rows + [b for b in (cfg.buffs or []) if self._buff_advanced(b)]
         if self._save_after:
             self.root.after_cancel(self._save_after)
-        self._save_after = self.root.after(600, cfg.save)
+        self._save_after = self.root.after(600, self._save_and_log)   # (logged 'You: set buffs: …')
 
     def _buff_rule_text(self, bf):
         if str(bf.get("ability") or "").strip():
@@ -4186,15 +4258,19 @@ Good to know
     def toggle_buff(self):
         i = self._sel_buff()
         if i is not None:
+            before = uilog.snap(self.s.settings, "buffs")
             bf = self.s.settings.buffs[i]
             bf["enabled"] = not bf.get("enabled", True)
+            uilog.log_changes(self.s.settings, before)
             self.s.settings.save()
             self.refresh_buffs()
 
     def remove_buff(self):
         i = self._sel_buff()
         if i is not None:
+            before = uilog.snap(self.s.settings, "buffs")
             del self.s.settings.buffs[i]
+            uilog.log_changes(self.s.settings, before)
             self.s.settings.save()
             self.refresh_buffs()
 
@@ -4214,8 +4290,10 @@ Good to know
             val = int(self.bl_target.get())
         except ValueError:
             return
+        before = uilog.snap(self.s.settings, "buffs")
         bf = self.s.settings.buffs[i]
         bf["value"] = val
+        uilog.log_changes(self.s.settings, before)
         self.s.bot._rerolls.pop(bf.get("cast", ""), None)
         self.s.settings.save()
         self.refresh_buffs()
@@ -4279,8 +4357,10 @@ Good to know
         i = self._sel_event()
         if i is not None:
             ev = self.s.settings.events[i]
-            ev["enabled"] = not ev.get("enabled", True)
+            was = ev.get("enabled", True)
+            ev["enabled"] = not was
             ev.pop("armed_at", None)
+            uilog.you(f"set events: {'off' if was else 'on'} '{ev.get('name') or '(unnamed)'}'")
             self.s.settings.save()
             self.refresh_events()
 
@@ -4292,7 +4372,9 @@ Good to know
     def remove_event(self):
         i = self._sel_event()
         if i is not None and messagebox.askyesno("Events", "Remove this event?"):
+            before = uilog.snap(self.s.settings, "events")
             del self.s.settings.events[i]
+            uilog.log_changes(self.s.settings, before)
             self.s.settings.save()
             self.refresh_events()
 
@@ -4520,15 +4602,24 @@ Good to know
             return
         here = self.s.state.room
         rooms = m["spawn_rooms"]
-        target = rooms[0]
-        if here and len(rooms) > 1:
+        if not (here and len(rooms) > 1):
+            self.goto_room(tuple(rooms[0]))
+            return
+        lvl = self.s.state.level or None
+
+        def nearest():
+            """The nearest spawn room — one route per room, on the route planner's thread (bug hunt 11-29: on the
+            window's thread it froze the window)."""
             best = None
             for rm in rooms:
-                rt = self.s.world.route(here, tuple(rm), level=self.s.state.level or None)
+                rt = self.s.world.route(here, tuple(rm), level=lvl)
                 if rt is not None and (best is None or len(rt) < best[0]):
                     best = (len(rt), tuple(rm))
-            target = best[1] if best else target
-        self.goto_room(tuple(target))
+            return best[1] if best else tuple(rooms[0])
+
+        def go(target, err):
+            self.goto_room(tuple(target) if target else tuple(rooms[0]))
+        self.bg_work(nearest, go)
 
     def _boss_track(self):
         q = self.boss_add.get().strip().lower()
@@ -6482,7 +6573,9 @@ Good to know
         tx.insert("1.0", "\n".join(cfg.item_rules or []))
 
         def save():
+            before = uilog.snap(cfg, "item_rules")
             cfg.item_rules = [ln.strip() for ln in tx.get("1.0", "end").splitlines() if ln.strip()]
+            uilog.log_changes(cfg, before)
             cfg.save()
             d.destroy()
         ttk.Button(fr, text="Save", style="Accent.TButton", command=save).pack(anchor="e", pady=(8, 0))
@@ -6633,8 +6726,11 @@ Good to know
             tv.column(c, width=w_, anchor="w" if c == "mobs" else "e")
         tv.pack(fill="both", expand=True)
         cands = []
+        busy = {"on": False}
 
         def build():
+            if busy["on"]:
+                return                                 # (still looking: one at a time)
             import re as _re
             m = _re.match(r"\s*(\d+)\s*[/ ,]\s*(\d+)", start.get())
             if not m or not s.world.room((int(m.group(1)), int(m.group(2)))):
@@ -6644,8 +6740,26 @@ Good to know
                 n = max(10, min(300, int(steps.get())))
             except ValueError:
                 n = 60
-            cands[:] = lb.build((int(m.group(1)), int(m.group(2))), n, avoid_deadly=safe.get())
+            seed, deadly = (int(m.group(1)), int(m.group(2))), safe.get()
+            cands[:] = []
             tv.delete(*tv.get_children())
+            tv.insert("", "end", values=("", "", "", "", "", "Looking for lairs — one moment…"))
+            busy["on"] = True
+            # (up to 300 steps of lairs: on the route planner's thread — bug hunt 11-29, it froze the window)
+            self.bg_work(lambda: lb.build(seed, n, avoid_deadly=deadly), shown)
+
+        def shown(res, err):
+            busy["on"] = False
+            try:
+                if not d.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            tv.delete(*tv.get_children())
+            if err is not None:
+                tv.insert("", "end", values=("", "", "", "", "", f"Couldn't build: {err}"))
+                return
+            cands[:] = res or []
             for i, c in enumerate(cands):
                 need = c["danger"]
                 tv.insert("", "end", iid=str(i), values=(c["steps"], len(c["lairs"]), f"{c['exp_lap']:,}",
@@ -7246,6 +7360,20 @@ Good to know
             self.set_combat_mode(prev, why=f"{'Sneak' if how == 'sneak' else 'Run'} {end}")
 
     PLANNING = "Calculating route — one moment please…"
+
+    def bg_work(self, fn, done, _tries=0):
+        """Work something out (routes, a loop search) off the window's thread, like a Go to's plan (bgplan): the
+        bot's tick sits out meanwhile and anything it would send or log is played back here. done(result, error)
+        runs on the window's thread. Headless (no window) it all runs right here."""
+        from . import bgplan
+        after = getattr(getattr(self, "root", None), "after", None)
+        if after is not None and getattr(self.s.bot, "_planning", False):
+            if _tries > 600:                         # (~60 s: something else is planning for good)
+                done(None, RuntimeError("the route planner is busy — try again in a moment"))
+                return
+            self.root.after(100, lambda: self.bg_work(fn, done, _tries + 1))
+            return
+        bgplan.plan(self.s, lambda _a: fn(), done, after=after)
 
     def plan_route(self, fn, where=""):
         """Work a route out without freezing the window (Dan, 2026-10-30: Goto went white — 'Not Responding' —
@@ -7904,10 +8032,12 @@ class EventDialog(tk.Toplevel):
         old = self.app.s.settings.events[self.index] if self.index is not None else {}
         ev["enabled"] = old.get("enabled", True)
         ev["last_run"] = old.get("last_run", 0)
+        before = uilog.snap(self.app.s.settings, "events")
         if self.index is None:
             self.app.s.settings.events.append(ev)
         else:
             self.app.s.settings.events[self.index] = ev
+        uilog.log_changes(self.app.s.settings, before)
         self.app.s.settings.save()
         self.app.refresh_events()
         self.destroy()
@@ -8071,10 +8201,12 @@ class BuffDialog(tk.Toplevel):
         bf["while_resting"] = self.while_resting.get()
         old = self.app.s.settings.buffs[self.index] if self.index is not None else {}
         bf["enabled"] = old.get("enabled", True)
+        before = uilog.snap(self.app.s.settings, "buffs")
         if self.index is None:
             self.app.s.settings.buffs.append(bf)
         else:
             self.app.s.settings.buffs[self.index] = bf
+        uilog.log_changes(self.app.s.settings, before)
         self.app.s.settings.save()
         self.app.refresh_buffs()
         self.destroy()

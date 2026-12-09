@@ -970,7 +970,10 @@ class Automation:
             # loop with combat off" — running TO the loop with it off is fine)
             on.append("auto_combat")
         if cfg.arrive_auto_on:
-            on += [k for k in (cfg.arrive_turn_on or []) if k not in self.NEVER_AUTO_ON and hasattr(cfg, k)
+            # (Dan, 2026-12-09: "auto on after you arrive at a location or start of a loop it should automatically
+            #  turn heal/rest/bless/combat on" — bless joins whatever list the profile saved)
+            want = list(cfg.arrive_turn_on or []) + ["auto_bless"]
+            on += [k for k in want if k not in self.NEVER_AUTO_ON and hasattr(cfg, k)
                    and not getattr(cfg, k) and k not in on]
         for k in on:
             setattr(cfg, k, True)
@@ -2905,74 +2908,6 @@ class Automation:
                  + (" (you said no or didn't answer)" if ask is not None else " (nobody to ask)"))
         return alt
 
-    def _deadly_run(self, here, target, route, ask, have=None, then=None):
-        """0.8.225 (HUNT_1123 #1, with Dan's "being the only option, it should just go"): a run of rooms that hurt for
-        MORE than your whole max HP asks once — never refuses:
-          - another way exists that keeps out of those rooms: 'Yes = through them / No = the other way'; no answer or
-            nobody to ask takes the other way;
-          - it's the only way: a shop item that stops them (swamp boots, a fur cape) is offered; then it goes.
-        Under your max HP it just goes. Returns the route to walk, or goto's answer after a counter errand re-plan."""
-        if not route or isinstance(target, (set, frozenset)):
-            return route
-        w = self.s.world
-        try:
-            hp = int((w.char or {}).get("max_hp") or 0)
-            if hp <= 0 or w.stretch_allowed(target):
-                return route
-            st_ = w.hurt_stretches(route, have)
-            bad = [(r, d) for r, d in st_ if d > hp]
-            start_hurts = bool(w.room_damage(tuple(here), (w.char or {}).get("carried") or ()))
-            if bad and start_hurts and bad[0][0] and bad[0][0][0] == tuple(route[0].to):
-                bad = bad[1:]                        # (walking out of where you stand is the point)
-            if not bad:
-                return route
-            sb = max(bad, key=lambda t: t[1])
-            alt = w.route(tuple(here), tuple(target), level=self.route_level(),
-                          have=have if have is not None else (self.held_items() or set()),
-                          avoid=frozenset(set(self.avoid_set() or ()) |
-                                          (set(r for rr, _d in bad for r in rr) - {tuple(target), tuple(here)})))
-            if alt:
-                alt = self._party_carry_way(here, target, self._boss_free_route(here, target, alt))
-            if alt and any(d > hp for _r, d in w.hurt_stretches(alt, have)):
-                alt = None
-        except Exception as ex:
-            self.log(f"Routing: rooms-that-hurt check skipped ({ex})")
-            return route
-        rooms, dmg = sb
-        a, b = rooms[0], rooms[-1]
-        what = (f"{len(rooms)} rooms in a row that hurt ({a[0]}/{a[1]} to {b[0]}/{b[1]}), up to {dmg} damage — more "
-                f"than {w._hp_whose()} whole max HP ({hp})")
-        mem = self.__dict__.setdefault("_hurt_pick_ans", {})
-        old = mem.get(("deadly", tuple(target)))
-        if alt:
-            if old and time.time() - old[1] < 3 * 3600:
-                return route if old[0] else alt
-            ok = False
-            if ask is not None:
-                try:
-                    ok = bool(ask(len(route), len(alt), what, "hurtpick"))
-                except TypeError:
-                    ok = bool(ask(len(route), len(alt), what))
-                except Exception:
-                    ok = False
-                mem[("deadly", tuple(target))] = (ok, time.time())
-            if ok:
-                self.log(f"Routing: through {what} — you said yes")
-                return route
-            self.log(f"Routing: the other way round {what} — {len(alt)} steps, {len(alt) - len(route)} more"
-                     + (" (you said no or didn't answer)" if ask is not None else " (nobody to ask)"))
-            return alt
-        cn = self._stretch_counter(sb)
-        if cn is not None and not (old and time.time() - old[1] < 3 * 3600):
-            if ask is not None:
-                mem[("deadly", tuple(target))] = (False, time.time())
-            if self._ask_counter(target, sb, cn, ask):
-                return self.goto(target, then, ask, _retry=True, _looked=True)
-        if self.ready("deadly_only_way", 60):
-            self.log(f"Routing: the only way goes through {what} — going (Dan: the only way, it just goes)"
-                     + (f"; {cn[2]} ({cn[1] // 100:,} gold in a shop) would stop them" if cn else ""))
-        return route
-
     def _stretch_counter(self, sb):
         """0.8.224 (Dan): the cheapest shop-sold item that stops every room spell in the blocking run (swamp boots in
         the bog, a fur cape on the icy path) and that you don't carry — (item, price in copper, name) or None. Not
@@ -3726,15 +3661,45 @@ class Automation:
         else:
             b = "not walking"
         self.acct[b] = self.acct.get(b, 0) + (now - last)
+        lf = getattr(self, "_lag_from", None)
+        if lf:
+            v = st.view
+            if v and st.view_seq > lf[1] and (v.t or 0) > lf[0]:
+                self._lag_from = None
+                if not st.in_combat and v.t - lf[0] < 10:
+                    self.__dict__.setdefault("step_lags", []).append(v.t - lf[0])   # step sent → next room shown
+            elif now - lf[0] > 10:
+                self._lag_from = None
         if now - self._acct_since >= 600:
             tot = sum(self.acct.values()) or 1
             parts = ", ".join(f"{k} {v / tot:.0%}" for k, v in sorted(self.acct.items(), key=lambda kv: -kv[1]))
             gaps = sorted(self.step_gaps)
             gap = f" · room→next step median {gaps[len(gaps) // 2]:.1f}s" if gaps else ""
+            lags = sorted(getattr(self, "step_lags", []))
+            lag = lags[len(lags) // 2] if len(lags) >= 5 else None
+            if lag is not None:
+                gap += f" · step→room shown median {lag:.1f}s"
             self.log(f"Last 10 min: {parts}{gap}")
+            self._lag_hint(lag, now)
             self.acct_summary = f"{parts}{gap}"
             self.rest_share = self.acct.get("resting", 0) / tot      # (0.8.228: the spell tuner weighs mana by it)
             self.acct, self.step_gaps, self._acct_since = {}, [], now
+            self.step_lags = []
+
+    LAG_HINT_SECS = 1.5
+
+    def _lag_hint(self, lag, now):
+        """EXP_rbox 1 (11-29: Revolution and Evolution 'Medium' encumbered, 2.0 s a step against 1.2 s): once an hour
+        at most, say so in the log when steps are slow and 'st' shows Medium/Heavy encumbrance. Log only."""
+        enc = getattr(self.st, "enc", None)
+        if lag is None or lag <= self.LAG_HINT_SECS or not enc or \
+                str(enc[2]).lower() not in ("medium", "heavy"):
+            return
+        if now - getattr(self, "_lag_hint_at", 0) < 3600:
+            return
+        self._lag_hint_at = now
+        self.log(f"Steps take {lag:.1f}s to show and you're {enc[2]} encumbered ({enc[3]}%) — carrying less "
+                 f"(drop or bank heavy things) makes every step quicker")
 
     def tick(self):
         # (a Go to being worked out on another thread — bgplan.py — doesn't stop the rest: fighting, healing,
@@ -3873,9 +3838,12 @@ class Automation:
                 self._refresh_at = now
             return                             # never act on a stale room (e.g. cast at a mob that just died)
         ra = getattr(self, "_refresh_at", 0)
-        if ra and now - ra < 2.5 and (not st.view or (st.view.t or 0) < ra):
-            return                             # (0.8.224, real logs — 1,077 rest starts undone 2 s later: the zombie's
-                                               #  parts show up in the room answer; wait for it, 2.5 s at most)
+        if ra and now - ra < 2.5 and (not st.view or (st.view.t or 0) < ra) and \
+                not (now - getattr(self, "_dig_mon_at", 0) < 3 and st.view and st.view.monsters):
+            # (0.8.224, real logs — 1,077 rest starts undone 2 s later: the zombie's parts show up in the room answer;
+            #  wait for it, 2.5 s at most. Not when a dig's "…emerges" line already named what's here — combat 7:
+            #  the game holds the look after a dig)
+            return
         if not st.room and now - getattr(st, "dark_at", 0) < 20 and self.maybe_locate():
             return                             # Buddy, 2026-10-28: pressed Enter in a dark room for minutes — 'pro'
         rs = cfg.refresh_secs
@@ -4258,7 +4226,7 @@ class Automation:
                 if self.aoe_blocked():
                     return False                           # a stranger here / unsure who's here
             cost = int(sp.get("ManaCost") or 0)
-            if st.max_ma and st.ma - int(cfg.spell_mana_reserve or 0) < cost:
+            if st.max_ma and st.ma - int(self._spell_reserve() or 0) < cost:
                 return False
             if rec and kind in (None, "single") and sb_.useless(rec, sp):
                 return False
@@ -4355,7 +4323,7 @@ class Automation:
         # spell is the one that may land — and once one lands, MudPilot counts it (and anything stronger) as able to
         # hurt it from then on. The cheapest was vine strike, a level-1 spell, every time (Dan, 2026-11-14: "casting
         # vine strike… it's getting ugly quick")
-        avail = (self.st.ma - (self.cfg.spell_mana_reserve or 0)) if self.st.max_ma else 10 ** 6
+        avail = (self.st.ma - (self._spell_reserve() or 0)) if self.st.max_ma else 10 ** 6
         level = lambda x: int(x.get("ReqLevel") or x.get("Level") or 0)
         sp = min(known, key=lambda x: (str(x.get("Number")) not in mine, spell_kind(x) == "single",
                                        int(x.get("ManaCost") or 0) > avail, -level(x), int(x.get("ManaCost") or 0)))
@@ -4388,6 +4356,9 @@ class Automation:
             # a safe room (town, quest NPCs): only fight back what's already on you
             return [(sh, self._npc_twin(rec) or rec) for sh, rec in st.view.monsters
                     if self._attacked_me(sh) and not self._quest_npc(rec)]
+        bp_ = getattr(self, "_boss_passing", None)
+        passing_ = {b_.get("num") for b_ in (bp_[1] or [])} \
+            if bp_ and self.walking and time.time() - bp_[2] < 60 else set()
         for shown, rec in st.view.monsters:
             rec = self._npc_twin(rec) or rec     # the NPC alone that's swinging at us is its hostile twin
             if self._quest_npc(rec):
@@ -4395,6 +4366,8 @@ class Automation:
             if self._is_hunted(rec):
                 out.append((shown, rec))
                 continue
+            if rec and passing_ and rec.get("num") in passing_ and not self._attacked_me(shown):
+                continue          # a boss we're timing our way past (livewalk_A 11-29): leave it be unless it starts it
             base = (rec["name"] if rec else shown).lower()
             if any(i and i in base for i in ign):
                 continue
@@ -5116,7 +5089,7 @@ class Automation:
             cost = int(sp.get("ManaCost", 0)) if sp else 0
             # the big area spell mustn't take you under half the rest line (esto at 70 from 129 left you at
             # 25 with the fight still going) — unless this fight is dangerous, then spend it
-            floor = int(cfg.spell_mana_reserve or 0)
+            floor = int(self._spell_reserve() or 0)
             if st.max_ma and cfg.rest_below_ma and not risky:
                 floor = max(floor, int(st.max_ma * cfg.rest_below_ma / 200))
             if not st.max_ma or st.ma - floor >= cost:
@@ -5147,7 +5120,7 @@ class Automation:
         if ov is not None and not getattr(self, "_ov_useless", False):
             nuke = False                        # set to melee (or its spell can't go out right now): swing
         self._ov_useless = False
-        avail = st.ma - cfg.spell_mana_reserve if st.max_ma else 10 ** 6
+        avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
         saving = self.mana_saving() and not (risky and cfg.danger_big_spells)   # a dangerous fight gets the big spells
         if cfg.auto_spells and rec and nuke:
             recs = [m[1] for m in mobs if m[1]]
@@ -5310,7 +5283,7 @@ class Automation:
                                          cfg.spell_dmg_bonus).round_dmg > 0:
                 return "it can't hurt it at all (spell immunity, or the wrong kind of monster)"
         cost = int(sp.get("ManaCost") or 0)
-        if st.max_ma and st.ma - (cfg.spell_mana_reserve or 0) < cost:
+        if st.max_ma and st.ma - (self._spell_reserve() or 0) < cost:
             return "no mana"
         return None
 
@@ -5381,7 +5354,7 @@ class Automation:
         usual = {(sb.find(x) or {}).get("Number") for x in (cfg.attack_spells or [])} if not cfg.auto_spells else set()
         hurt = [sp for sp in hurt if sp.get("Number") in usual] or hurt
         costs = [int(sp.get("ManaCost") or 0) for sp in hurt]
-        if not costs or st.ma - int(cfg.spell_mana_reserve or 0) >= min(costs):
+        if not costs or st.ma - int(self._spell_reserve() or 0) >= min(costs):
             return False                             # a spell that hurts it is affordable: it casts
         if not self.ready("mana_backoff", 20):
             return False
@@ -5510,17 +5483,17 @@ class Automation:
             # *Engaged*), so only for at least two rounds' worth (Grimor, 2026-12-03: MA 16 → 'aa', a regen tick to
             # 20 → 'turn', a round later MA 16 → 'aa' again — reserve 15, turn 2 mana × 2 casts a round)
             need = max(cost, 2 * self._round_mana(sp))
-        if st.max_ma and st.ma - cfg.spell_mana_reserve < need:
-            if need > cost and st.ma - cfg.spell_mana_reserve >= cost:
+        if st.max_ma and st.ma - self._spell_reserve() < need:
+            if need > cost and st.ma - self._spell_reserve() >= cost:
                 self.spell_info = (f"{rec['name']}: staying on melee this fight — {sp['Name']} needs "
                                    f"{need} mana over your reserve to be worth switching")
-            elif cfg.spell_mana_reserve >= st.max_ma:
+            elif self._spell_reserve() >= st.max_ma:
                 # (Grimor, 2026-12-03: "not enough mana for turn undead with max (34) mana" — he'd set 40 meaning 40%;
                 #  it's mana points kept back, and 40 of 34 means no attack spell ever) Say so, not "not enough mana"
-                self.spell_info = (f"{rec['name']}: Min mana for combat spells ({cfg.spell_mana_reserve}) is more "
+                self.spell_info = (f"{rec['name']}: Min mana for combat spells ({self._spell_reserve()}) is more "
                                    f"than your max mana ({st.max_ma}) — melee")
                 if self.ready("reserve_over_max", 600):
-                    self.log(f"No attack spells: Settings → Min mana for combat spells is {cfg.spell_mana_reserve} "
+                    self.log(f"No attack spells: Settings → Min mana for combat spells is {self._spell_reserve()} "
                              f"mana points, more than your max mana ({st.max_ma}). It's points, not %. Set it lower "
                              f"(0 = spend it all) to cast {sp['Name']}.")
             else:
@@ -5581,7 +5554,7 @@ class Automation:
         from .spells import spell_kind
         st, cfg, sb = self.st, self.cfg, self.s.spellbook
         left = getattr(self, "_overkill_left", 0) or 0
-        avail = st.ma - cfg.spell_mana_reserve if st.max_ma else 10 ** 6
+        avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
         names = list(self.s.spell_candidates()) if cfg.auto_spells else list(cfg.attack_spells or [])
         cur = self.s.world.spells.get(self._last_spell) if self._last_spell is not None else None
         cur_cost = int((cur or {}).get("ManaCost") or 0) or 10 ** 6
@@ -5667,7 +5640,7 @@ class Automation:
         cheap = self.cheapest_attack_cost()
         if not cheap:
             return False
-        floor = max(cfg.rest_below_ma / 2, 100.0 * (3 * cheap + int(cfg.spell_mana_reserve or 0)) / st.max_ma)
+        floor = max(cfg.rest_below_ma / 2, 100.0 * (3 * cheap + int(self.cfg.spell_mana_reserve or 0)) / st.max_ma)
         return st.ma_pct() >= floor
 
     def _drain_heal(self, mob, rec, tgt, risky) -> bool:
@@ -5716,7 +5689,7 @@ class Automation:
         if max(avg, seen / 2) > st.max_hp * 0.06:
             return False                             # it hurts: the hardest-hitting spell, kill it fast
         cost = int(sp.get("ManaCost") or 0)
-        floor = max(int(cfg.spell_mana_reserve or 0), int(st.max_ma * (cfg.rest_below_ma or 30) / 100))
+        floor = max(int(self._spell_reserve() or 0), int(st.max_ma * (cfg.rest_below_ma or 30) / 100))
         if st.ma - cost < floor:
             return False
         if not self.ready("cast", cfg.spell_round_secs if st.in_combat else 2.0):
@@ -5876,7 +5849,7 @@ class Automation:
                 (getattr(self, "_cast_area", False) or alive) and not same and not much_better and not area_stale and not ovk:
             cur = self.s.world.spells.get(self._last_spell) or {}
             cost = int(cur.get("ManaCost") or 0)
-            if not st.max_ma or st.ma - cfg.spell_mana_reserve >= cost:
+            if not st.max_ma or st.ma - self._spell_reserve() >= cost:
                 self.status = f"Casting {cur.get('Name', 'spell')} ({n} here)"
                 self.why("keep_casting", spell=cur.get("Short"), wanted=sp.get("Short"), target=cur_t,
                          why="the game is repeating it — not re-sending")
@@ -5885,7 +5858,7 @@ class Automation:
                 and now - getattr(self, "_cast_sent_at", 0) < 20 and not much_better and not area_stale and not ovk:
             cur = self.s.world.spells.get(self._last_spell) or {}
             cost = int(cur.get("ManaCost") or 0)
-            if not st.max_ma or st.ma - cfg.spell_mana_reserve >= cost:
+            if not st.max_ma or st.ma - self._spell_reserve() >= cost:
                 # mid-fight: the game keeps repeating the current spell; changing it now restarts the fight
                 # (*Combat Off*) and loses a round. The new choice starts with the next monster.
                 self.status = f"Casting {cur.get('Name', 'spell')} at {mob[0]} ({n} here)"
@@ -6671,6 +6644,8 @@ class Automation:
         read = getattr(self, "_st_read", 0)
         last_cast = max((self._buff_cast.get(b.get("cast", ""), 0) for b in buffs), default=0)
         fresh_cast = last_cast > read and now - last_cast > 2.5
+        if now - getattr(self, "_dig_at", 0) < 15 and now - read < 900:
+            return False      # (HUNT_exp 6: digging — an 'st' between digs held the room look when the pit monsters came)
         return (fresh_cast or now - read > 180) and self.ready("st_timers", 15)
 
     def _item_bless_waiting(self, b) -> bool:
@@ -7135,10 +7110,51 @@ class Automation:
             self.send(f"wear {nm}")
             self.send("i")
 
+    def _spell_reserve(self) -> int:
+        """Mana kept back from attack spells: the points box, or the % box (Dan, 2026-12-09: "only cast if above 80%
+        mana" — a healer saving mana for heals), whichever keeps more."""
+        cfg, st = self.cfg, self.st
+        pts = int(getattr(cfg, "spell_mana_reserve", 0) or 0)
+        pct = int(getattr(cfg, "spell_mana_reserve_pct", 0) or 0)
+        if pct and st.max_ma:
+            pts = max(pts, (int(st.max_ma) * pct + 99) // 100)
+        return pts
+
+    COIN_DROP_RE = re.compile(r"(?:^|\]:\s*)(\d+) (runic|platinum|gold|silver|copper)\b[\w ]* drops? to the ground\.",
+                              re.I)
+    FAST_COIN_CMD = {"gold": "g g"}             # (Dan: "if mudpilot sees gold hit the ground g g will grab it all")
+
+    def _fast_coin(self, text):
+        """Grimor, 2026-12-09 (vs a MegaMUD partner): "pick up gold after combat is too slow… eliminate enter/return
+        sent in between mob death and get". The drop line itself says coins are there — grab them at once, before
+        the look; the look-and-get afterwards finds nothing left (or what the 'g g' didn't take)."""
+        m = self.COIN_DROP_RE.search(text)
+        if not m:
+            return
+        cfg, st = self.cfg, self.st
+        ck = m.group(2).lower()
+        if not cfg.loot_cash or getattr(cfg, "hands_off", False) or not st.room:
+            return
+        try:
+            if not self.x.want_coin(ck, st.level or cfg.char_level or 0) or self.x.in_any_stash(st.room):
+                return
+        except Exception:
+            return
+        if st.enc and st.enc[0] >= st.enc[1]:
+            return                              # (full: the look decides what to drop for it)
+        if cfg.coins_not_heavy and st.enc and (st.enc[3] >= int(cfg.coins_heavy_pct or 66)
+                                               or str(st.enc[2]).lower() == "heavy"):
+            return
+        if not self.ready(f"fast_coin_{ck}", 1.0):
+            return
+        self.send(self.FAST_COIN_CMD.get(ck) or f"get {ck}")
+
     def note_line(self, text: str):
         low = text.lower()
         st = self.st
         self._st_line(text)
+        if "drops to the ground" in low:
+            self._fast_coin(text)
         if getattr(self, "_dopen", None):
             self._danger_resist_line(text)
         burned = bool(self.ROOM_HURT_RE.match(text.strip()) or self.ROOM_BURN_RE.match(text.strip()))
@@ -7636,6 +7652,8 @@ class Automation:
             self._dig_nothing = 0
         if "dig up the ground" in low:
             self._dig_result_at = time.time()        # this dig went off (one a round): the next can go now
+        if time.time() - getattr(self, "_dig_at", 0) < 12:
+            self._dig_monster_line(text)
         if self._opening_dir and re.search(r"\b(?:is|are|was|were)\s+not\s+locked|wasn'?t locked|isn'?t locked", low):
             # "The gate was not locked." — it's shut, not locked: open it and go, don't keep picking/bashing
             # (Dan: three 'pick west' on an unlocked gate, then a bash that cost HP)
@@ -8226,7 +8244,7 @@ class Automation:
             return None
         sp = self.s.spellbook.find((cfg.multi_spell or "").strip()) if (cfg.multi_spell or "").strip() else None
         cost = int((sp or {}).get("ManaCost", 0) or 0) or 3 * self.cheapest_attack_cost()
-        floor = max(cfg.rest_below_ma / 2, 100.0 * (2 * cost + int(cfg.spell_mana_reserve or 0)) / st.max_ma)
+        floor = max(cfg.rest_below_ma / 2, 100.0 * (2 * cost + int(self.cfg.spell_mana_reserve or 0)) / st.max_ma)
         if st.ma_pct() < floor:
             return None                        # too low to meet a room of monsters on the way: sit now
         return (n if n > self.TICK_LEAD else n + self.regen.srv_period) - self.TICK_LEAD
@@ -9268,16 +9286,49 @@ class Automation:
             return None
         hashes = {self.s.world.room(c).mega_hash for c in st.candidates if self.s.world.room(c)}
         cands = {tuple(c) for c in st.candidates or []}
+        # (pathfiles hunt 11-29 #6) a step whose resolved room is one of the tracker's candidates is exact; a hash
+        # match on a step resolved to a room we can't be in is only a fallback (nearest exact one wins over it)
+        fallback = None
         for j in order:
+            r_ = mp.steps[j].room
+            if r_ and tuple(r_) in cands:
+                return j
             if mp.steps[j].hash in hashes:
-                if (mp.resolved and mp.steps[j].room and tuple(mp.steps[j].room) not in cands
-                        and (self.locate_off() or not (self.cfg.locate_cmd or "").strip())):
+                if not r_ or not mp.resolved:
+                    return j                      # nothing better known about this step: the hash is all we have
+                if (self.locate_off() or not (self.cfg.locate_cmd or "").strip()):
                     # (stock_boards 2026-12-06, no 'pro': knocked into the Undermountain Caverns, rooms that only look
                     #  like steps 48 and 53 — it walked NE, SW, NE… 14 times "Resynced to step 48/66 / 53/66" and
                     #  stopped. The step's own room isn't one we could be in: not that step)
                     continue
-                return j
-        return None
+                if fallback is None:
+                    fallback = j
+        return fallback
+
+    RESYNC_STICK_SECS = 10
+
+    def _resync_hysteresis(self, mp, here, j, now):
+        """A loop that passes the same room twice (a dead end: Jungle Trail 13/782 is steps 2 and 4): after a silent
+        move the tracker still says that room, and the nearest matching step alternated with each step sent —
+        'Resynced to step 2/4' ↔ '4/4', SW/NE ~40 times in 3 s, and the resend guard never tripped because the move
+        kept changing (simwalk 11-30 N1). Still in the room we last resynced in, a few seconds on: keep that step, so
+        the same move repeats and the resend guard looks / asks 'pro' as it should."""
+        if j is None or not mp or not here:
+            return j
+        lr = getattr(self, "_last_resync", None)
+        try:
+            if (lr and lr[3] is mp and lr[0] == here and now - lr[2] < self.RESYNC_STICK_SECS and lr[1] != j
+                    and lr[1] < len(mp.steps) and mp.steps[lr[1]].room
+                    and tuple(mp.steps[lr[1]].room) == tuple(here)):
+                if self.ready("resync_stick", 10):
+                    self.log(f"Resync: staying on step {lr[1] + 1}/{len(mp.steps)} — {here[0]}/{here[1]} is on the "
+                             "loop twice and the room hasn't changed")
+                j = lr[1]
+        except Exception:
+            pass
+        if not lr or lr[1] != j or lr[0] != here or lr[3] is not mp:
+            self._last_resync = (here, j, now, mp)
+        return j
 
     def _lost_lookalike_goto(self, mp, step, now) -> bool:
         """Knocked off a path into look-alike rooms on a board with no 'pro' (stock MajorMUD): nothing ever tells
@@ -9838,6 +9889,7 @@ class Automation:
             return
         if not on_track:
             j = self._index_for_current(self.idx)
+            j = self._resync_hysteresis(mp, here, j, now)
             if j is not None:
                 if j != self.idx:
                     lc_, ah_ = getattr(st, "located", None), (j - self.idx) % len(mp.steps)
@@ -10016,6 +10068,7 @@ class Automation:
             party_form = True
         if st.view and st.view.t and hasattr(self, "step_gaps") and not st.in_combat:
             self.step_gaps.append(now - st.view.t)        # how long we stood here before moving on
+            self._lag_from = (now, st.view_seq)            # (EXP_rbox 1: and how long the step takes to show)
         d_ = step.dir
         rx_ = self.s.world.room(here) if here else None
         dex_ = rx_.exits.get(d_) if (rx_ and d_) else None
@@ -10075,6 +10128,8 @@ class Automation:
             if digging:
                 if getattr(self, "_dig_check", None):
                     return                           # reading the inventory after "Nothing happens."
+                if self._dig_in_the_dark(now):
+                    return
                 self._dig_at = now
             for c in step.pre:
                 self.send(path_text(c))
@@ -10098,9 +10153,62 @@ class Automation:
 
     SPADE_RE = re.compile(r"\b(?:spades?|shovels?)\b", re.I)
 
+    DIG_MON_RE = re.compile(r"^(?:an?|the|some|\d+)\s+([a-z][\w' -]*?)\s+(?:emerges?|stomps?|crawls?|climbs?|rises?|"
+                            r"bursts?|scuttles?|slithers?|leaps?|charges?|appears?|lumbers?|rushes|rush)\b", re.I)
+
+    def _dig_monster_line(self, text):
+        """combat 7 / HUNT_exp 6 (11-28/29): what a dig turns up is named in its "…emerges…" line, but the game holds
+        the room display a while after a dig — the tick waited the full 2.5 s for a fresh look before the first
+        attack (a lost opening round per pit). A known monster named straight after a dig goes on the room's list
+        now, so the fight starts on it at once."""
+        from .gamestate import leading_prompts, RoomView
+        t = text.strip()
+        ps = leading_prompts(t)
+        if ps and ps[0].start() == 0:
+            t = t[ps[-1].end():].strip()
+        m = self.DIG_MON_RE.match(t)
+        st, w = self.st, self.s.world
+        if not m or '"' in t or not getattr(w, "loaded", False):
+            return
+        name = m.group(1).strip()
+        try:
+            rec = w.identify_monster(name, room=st.room)
+        except Exception:
+            rec = None
+        if not rec:
+            return                               # not a monster ("The ground collapses", a player)
+        v = st.view
+        if v is None:
+            v = st.view = RoomView("(dark)", None, t=time.time())
+        if not any(sh.lower() == name.lower() for sh, _r in v.monsters):
+            v.monsters = list(v.monsters) + [(name, rec)]
+            st.view_seq += 1
+        self._dig_mon_at = time.time()
+
     DIG_WAIT_MAX = 9           # a dig with no "dig up the ground" this long after (no spade: "Nothing happens."): on
     DIG_DROP_SECS = 180        # off the path this soon after a dig: the dig dropped you (the Dark Pit) — not drift
     HEAVY_STOP_SECS = 180      # "too heavy to move" this long (no weakness wearing off): stop and say so
+
+    DIG_DARK_MAX = 3           # digs in a row with the room too dark to see after each: stop digging
+
+    def _dig_in_the_dark(self, now) -> bool:
+        """simwalk 11-30 N2: no light and no infravision — the room's too dark to see after every dig. A drop into the
+        Dark Pit goes unnoticed (no room name), and the chests a dig turns up can't be seen to loot: it dug on in the
+        pit for 6 minutes. 'It's too dark to see' after DIG_DARK_MAX digs in a row: stop and say why."""
+        st = self.st
+        last = getattr(self, "_dig_at", 0) or 0
+        if last and (getattr(st, "dark_at", 0) or 0) > last:
+            self._dig_dark = getattr(self, "_dig_dark", 0) + 1
+        else:
+            self._dig_dark = 0
+        if self._dig_dark < self.DIG_DARK_MAX:
+            return False
+        self._dig_dark = 0
+        why = (f"Stopped digging: too dark to see after {self.DIG_DARK_MAX} digs in a row — no light, so a drop into "
+               "the pit or a chest it dug up can't be seen. Carry a light (or infravision) to dig here")
+        self.stop(why)
+        self.s.on_alert("Digging in the dark — stopped (no light)")
+        return True
 
     def _dig_out_of_spades(self) -> bool:
         """Dan, 2026-10-28: 'dig treasure' → "Nothing happens." means you're out of spades. Read the inventory;
@@ -11433,6 +11541,69 @@ class Automation:
                 return ex.kind
         return ""
 
+    def _heavy_weak(self) -> bool:
+        """A weakness (strength drained, 'held') is why we're too heavy: it wears off by itself."""
+        try:
+            if "held" in (self.s.msgrules.conditions or {}):
+                return True
+        except Exception:
+            pass
+        return "held" in (getattr(self.x, "ailments", None) or {})
+
+    HEAVY_COINS = ("copper farthing", "silver noble", "gold crown")     # never platinum or runic
+
+    def _heavy_relief(self) -> bool:
+        """'You are too heavy to move!' with no weakness: the pack's over its limit (chest loot, coins). Drop junk
+        (Item rules / usual junk), then the cheapest coins not kept for the stash, as many as the overweight needs
+        (3 coins an encumbrance point). With a party MudPilot standing here, stash coins (gold) may go too and that
+        member is asked to pick them up. One drop every 8 s, each followed by a fresh 'i'."""
+        st, cfg = self.st, self.cfg
+        if not self.ready("heavy_relief", 8):
+            return False
+        enc = getattr(st, "enc", None)
+        at = f" ({enc[0]}/{enc[1]} encumbrance)" if enc and len(enc) > 1 else ""
+        try:
+            if self.x.drop_unwanted():
+                self.log(f"Too heavy to move{at} — dropping junk first")
+                self.send("i")
+                return True
+        except Exception:
+            pass
+        if not enc or len(enc) < 2:
+            return False                          # the 'i' after the refusal hasn't come back yet
+        need = max(1, int(enc[0]) - int(enc[1]) + 1)
+        keep = set(cfg.stash_coins or [])
+        helper = False
+        try:
+            me = (cfg.my_name or "").lower()
+            peers = {p.lower() for p in self.s.partysync.peers}
+            here_ = {p.split()[0].strip(".,").lower() for p in ((st.view.players if st.view else []) or [])
+                     if p.split()}
+            helper = any(n.lower() != me and n.lower() in peers and n.lower() in here_ for n in (st.party or {}))
+        except Exception:
+            helper = False
+        for k in self.HEAVY_COINS:
+            have = int((st.coins or {}).get(k, 0) or 0)
+            if have <= 0 or not cfg.drop_small_coins or (k in keep and not helper):
+                continue
+            n = min(have, need * 3)
+            word = k + ("s" if n != 1 else "")
+            self.log(f"Too heavy to move{at} — dropping {n} {word} to get going"
+                     + (" (asking the party to pick them up)" if k in keep else ""))
+            self.send(cfg.drop_cmd.format(qty=n, item=word))
+            st.coins[k] = max(0, have - n)
+            if st.room:
+                self._no_coin = {kk: t for kk, t in getattr(self, "_no_coin", {}).items() if time.time() - t < 300}
+                self._no_coin[(st.room, k)] = time.time()       # (don't loot them straight back up)
+                if k in keep:
+                    self._party_grab(word, f"get {n} {word}")
+            self.send("i")
+            return True
+        if self.ready("heavy_nothing_say", 60):
+            self.log(f"Too heavy to move{at} — nothing cheap to drop (Loot: drop cheaper coins, stash coins and "
+                     f"items are kept); trying again, stopping after {self.HEAVY_STOP_SECS // 60} minutes")
+        return False
+
     def _resend_guard(self, here, move) -> bool:
         """Same move from the same room again and again without getting anywhere: refresh, then stop.
         A paid move (toll, boat fare) or a party command is never sent twice: a delayed answer would mean
@@ -11468,8 +11639,13 @@ class Automation:
                 self.stop(why)
                 self.s.on_alert(why)
                 return True
-            if self.ready("heavy_wait_say", 20):
-                self.log("Too heavy to move — waiting (a weakness wears off), then trying again")
+            # (bug hunt 11-29 stops N4: chest loot left Miserable at 7,666/5,040 and the comeback said "a weakness
+            #  wears off" — there was no weakness. Weak: wait it out. Just heavy: drop cheap coins / junk, ask a peer.)
+            if self._heavy_weak():
+                if self.ready("heavy_wait_say", 20):
+                    self.log("Too heavy to move — weakened; waiting for it to wear off, then trying again")
+            else:
+                self._heavy_relief()
             self.status = "Too heavy to move — waiting"
             self._resends = (key, n)
             if now - getattr(self, "_step_sent_at", 0) < 4:

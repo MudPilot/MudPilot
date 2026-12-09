@@ -40,6 +40,11 @@ s.state.in_combat = True
 box._next_check = 0; box.tick()
 check("waits while fighting", not fired and os.path.exists(req))
 s.state.in_combat = False
+_hurry = s.bot.hurrying
+s.bot.hurrying = lambda: True
+box._next_check = 0; box.tick()
+check("waits while the pyramid timer runs", not fired and os.path.exists(req))
+s.bot.hurrying = _hurry
 box._next_check = 0; box.tick()
 check("closes once the fight is over", fired == [1] and not os.path.exists(req))
 r = json.load(open(os.path.join(box.dir, "resume.json"), encoding="utf-8"))

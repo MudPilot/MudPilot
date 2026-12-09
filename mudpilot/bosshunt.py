@@ -102,12 +102,18 @@ class BossHunt:
         if self.active:
             return self._follow_up()
         hr = getattr(s, "_hunt_resume", None)
-        if hr and time.time() - hr["t"] > 20 and st.room and not st.in_combat and not getattr(s, "_regroup", None)                 and not s.comeback.holding():
+        if hr and time.time() - hr["t"] > 20 and st.room and not st.in_combat and not getattr(s, "_regroup", None)                 and not getattr(b, "_planning", False)                 and not s.comeback.holding():
             # a restart that was asked to hunt (resume.json 'hunt'): once back in and the party's together
             s._hunt_resume = None
             mon = s.world.monsters.get(int(hr["num"]))
             if mon:
-                s.log("Boss hunt: " + self.hunt_now(mon, back=(hr["back"], True) if hr.get("back") else None))
+                # (its route worked out on the route planner's thread, like @hunt — not the window's)
+                from . import bgplan
+                back = (hr["back"], True) if hr.get("back") else None
+                bgplan.plan(s, lambda _a: self.hunt_now(mon, back=back),
+                            lambda res, err: s.log("Boss hunt: " + (res if err is None else
+                                                                    f"couldn't plan it ({type(err).__name__}: {err})")),
+                            after=getattr(s, "tk_after", None))
             return
         if getattr(b.x, "_following", None) and not getattr(b.x, "_own_party", False):
             # (0.8.201, party hunt: a follower is never "walking", so with the leader's @hunt on it farmed bosses on
@@ -161,17 +167,32 @@ class BossHunt:
             return
 
     def _rank(self, due, here) -> list:
-        """[(steps, mon, rec, room, route, sweep)] for the due bosses, nearest first (the slow part: a Go to's route
-        to each)."""
-        ranked = []
+        """[(steps, mon, rec, room, route, sweep)] for the due bosses, nearest first.
+        Ordered by the plain map route (cheap); a Go to's real route (doors, keys, danger — the slow part) is worked
+        out only down the list until one can be gone for: the bosses after it aren't looked at this time (still
+        due, ranked again after this hunt). (Tracebacks note 11-30: a full Go to plan to every due boss.)"""
+        if not here:
+            return [(10 ** 6, mon, rec, room, None, []) for mon, rec, room in due]
+        lvl = getattr(self.s.state, "level", None) or None
+        cands = []
         for mon, rec, room in due:
             lairs = self.lairs(mon)
             sweep = self._tour(here, lairs, first=room if room in lairs else None) if len(lairs) > 1 else []
             if sweep:
                 room = sweep[0]
-            route = self._route(here, room) if here else None
+            try:
+                plain = self.s.world.route(here, room, level=lvl)
+            except Exception:
+                plain = None
+            cands.append((len(plain) if plain is not None else 10 ** 6, mon, rec, room, sweep))
+        cands.sort(key=lambda x: x[0])
+        limit = int(self.s.settings.boss_hunt_max_steps or 80)
+        ranked = []
+        for _n, mon, rec, room, sweep in cands:
+            route = self._route(here, room)
             ranked.append((len(route) if route is not None else 10 ** 6, mon, rec, room, route, sweep))
-        ranked.sort(key=lambda x: x[0])
+            if route is not None and (len(route) <= limit or rec.get("hunt_far")):
+                break                                  # the one it goes for
         return ranked
 
     RANK_KEEP = 60          # s: a ranking worked out off the window's thread is used by a tick this soon after

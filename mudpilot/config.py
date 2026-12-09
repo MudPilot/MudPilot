@@ -269,6 +269,7 @@ class Settings:
     spell_dmg_bonus: int = 0
     spell_min_pct: int = 75              # skip spells doing < this % of rated damage on the target
     spell_mana_reserve: int = 0
+    spell_mana_reserve_pct: int = 0      # (Dan, 2026-12-09) attack spells only above this % mana; 0 = off
     spell_round_secs: float = 4.5
     spell_cheap_below_exp: int = 0           # monsters worth less than this get the cheapest spell that works (0 = off)
     spell_fallback_melee: bool = True
@@ -287,7 +288,7 @@ class Settings:
     swap_owed: list = field(default_factory=list)   # rest-swap commands still owed (sent at the next login; 0.8.201)
     recover_corpse: bool = True          # 'recover corpse <you>' when your corpse is in the room
     item_rules: list = field(default_factory=list)   # Loot tab → Item rules: "rope and grapple: max 1" …
-    drop_default_junk: bool = True       # 0.8.227.17 (Dan): drop the usual junk (junk.py: stones, crimson scale, chest junk)
+    drop_default_junk: bool = False       # 0.8.227.17 (Dan): drop the usual junk (junk.py: stones, crimson scale, chest junk)
     withdraw_cmd: str = "withdraw {copper}"   # short of a toll or a boat fare: fetch the difference from the bank
     toll_bank_run: bool = True
     bank_room: str = ""                  # "17/2435"; blank = the nearest bank
@@ -449,7 +450,8 @@ class Settings:
     auto_get_items: bool = True         # missing a key? go kill the monster that drops it / buy it, then walk
     check_needed_items: bool = True     # before a path: keys / rope and grapple / idol the exits need
     arrive_auto_on: bool = True         # Go to arrived → turn these on
-    arrive_turn_on: list = field(default_factory=lambda: ["auto_combat", "auto_nuke", "auto_rest", "auto_heal"])
+    arrive_turn_on: list = field(default_factory=lambda: ["auto_combat", "auto_nuke", "auto_rest", "auto_heal",
+                                                          "auto_bless"])
     boss_stop_pct: int = 40             # …only when it's expected to do at least this % of your max HP (0 = always)
     stop_before_boss: bool = True       # stop before walking into a boss's room (MegaMUD style)
     boss_route_round: bool = True       # Go to / trips / the way back: round any boss's room when there's a way about as short

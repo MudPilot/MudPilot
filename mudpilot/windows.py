@@ -1797,26 +1797,6 @@ class QuestsPane(ttk.Frame):
         self.s.send("abil", from_bot=True)             # your quest flags (granted abilities)
         self.after(8000, self.fill)
 
-    def _mme_quests(self, q):
-        """MME's quest steps (who raises which quest flag), with where you're at and what's next."""
-        w, st = self.s.world, self.s.state
-        steps = getattr(w, "quest_steps", {}) or {}
-        if not steps:
-            return
-        self.txt.insert("end", "Quest flags (from MME — your value from the last 'abil')\n", ("head",))
-        names = getattr(st, "abil_names", {}) or {}
-        for ab in sorted(steps):
-            cur = st.abil_rows.get(("granted", ab)) or st.abil_rows.get(("total", ab))
-            have = cur[0] if cur else None
-            top = max((x["value"] for x in steps[ab] if not x["add"]), default=0)
-            nm = names.get(ab) or f"ability {ab}"
-            hint = w.quest_hint(ab, top, have or 0) if (have or 0) < top else "done"
-            line = f"  {nm}({ab}): {have if have is not None else '?'} / {top} — {hint}"
-            if q and q not in line.lower():
-                continue
-            self.txt.insert("end", line + "\n", ("me",) if have and have >= top else ())
-        self.txt.insert("end", "\n")
-
     def _guide(self):
         from .panes2 import QuestGuidePane
         popout(self.app, "Quest guide", lambda w: QuestGuidePane(w, self.app), "1000x640")

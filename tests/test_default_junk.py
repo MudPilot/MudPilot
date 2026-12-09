@@ -10,7 +10,8 @@ def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)
 
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"
-check("on by default", st.drop_default_junk)
+check("off by default for new profiles (Dan, 2026-12-09: nothing is junk at level 1)", not st.drop_default_junk)
+st.drop_default_junk = True
 s = Session(st); s._no_log_file = True
 b, gs = s.bot, s.state
 for n in ("diamond", "2 amethyst stones", "opaline crystal", "crimson scalemail tunic", "blackwood cudgel",

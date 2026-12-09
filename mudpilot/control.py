@@ -376,8 +376,16 @@ class ControlBox:
         # again by itself when the Go to finds the key still missing
         goto, after = None, None
         er = getattr(getattr(bot, "errands", None), "active", None)
+        er_mp = ((er or {}).get("then") or (None, None))[0] if er and not er.get("target") else None
+        if not (getattr(er_mp, "filename", "") and not str(getattr(er_mp, "title", "")).startswith("Go to ")):
+            er_mp = None
         if er and er.get("target"):
             goto, after = er["target"], er.get("after")
+        elif er_mp is not None:
+            # (p:errands, 2026-11-29: an errand for a plain path — a loop that needs a raft — was lost by a restart:
+            #  it carried on to the item room's Go to and stood there. The path again instead; it finds the item
+            #  still missing and the errand starts over)
+            mp, walking = er_mp, True
         elif cbb:
             if cbb[0] == "goto":
                 goto, after = cbb[1], (cbb[2] if len(cbb) > 2 else None)

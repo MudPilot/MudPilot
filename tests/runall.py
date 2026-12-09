@@ -3,7 +3,8 @@ Usage (from the MudPilot folder):  python tests/runall.py            — all, se
                                    python tests/runall.py pilot door — only files whose name has 'pilot' or 'door'
                                    python tests/runall.py -j 1       — one at a time (the old way)
                                    python tests/runall.py --times    — also list the slowest tests
-                                   python tests/runall.py -x realm_walk — all but e2e_realm_walk (~8 min, not 15)
+                                   python tests/runall.py -x realm_walk — all but e2e_realm_walk (it runs a
+                                   short 10-walk sweep here, ~5 min; the full sweep is run by hand)
 Each test gets its own data folder (a copy of data\\boards\\Main\\world.db), its own temp folder (so the fixed
 %TEMP%\\mudpilot_test_<name> folders don't collide) and its own block of ports for the practice server — so tests
 can run side by side, and two runall.py at once are fine too. (suite_speed 2026-12-01: was ~40 min one at a time.)
@@ -46,6 +47,9 @@ run_root = None if a.shared else tempfile.mkdtemp(prefix="mudpilot_runall_")
 PORT_BLOCK, PORT_LO, PORT_HI = 50, 20000, 44000      # each running test: PORT .. PORT+49 (e2e_loop: one per case)
 ports_used, lock, print_lock = set(), threading.Lock(), threading.Lock()
 procs, stopping = set(), threading.Event()       # (Ctrl+C: stop the running tests too)
+# e2e_realm_walk's own default (30+ walks, 900 s each) never fit runall's 900 s limit and always timed out: a short
+# sweep here (~4.5 min alone, at most 10 x 60 s). The full sweep: python tests\e2e_realm_walk.py (see its docstring)
+EXTRA_ARGS = {"e2e_realm_walk.py": ["--walks", "10", "--max-secs", "60"]}
 
 
 def _free_block():
@@ -92,7 +96,7 @@ def run_one(f):
     e, box = (env, None) if a.shared else _sandbox(f)
     if stopping.is_set():
         return f, False, 0.0
-    p = subprocess.Popen([sys.executable, f], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    p = subprocess.Popen([sys.executable, f] + EXTRA_ARGS.get(os.path.basename(f), []), env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace",
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # no console flashing per test
     with lock:

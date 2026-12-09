@@ -155,6 +155,9 @@ class RouteRecorder:
     def build(self, name: str):
         """(MPath, "") or (None, why)."""
         from .pathbuilder import route_to_mpath
+        name = (name or "").strip()
+        if not name:
+            return None, "Give it a name (it can't be blank)."     # (bug hunt 11-29: spaces made a nameless path)
         if not self.steps():
             return None, "Nothing recorded yet — walk at least one step."
         if self.mode == "loop" and not self.back_at_start():

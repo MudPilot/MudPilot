@@ -778,7 +778,10 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
         res["party"] = party.describe()
         res["party_seen"] = {"levels": s.partysync.levels(), "hp": b._weakest_hp(),
                              "door_power": b.door_power(True), "carry": sorted(b.party_carry()), "peers": {n: (p.get("lvl"), p.get("me")) for n, p in s.partysync.peers.items()}}
-    ev0, sq0, lg0 = len(g.events), len(seq), len(s.logs)
+    # (livewalk_B 2026-11-29: Session.logs keeps only the last 3,000 lines, so logs[lg0:] went empty after a few
+    #  hours of walks — start each walk with an empty log instead)
+    s.logs.clear()
+    ev0, sq0, lg0 = len(g.events), len(seq), 0
     g.events.clear(); ev0 = 0
     trail, t0 = [start], time.time()
     last_move = [time.time()]
@@ -860,15 +863,19 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
             b.resume_boss()
         er = b.errands.active
         cur = ((er or {}).get("todo") or [None])[0] if er else None     # (an errand whose todo is done: [])
-        if isinstance(cur, dict) and cur.get("kind") == "monster" and b.walking is False and \
-                tuple(pl.room) == tuple(cur.get("room") or ()) and cur.get("num") not in dropped:
-            # at the monster the errand wants a drop from: the practice server doesn't run lairs or drop
-            # chances, so the harness hands the item over (as if it dropped and was picked up) and the walk goes on
+        kind_ = cur.get("kind") if isinstance(cur, dict) else None
+        rooms_ = [tuple(cur.get("room") or ())] if kind_ == "monster" else \
+            [tuple(r_) for r_ in (cur.get("rooms") or [cur.get("room") or ()])] if kind_ == "farm" else []
+        if rooms_ and b.walking is False and tuple(pl.room) in rooms_ and cur.get("num") not in dropped:
+            # at the monster the errand wants a drop from (or in one of a farm round's rooms): the practice server
+            # doesn't run lairs or drop chances, so the harness hands the item over (as if it dropped and was picked
+            # up) and the walk goes on. (livewalk_B 2026-11-29: farms were never handed over — ~27% of walks into
+            # map 7 farmed the black star / black serpent key till the 45 min cap)
             dropped.add(cur.get("num"))
             monster[0] = cur
             g.give(pl, cur["num"])
-            res["notes"].append(f"monster drop handed over: {w.item_name(cur['num'])} ({cur.get('what')}) at "
-                                f"{rname(w, pl.room)}")
+            res["notes"].append(f"{'farm' if kind_ == 'farm' else 'monster'} drop handed over: "
+                                f"{w.item_name(cur['num'])} ({cur.get('what')}) at {rname(w, pl.room)}")
             s.send("i")
         if time.time() - last_move[0] > 150 and not pl.combat:
             stall[0] = True                          # nothing moved for 2 1/2 minutes: give it up

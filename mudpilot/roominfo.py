@@ -378,9 +378,13 @@ class RecordBar:
         sr = self.s.world.room(rr.start)
         default = (f"{_area(self.s.world, rr.start)} loop" if rr.mode == "loop" else
                    f"{sr.name.split(',')[0] if sr else 'Here'} to {er.name.split(',')[-1].strip() if er else 'there'}")
-        name = simpledialog.askstring(title, "Name it:", initialvalue=default, parent=top)
-        if not name:
-            return
+        while True:
+            name = simpledialog.askstring(title, "Name it:", initialvalue=default, parent=top)
+            if name is None:
+                return                                 # (Cancel: keep recording)
+            if name.strip():
+                break
+            messagebox.showinfo(title, "Give it a name (it can't be blank).", parent=top)
         mp, err = rr.build(name.strip())
         if not mp:
             messagebox.showinfo(title, err, parent=top)

@@ -3,6 +3,7 @@
 MudPilot did. Passwords are never written."""
 from __future__ import annotations
 
+import copy
 import sys
 import time
 import tkinter as tk
@@ -132,9 +133,53 @@ def install(app):
     _wrap_menu()
 
 
+def _label(x) -> str:
+    if isinstance(x, dict):
+        for k in ("name", "cast", "match", "item", "room", "boss"):
+            if x.get(k):
+                return str(x[k])[:40]
+        return "an entry"
+    return str(x)[:40]
+
+
+def list_diff(old, new) -> str:
+    """'added 'flux', changed 'bless', removed '12/34'' — what a list setting's change was."""
+    added = [x for x in new if x not in old]
+    removed = [x for x in old if x not in new]
+    a = [_label(x) for x in added]
+    r = [_label(x) for x in removed]
+    changed = [x for x in a if x in r]
+    a = [x for x in a if x not in changed]
+    r = [x for x in r if x not in changed]
+    parts = []
+    for word, xs in (("added", a), ("changed", changed), ("removed", r)):
+        if xs:
+            parts.append(word + " " + ", ".join(f"'{x}'" for x in dict.fromkeys(xs)))
+    txt = "; ".join(parts) or "reordered"
+    return txt if len(txt) <= 160 else txt[:157] + "…"
+
+
+def snap(cfg, *keys) -> dict:
+    """What these settings are now, to compare with after a dialog saves (log_changes)."""
+    return {k: copy.deepcopy(getattr(cfg, k, None)) for k in keys}
+
+
+def log_changes(cfg, before: dict):
+    """'You: set …' for every setting in before (snap) that a dialog changed — Item rules, How? 'Not safe',
+    the bless and event dialogs write settings straight, not through a box tied to a setting (bug hunt 11-29:
+    those changes never showed in a report)."""
+    for k, old in (before or {}).items():
+        new = getattr(cfg, k, None)
+        if new != old:
+            setting_changed(k, old, new)
+
+
 def setting_changed(key, old, new):
     if any(s in key for s in SECRET_KEYS):
         you(f"changed {key}")
+        return
+    if isinstance(old, list) and isinstance(new, list):
+        you(f"set {key}: {list_diff(old, new)}")
         return
     if isinstance(old, str) and len(old) > 60 or isinstance(new, str) and len(new) > 60:
         you(f"changed {key}")

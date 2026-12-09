@@ -12,6 +12,7 @@ def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)
 
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"
+st.drop_default_junk = True   # (these check the usual-junk list; new profiles start with it off since 12-09)
 s = Session(st); s._no_log_file = True
 b, gs = s.bot, s.state
 sent = []
