@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.63
+
+- **Fixed: a party stood still for hours after training a member.** After the member trained, both sat down to rest. The leader and the member were each waiting for their own rest to end before carrying on, but in MajorMUD "(Resting)" lasts until you do something, so nobody ever moved again. Training now waits on a rest for at most a minute, then goes back to the loop.
+
 ## 0.8.227.62
 
 - **Bosses tab: hunted bosses first, and when you last killed or checked on each.** Bosses with Hunt ticked sit at the top, soonest due first. A new "Last killed / checked" column next to the Hunt box shows the most recent of: killed it, a hunt that went to look, or seen alive. Before, the Last hunt column sat off the right edge.

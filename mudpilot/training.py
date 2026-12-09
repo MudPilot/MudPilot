@@ -82,6 +82,8 @@ VERIFY_MAX_SECS = 3.0   # …but read it by then anyway
 SPACE_SECS = 0.6        # after each Space on Exit, before reading what it shows
 CLOSE_SECS = 15.0       # the final Enter → a prompt
 MAX_SPACES = 4          # Space cycles SAVE / EDIT / QUIT: never more than this many tries
+REST_WAIT = 60.0        # (Dan, 2026-12-09) a rest is waited on this long at most: '(Resting)' stays on until you act,
+                        # so leader and member rested at the trainer for 5.5 h, each waiting for the other's rest to end
 DONE_SECS = 150.0       # a member's whole train (and its form) before the leader gives up on it
 REJOIN_SECS = 90.0      # waiting at a stop for everyone to be back in the party
 ASK_GRACE = 20.0        # a member must have been with us this long before the leader asks @ptrain ask
@@ -678,7 +680,7 @@ class Training:
             elif now - t["went"] > 900:
                 self._end("the walk took too long")
             return
-        if st.resting:
+        if self._rest_holds(st, now):
             return
         if ph == "at_stop":
             self._stop_tick(now)
@@ -1012,6 +1014,16 @@ class Training:
         self.me = {"phase": "check", "t": time.time(), "markup": markup, "on_done": on_done, "trained": 0,
                    "target": target, "sent": False, "next_at": 0, "why": "", "start_level": self.s.state.level}
 
+    def _rest_holds(self, st, now) -> bool:
+        """Resting: let it go on a while (a member's own train waits for its rest), but not for ever — in MajorMUD the
+        '(Resting)' state lasts until you do something, and at the trainer nobody did (both waited on the other)."""
+        if not st.resting:
+            self._rest_since = None
+            return False
+        since = getattr(self, "_rest_since", None) or now
+        self._rest_since = since
+        return now - since < REST_WAIT
+
     def _me_tick(self):
         me, s, st, b = self.me, self.s, self.s.state, self.s.bot
         now = time.time()
@@ -1027,7 +1039,7 @@ class Training:
         if getattr(b, "_user_stop_at", 0) > me["t"]:
             self._me_finish("you stopped it")
             return
-        if st.in_combat or st.resting:
+        if st.in_combat or self._rest_holds(st, now):
             return
         if now < me["next_at"]:
             return
