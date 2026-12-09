@@ -59,7 +59,19 @@ sent.clear()
 b._looted_seq = -1
 b._loot_wait = None
 b.loot()
-check(f"another loop's stash room: its gold isn't picked up ({sent})", not any("gold" in c for c in sent))
+check(f"another loop's stash room: gold in plain sight is hidden again, not carried off ({sent})",
+      "get 300 gold crowns" in sent and "hide 300 gold crowns" in sent)
+g.candidates = [(3, 30)]
+g.view_seq += 1
+sent.clear(); b._looted_seq = -1; b._loot_wait = None; b.loot()
+check(f"the party stash (a member's): its gold isn't picked up ({sent})", not any("gold" in c for c in sent))
+st.stash_hide = False
+g.candidates = [(2, 20)]
+g.view_seq += 1
+b._cool.pop("restash_(2, 20)_gold crown", None)
+sent.clear(); b._looted_seq = -1; b._loot_wait = None; b.loot()
+check(f"dropped (not hidden) stash: left alone ({sent})", not any("gold" in c for c in sent))
+st.stash_hide = True
 
 # --- #6 several items in one look: the second checked against what the first already takes
 w.item_names["test bracers"] = {"name": "test bracers", "encum": 50}

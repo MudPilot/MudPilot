@@ -57,6 +57,7 @@ class Automation:
         self.path: MPath | None = None
         self.idx = 0
         self.laps = 0
+        self.stop_after_lap = ""            # phone page: "" / "lap" (stop at the loop's end) / "clear" (then out of a lair)
         self.loop = False
         self.walking = False
         self.detour: list | None = None     # list[Exit] used to get back onto the path
@@ -2281,7 +2282,7 @@ class Automation:
         # again — take the scenic route, or stop if there's none (Dan: the popup wouldn't stop)
         if scenic is None:
             if not (now - denied.get(area.lower(), 0) < 3 * 3600):
-                self.log(f"Only way there is through {area} — avoided, so not going (Settings → Other → Routing)")
+                self.log(f"Only way there is through {area} — avoided, so not going (Settings → Moving → Routing)")
             self._avoid_blocked = (area, tkey)
         return scenic
 
@@ -2656,7 +2657,7 @@ class Automation:
             rr = self.s.world.room(target) if not isinstance(target, (set, frozenset)) else None
             where = f"{target[0]}/{target[1]} {rr.name}" if rr else "there"
             self.no_route_msg = f"The only way to {where} goes through {ab[0]}, which you're avoiding."
-            self.log(f"Not going to {where}: the only way is through {ab[0]} (avoided — Settings → Other → Routing)")
+            self.log(f"Not going to {where}: the only way is through {ab[0]} (avoided — Settings → Moving → Routing)")
             self.s.on_alert(f"Can't reach {where} without going through {ab[0]}")
             return False
         if route is None and not isinstance(target, (set, frozenset)):
@@ -2719,7 +2720,7 @@ class Automation:
                 rr = w.room(target)
                 where = f"{target[0]}/{target[1]} {rr.name}" if rr else "there"
                 self.no_route_msg = f"The only way to {where} goes through {ab[0]}, which you're avoiding."
-                self.log(f"Not going to {where}: the only way is through {ab[0]} (avoided — Settings → Other → Routing)")
+                self.log(f"Not going to {where}: the only way is through {ab[0]} (avoided — Settings → Moving → Routing)")
                 self.s.on_alert(f"Can't reach {where} without going through {ab[0]}")
                 return False
             if full and (self.called_off(target) or self._stopped_since(seq0)):
@@ -3483,6 +3484,20 @@ class Automation:
         self.status = "Idle"
         return True
 
+    def _lap_stop_here(self) -> bool:
+        """'Stop after this lap' (phone page, Dan 2026-12-08): the lap's done — stop in the first room that isn't a
+        lair, so nothing spawns on the party while it stands there. Rego carries the loop on."""
+        st = self.st
+        if st.in_combat or not st.room or st.pending:
+            return False
+        r = self.s.world.room(st.room)
+        if r is not None and getattr(r, "lair", None):
+            return False
+        self.stop_after_lap = ""
+        self.stop("Stopped by you — lap done (Rego carries on)")
+        self.log(f"Stopped after the lap, as asked (lap {self.laps}) — Rego carries the loop on")
+        return True
+
     def stop(self, why="Stopped"):
         self._expect_dest = None                     # (a step in flight when stopped: not 'placed by the path' later)
         self._opening_dir = None
@@ -3499,6 +3514,8 @@ class Automation:
             self._idle_rest = False
             why = "Stopped by you — not resting for 2 minutes"
         self._regoto_at = 0                          # nothing queued from this trip restarts it later
+        if why.startswith("Stopped by you"):
+            self.stop_after_lap = ""                 # (your Stop ends a 'stop after this lap' too)
         if why.startswith("Stopped by") and hasattr(self, "peruse"):
             self.peruse.stop()
         self.drop_parked()
@@ -3727,6 +3744,11 @@ class Automation:
         rr = getattr(self.s, "routerec", None)
         if rr is not None:
             rr.poll()                          # Record Path / Record Loop: a room change is a step
+        was = getattr(self, "_auto_rest_was", None)
+        self._auto_rest_was = bool(cfg.auto_rest)
+        if cfg.auto_rest and was is False:
+            # Rest off then back on (Dan, 12-08): "go ahead and proceed if it's above the rest trigger"
+            self.skip_rest("you turned Rest back on", quiet=True)
         if not self.s.telnet.connected or self.paused:
             return
         now = time.time()
@@ -3772,7 +3794,7 @@ class Automation:
         da = getattr(self, "_death_hangup_at", 0)
         if da and now >= da:
             self._death_hangup_at = 0
-            self.s.safety.hangup("died — hanging up as set (Settings → Health)")
+            self.s.safety.hangup("died — hanging up as set (Settings → Heal & rest)")
             return
         if st.dead:
             if self.walking:
@@ -5866,8 +5888,14 @@ class Automation:
             self._lit_at = time.time()
             self.send(cfg.light_cmd)
             return True
-        if cfg.auto_hide and st.resting and not self._hidden_seq == st.view_seq and self.ready("hide", 30):
-            self._hidden_seq = st.view_seq
+        if not st.resting:
+            self._hidden_seq = -1
+        elif cfg.auto_hide and self._hidden_seq != st.room and not getattr(st, "meditating", False) \
+                and self.ready("hide", 30):
+            # once a rest per room — not every 30 s (each Enter's room view counted as a new room) — and never while
+            # meditating: hiding stands you up from it (Qzyphus, 12-08: 'hide' every 30 s cut nearly every meditate
+            # after one tick, ~45-50% mana, and the walk went on)
+            self._hidden_seq = st.room
             self.send(cfg.hide_cmd)
             return True
         if cfg.auto_search and st.room and not self.x.in_any_stash(st.room) and not st.in_combat                 and not (st.view and st.view.monsters):
@@ -7682,8 +7710,19 @@ class Automation:
                 self._after_corpse = time.time()
                 continue
             ck = coin_kind(name)
+            if in_stash and ck in (cfg.stash_coins or []) and cfg.loot_cash and cfg.stash_hide \
+                    and (cfg.stash_hide_cmd or "").strip() and not self.x.party_stash_here(st.room) \
+                    and self.ready(f"restash_{st.room}_{ck}", 60):
+                # (Grimor, 12-08: 27-30 gold crowns lay in plain sight in the stash room, lap after lap.) Hidden
+                # stash doesn't show — coins you can see here are a monster's drop or a stash someone's search
+                # turned up: pick them up and hide them with the rest (Dan: "pickup cash on the floor in the stash
+                # room and stash that also")
+                wants.append(cfg.get_cash_cmd.format(qty=qty, item=name))
+                wants.append(cfg.stash_hide_cmd.format(qty=qty, item=name))
+                self.log(f"Stash room: {qty} {name} lying in plain sight — picking up and hiding with the stash")
+                continue
             if in_stash and (ck in (cfg.stash_coins or []) or (not ck and self.x.is_stash_item(name))):
-                continue                        # never pick your own stash back up
+                continue                        # never pick your own stash back up (dropped, not hidden: it IS the stash)
             if ck and cfg.loot_cash:
                 if time.time() - getattr(self, "_no_coin", {}).get((st.room, ck), 0) < 300:
                     if self.x.want_coin(ck, lvl):
@@ -8158,6 +8197,34 @@ class Automation:
         self.send(cfg.meditate_cmd)
         return True
 
+    def _under_rest_line(self) -> str:
+        """'HP 41%' / 'mana 22%' when we're under a rest trigger (Rest below HP / MA %), else ''."""
+        st, cfg = self.st, self.cfg
+        if st.max_hp and st.hp_pct() < cfg.rest_below_hp:
+            return f"HP {st.hp_pct():.0f}% is under 'Rest below HP' ({cfg.rest_below_hp}%)"
+        if cfg.rest_below_ma and st.max_ma and st.ma_pct() < cfg.rest_below_ma:
+            return f"mana {st.ma_pct():.0f}% is under 'Rest below MA' ({cfg.rest_below_ma}%)"
+        return ""
+
+    def skip_rest(self, why="you clicked ⏩", quiet=False) -> bool:
+        """Get up and carry on now instead of resting up to 'Rest until' (the ⏩ next to Rest, or Rest switched off
+        and back on — Dan, 12-08). Only over the rest lines: under one, it keeps resting as usual."""
+        st = self.st
+        under = self._under_rest_line()
+        resting = st.resting or getattr(self, "_rest_begun", False)
+        if under:
+            if not quiet or resting:
+                self.log(f"Not skipping the rest: {under}")
+            return False
+        if not resting:
+            if not quiet:
+                self.log("Not resting — nothing to skip")
+            return False
+        self._rest_skip = time.time()
+        self.log(f"Rest skipped ({why}) — carrying on at HP {st.hp_pct():.0f}%"
+                 + (f", mana {st.ma_pct():.0f}%" if st.max_ma else ""))
+        return True
+
     def should_rest(self, mobs, in_range) -> bool:
         st, cfg = self.st, self.cfg
         if not st.max_hp:
@@ -8188,7 +8255,10 @@ class Automation:
         topped = hp_ok and (not st.max_ma or not (cfg.rest_below_ma or full)
                                                                 or st.ma_pct() >= (100 if full else cfg.rest_until_ma))
         if not st.resting and getattr(self, "_rest_begun", False) and not topped and not st.in_combat and not mobs \
-                and time.time() - (getattr(self, "_last_spell_at", 0) or 0) < 4:
+                and time.time() - (getattr(self, "_last_spell_at", 0) or 0) < 4 \
+                and st.room == getattr(self, "_rest_room", st.room):
+            # (same room only: a rest something else ended, and the walk went on from, is over — Qzyphus 12-08 sat
+            #  back down at 35% mana / 94% HP for a buff cast in the next room)
             # 0.8.225 (logs — Buddy, 178 of 188 rests): our own heal mid-rest stood us up at 81% with rest-below 80,
             # and the walk went on short of 'rest until' (once into three manticores and a hang-up): keep resting
             # (0.8.227.6, Dan: Revolution then sat back down to *rest* at 89% HP / 43% mana — this only keeps us
@@ -8199,6 +8269,24 @@ class Automation:
                 # 41-56% mana with rest-until 70 and the walk went on — 22 times in 7 h; Revolution 66 a day, each
                 # with an early @ok to the leader). HP short as well: as above, the rest carries on as it was
                 low_ma = True
+        if getattr(self, "_rest_skip", 0):
+            if self._under_rest_line():
+                self._rest_skip = 0               # back under the rest line: rests as usual from here
+            elif st.resting or time.time() - self._rest_skip < 30:
+                # ⏩ / Rest off-and-on (Dan, 12-08): don't wait to fill up — get up and carry on. Over the rest
+                # lines only (checked when it was pressed, and here); everything that would keep us down
+                # (rest-until, a danger top-up, rest to full, the regen tick, one more tick, the own-spell rule)
+                # is let go
+                low_hp = low_ma = low_hp_kind = False
+                topped, full, dh = True, False, 0
+                self._fled = False
+                self._msg_rest_full = 0
+                self._tick_rest = self._topoff = None
+                self._idle_rest = False
+                if st.resting and not getattr(self, "_rest_end", None):
+                    self._rest_end = "skipped by you"
+            else:
+                self._rest_skip = 0
         if topped and getattr(self, "_msg_rest_full", 0):
             self._msg_rest_full = 0
         if self._step_flag("DONTREST") and not self._fled and not self._dontrest_window(mobs):
@@ -8235,7 +8323,7 @@ class Automation:
             elif st.resting and topped:
                 self.status = "Meditating for the regen tick"
                 return True
-        if st.resting and topped and self._topoff_one_more():
+        if st.resting and topped and not getattr(self, "_rest_skip", 0) and self._topoff_one_more():
             return True
         if st.resting and not topped and not self._fled and self._up_on_tick():
             topped = True
@@ -8348,12 +8436,13 @@ class Automation:
                 # a real rest now: an old "idle rest" flag (a wait broken by a fight or a move) would end it at
                 # rest-below instead of rest-until (0.8.201, bug hunt: leftover idle-rest flag)
                 self._idle_rest = False
+                self._rest_room = st.room
                 if not getattr(self, "_rest_begun", False):
                     self._rest_begun = True
                     self.x.before_rest(low_hp, medi)
                 self.send(cfg.meditate_cmd if medi else cfg.rest_cmd)
             return True
-        if not (low_hp or low_ma or self._fled) and self._tick_medi(mobs):
+        if not (low_hp or low_ma or self._fled) and not getattr(self, "_rest_skip", 0) and self._tick_medi(mobs):
             return True
         self._fled = False
         if getattr(self, "_rest_begun", False) and not topped and not st.in_combat:
@@ -9617,6 +9706,8 @@ class Automation:
                     self.s.advisor.lap_check(mp)
                 except Exception as ex:
                     self.log(f"Advisor: {ex}")
+                if self.stop_after_lap:
+                    self.stop_after_lap = "clear"     # (stops below, in the first room that isn't a lair)
                 if self.x.stash_at_lap_end(mp):
                     return
                 if self.s.training.lap_end(mp):
@@ -9643,6 +9734,8 @@ class Automation:
                 if nxt:
                     self.start_path(nxt)
                 return
+        if self.stop_after_lap == "clear" and self.loop and self._lap_stop_here():
+            return
         step = mp.steps[self.idx]
         if not step.move and (not step.room or st.room == step.room or
                               (not st.room and (not st.candidates or step.room in st.candidates))):

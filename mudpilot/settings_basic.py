@@ -39,7 +39,7 @@ SECTIONS = (
         ("entry", "pre_attack_spell", "Pre-attack spell", 10, "cast once as a fight starts"),
         ("entry", "danger_opener_spell", "Dangerous fight: curse first", 10, "blank = off"),
     )),
-    ("Heal", "Spells", "heal_cmd", (
+    ("Heal", "Heal & rest", "heal_cmd", (
         ("check", "auto_heal", "Heal (the Heal button)"),
         ("pair", "Heal spell", "heal_cmd", "heal_pct", "below HP %"),
         ("pair", "Big heal", "major_heal_cmd", "major_heal_pct", "below HP %"),
@@ -55,7 +55,7 @@ SECTIONS = (
         ("check", "bless_while_resting", "Also while resting / meditating"),
         ("bless_list",),
     )),
-    ("Rest", "Health", "rest_below_hp", (
+    ("Rest", "Heal & rest", "rest_below_hp", (
         ("check", "auto_rest", "Rest (the Rest button)"),
         ("spin", "rest_below_hp", "Rest below HP %", 0, 100, ""),
         ("spin", "rest_until_hp", "Rest until HP %", 0, 100, ""),

@@ -2,6 +2,23 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.55
+
+- **New: Update button on the phone page.** One tap next to Connect / Hang up: MudPilot checks for a newer release and, if there is one, downloads it and restarts into it at a safe moment, the same as `@update`. Nothing to pick or confirm. It only shows on copies that can update themselves, and only phones allowed to control MudPilot can press it.
+- **Phone page: "update available".** The page asks GitHub once an hour (only when *Check for a new MudPilot* is ticked). A character on an older version gets an *update* tag on its card, and its Update button reads *Update to X*. The character list gets an **Update all** bar: one tap updates this MudPilot, and the others on the PC (and in its party) follow, each at its own safe moment.
+- **Phone page: Stop after lap.** While looping, it finishes the lap and stops in the first room that isn't a lair, so nothing spawns on a party standing still. Tap again to cancel; Rego carries the loop on.
+- **Phone page: Relog.** Logs out and straight back in, then carries on the way it does after a dropped line. Not mid-fight, and only with Auto-reconnect on.
+- **Fixed: gold left lying in the stash room.** With *Hide* on, coins you stash that lie in plain sight in your stash room (a monster's drop, or a stash someone's search turned up) were skipped as "your own stash", lap after lap. Now they're picked up and hidden with the rest. A dropped (not hidden) stash and a party member's stash room are still left alone.
+- **Fixed: Hide cutting meditation short.** *Hide while resting* sent `hide` every 30 seconds, and hiding stands you up from meditating. Most meditates ended after one tick at about half mana, then the walk went on. Now it hides once per rest in each room, and never while meditating.
+- **Fixed: sitting back down in the next room.** After a rest was cut short and the walk went on, a buff cast in the next room counted as "our own spell interrupted the rest", and it sat straight back down (35% mana, 94% HP). Only a spell cast in the room you were resting in keeps you resting now.
+- **Phone page: where the time went and recent alerts.** A bar shows fighting / resting / moving / waiting on party over the last 10 minutes. Underneath is the last 24 hours of alerts (hang-ups, deaths, PvP, stops, tracks…) with times, kept across restarts, whether or not ntfy is set up.
+- **New: ⏩ Skip the rest.** While it's resting, a **⏩ skip** button shows in the bottom bar, next to *Resting to full*. It makes it get up now and carry on instead of resting until it's full. Switching Rest off and back on does the same. It only works while you're above your rest lines (*Rest below HP %* and *Rest below MA %*). Below them it keeps resting and says why in the log. Turning Rest off still lets it carry on no matter what.
+- **Settings tidied up.** Every setting is still there with the same value, but some have moved:
+  - **Heal & rest** (new) holds everything about healing and resting: heal and cure spells, rest and meditate lines, regen spells, run / hang up below / if I die, rest gear and Smarter resting. It replaces the Health and Spells tabs. The heal spell, regen spells and light command used to be on both.
+  - **Moving** (new) holds doors, running and searching, sneaking and light, Routing, On a loop, the Go to walker switches and Auto-roam. Most of these were on Other before.
+  - Every hang-up switch is now on **PvP**. *Bless during combat* is on **Bless**, next to *while resting*. Party's waits and messages have their own box, because their notes were cut off at the window's edge.
+  - Number boxes no longer stretch across the whole window. *Choose spells automatically* is shown once on Combat instead of twice. The Auto-tune resting button no longer covers the text under it.
+
 ## 0.8.227.54
 
 - **New: update by itself.** Settings → *Update by itself* (off by default): MudPilot looks for a new release 5 minutes after opening and then every hour, downloads it, and restarts into it at a safe moment — not mid-fight, not in a lair room (so nothing spawns while the party's logged out), not on a Go to, not while Hands off is on. It logs back in and carries on; your other MudPilots follow as usual. A version you chose to skip is left alone.

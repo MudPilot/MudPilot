@@ -47,6 +47,7 @@ CODE_SECS = 300
 CODE_TRIES = 5
 FAIL_MAX, FAIL_WINDOW, BLOCK_SECS = 20, 600, 600
 FRESH_SECS = 90
+VER_EVERY = 3600                         # s: how often the page's "update available" badge asks GitHub
 ACT_GAP = 0.3                            # at most ~3 phone actions a second
 MAIN_WAIT = 8.0                          # how long the page waits for the window to carry an action out
 TYPE_MAX = 200
@@ -186,6 +187,9 @@ class WebRemote:
             if b and b != self.addr:                  # address changed in Settings: listen there instead
                 self._stop("moving to " + b)
                 self._next_try = 0
+        if self.server and now >= getattr(self, "_ver_at", 0):
+            self._ver_at = now + VER_EVERY
+            self._check_version()
         if self.server and now - self._snap_at >= 1.0:
             self._snap_at = now
             try:
@@ -198,6 +202,20 @@ class WebRemote:
                     self.partial = self.s.ansi.partial_text()[-200:]
                 except Exception:
                     self.partial = ""
+
+    def _check_version(self):
+        """Ask GitHub (on a thread) what the newest MudPilot is, for the page's 'update available' badge — only when
+        'Check for a new MudPilot' is ticked, and not if anything here asked in the last hour."""
+        from . import updater
+        if not getattr(self.s.settings, "update_check", True) or time.time() - updater.LATEST.get("t", 0) < VER_EVERY:
+            return
+
+        def work():
+            try:
+                updater.check()
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True, name="web-version").start()
 
     @property
     def url(self) -> str:
@@ -364,6 +382,10 @@ class WebRemote:
             "combat": _combat_mode(s.settings), "resume": bool(getattr(b, "resume", None)) and not b.walking,
             "planning": bool(getattr(b, "_planning", False)),
             "toggles": {k: bool(getattr(s.settings, k, False)) for k in PHONE_TOGGLES if hasattr(s.settings, k)},
+            "can_update": _can_update(), "update": _upd_text(s), "newer": _newer(),
+            "lap_stop": bool(getattr(b, "stop_after_lap", "")),
+            "acct": _acct(b), "alerts": _alerts(s),
+            "auto_reconnect": bool(getattr(s.settings, "auto_reconnect", False)),
         }
 
     # -- server-thread helpers
@@ -708,6 +730,53 @@ class WebRemote:
         self.app.connect_toggle()
         return "connecting"
 
+    def _a_update(self, v):
+        """Dan, 2026-12-08: update from the phone page. The same as '@update' by telepath: only GitHub's newest official
+        release, only if newer; restarts at a safe moment (control.py waits out fights etc.) and logs back in."""
+        if not _can_update():
+            return False, "this copy can't update itself (runs from source, or wasn't opened from its shortcut)"
+        r = self.s.remote
+        if getattr(r, "_upd", None):
+            return False, "already updating"
+        self._say("Update")
+        msg = r.start_update("phone", quiet=True)
+        return bool(getattr(r, "_upd", None)), msg
+
+    def _a_lapstop(self, v):
+        b = self.s.bot
+        if b.stop_after_lap:
+            b.stop_after_lap = ""
+            self._say("Stop after this lap — off")
+            return "won't stop after the lap"
+        if not (b.walking and b.loop):
+            return False, "not looping"
+        b.stop_after_lap = "lap"
+        self._say("Stop after this lap")
+        return "stops when this lap's done (not in a lair room)"
+
+    def _a_relog(self, v):
+        """Log out and straight back in, carrying on the way it does after a dropped line (a stuck or laggy character).
+        Not mid-fight: hanging up there leaves the character standing in it."""
+        s = self.s
+        if not s.telnet.connected:
+            return False, "not connected — use Connect"
+        if s.state.in_combat:
+            return False, "in a fight — wait for it to end (or Hang up)"
+        if not getattr(s.settings, "auto_reconnect", False):
+            return False, "Auto-reconnect is off for this character — Hang up, then Connect"
+        if not getattr(s, "_last_addr", None):
+            return False, "don't know where to reconnect — Hang up, then Connect"
+        self._say("Relog")
+        now = time.time()
+        s._want_connected = True
+        s._drop_started = now                     # (not a dropped line: no 'line dropped' alert for it)
+        s._closed_at = now - s._retry_delay() + 8
+        s._closed_at_kept_until = now + 15
+        s.log("Relogging from the phone — back in about 10 s, then carrying on")
+        s.send_exit_cmd()
+        s.telnet.close()
+        return "relogging — back in about 10 s"
+
     def _a_type(self, v):
         text = "".join(ch for ch in (v or "") if ch.isprintable())[:TYPE_MAX].strip()
         if not text:
@@ -801,6 +870,72 @@ class WebRemote:
         if not done.wait(timeout):
             return {"ok": False, "msg": "MudPilot didn't answer in time — it may still do it"}
         return box.get("r")
+
+
+def _can_update() -> bool:
+    try:
+        from . import updater
+        return updater.under_launcher() and updater.frozen()
+    except Exception:
+        return False
+
+
+def _upd_text(s) -> str:
+    """What an update under way is doing ('' when none)."""
+    u = getattr(getattr(s, "remote", None), "_upd", None)
+    if not u:
+        return ""
+    ver = u.get("ver")
+    return {"checking": "checking for a newer MudPilot",
+            "downloading": f"downloading {ver}",
+            "ready": f"{ver} downloaded — restarting at a safe moment",
+            "restarting": f"restarting into {ver} at a safe moment (back in 2-3 min)"}.get(u.get("state"), "")
+
+
+def _newer() -> str:
+    try:
+        from . import updater
+        return updater.newer()
+    except Exception:
+        return ""
+
+
+def _newest() -> str:
+    """The newest MudPilot this copy knows of (its own version if GitHub hasn't been asked)."""
+    try:
+        from . import updater
+        return updater.newer() or __version__
+    except Exception:
+        return __version__
+
+
+ACCT_ORDER = ("fighting", "resting", "moving", "in a room, between steps", "waiting on party", "not walking")
+
+
+def _acct(b) -> dict:
+    """Where the time went: the 10 minutes being counted now (once 2 of them are in), else the last 10 logged."""
+    a = dict(getattr(b, "acct", None) or {})
+    tot = sum(a.values())
+    if tot >= 120:
+        mins = round(tot / 60)
+        return {"label": f"Last {mins} min", "parts": [[k, round(100 * v / tot)] for k, v in
+                                                        sorted(a.items(), key=lambda kv: -kv[1]) if v / tot >= 0.01]}
+    last = getattr(b, "acct_summary", "") or ""
+    parts = []
+    for bit in last.split(" · ")[0].split(", "):
+        k, _, v = bit.rpartition(" ")
+        if k and v.endswith("%"):
+            try:
+                parts.append([k, int(v[:-1])])
+            except ValueError:
+                pass
+    return {"label": "Last 10 min", "parts": parts} if parts else {}
+
+
+def _alerts(s, n=12, secs=24 * 3600) -> list:
+    now = time.time()
+    h = list(getattr(getattr(s, "notify", None), "history", None) or [])
+    return [x for x in h if now - x[0] < secs][-n:][::-1]
 
 
 def _combat_mode(cfg) -> str:
@@ -919,7 +1054,7 @@ class _Handler(BaseHTTPRequestHandler):
                 since = 0
             return self._json(200, self.remote.screen(since))
         if u.path == "/api/peers":
-            return self._json(200, {"peers": self.remote.peers()})
+            return self._json(200, {"peers": self.remote.peers(), "newest": _newest()})
         if u.path == "/api/map":
             return self._json(200, self.remote.on_main(self.remote.map_data) or {})
         if u.path == "/api/chat":

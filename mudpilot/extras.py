@@ -1223,6 +1223,13 @@ class Extras:
         out.discard(None)
         return out
 
+    def party_stash_here(self, room) -> bool:
+        """The party stash a member told us, and not one of ours too: what lies there is theirs."""
+        cfg = self.cfg
+        ours = {self.stash_room(), room_text(cfg.stash_room or "")} | \
+            {room_text(t) for t in (cfg.loop_stash or {}).values()}
+        return bool(room) and room == room_text(cfg.party_stash_room or "") and room not in ours
+
     def in_any_stash(self, room) -> bool:
         """0.8.201, bug hunt: loot's 'never pick the stash back up' only knew this loop's stash room — after a loop
         rotation the other loop's stash, and the party stash a member hides its things in, were searched and looted

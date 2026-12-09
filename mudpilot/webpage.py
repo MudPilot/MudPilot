@@ -25,6 +25,7 @@ HTML = r'''<!doctype html>
 </main>
 <main id="list" hidden>
   <header><h1>MudPilot</h1><span id="total" class="mut"></span></header>
+  <div id="updrow" class="row" hidden><span id="updnote" class="small"></span><button id="bupdall" class="small">Update all</button></div>
   <p class="mut small">Pick a character.</p>
   <div id="cards"></div>
   <p id="listmsg" class="mut small"></p>
@@ -47,7 +48,7 @@ HTML = r'''<!doctype html>
     <div class="seg" id="combat"><span class="mut small">Combat</span>
       <button data-m="fight">Fight</button><button data-m="sneak">Sneak by</button><button data-m="run">Run</button></div>
     <div class="chips" id="toggles"></div>
-    <div class="btns" id="connrow"><button id="bconn" class="small">Connect</button></div>
+    <div class="btns" id="connrow"><button id="bconn" class="small">Connect</button><button id="blap" class="small" hidden>Stop after lap</button><button id="brelog" class="small" hidden>Relog</button><button id="bupd" class="small" hidden>Update</button></div>
     <p id="toast" class="small mut"></p>
   </section>
   <p id="ctlwhy" class="mut small" hidden></p>
@@ -137,6 +138,16 @@ form{display:flex;gap:10px;align-items:center;margin:16px 0}
 #cparty .p:first-of-type{border-top:0}
 #cparty{background:var(--card);border-radius:10px;padding:6px 10px;margin-bottom:10px}
 #cparty:empty{display:none}
+#cparty .acct{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:4px 0 2px;background:#2a2e36}
+#cparty .acct i{display:block;height:100%}
+#cparty .k{font-size:12px;color:var(--mut);padding-top:6px;border-top:1px solid var(--line)}
+#cparty .p:first-child,#cparty .k:first-child{border-top:0}
+#cparty .al{font-size:13px;display:flex;gap:8px;padding:2px 0}
+#cparty .al .t{color:var(--mut);white-space:nowrap}
+#cparty .al.hangup .w,#cparty .al.death .w,#cparty .al.pvp .w{color:#f08a8a}
+#cparty details summary{cursor:pointer;font-size:12px;color:var(--mut);padding-top:6px}
+.upd{font-size:11px;padding:1px 7px;border-radius:9px;background:#2b4a7a;color:#cfe0ff;margin-left:6px}
+#updrow{background:#1c2a40;border-radius:10px;padding:6px 10px;margin-bottom:8px;align-items:center}
 .termbar{display:flex;justify-content:space-between;align-items:center;margin:6px 0 4px}
 #term{background:#0b0c0f;color:#c8c8c8;border-radius:10px;padding:8px;margin:0;height:60vh;overflow-y:auto;
 font:12px/1.35 ui-monospace,"Cascadia Mono",Consolas,"Roboto Mono",monospace;white-space:pre-wrap;word-break:break-word}
@@ -283,6 +294,15 @@ function fmt(n) {
   if (n >= 1e3) return Math.round(n / 1e3) + "k";
   return String(Math.round(n));
 }
+function vnum(v) { return String(v || "").split(/\D+/).filter(Boolean).map(Number); }
+function older(a, b) {                       // is version a older than b?
+  const x = vnum(a), y = vnum(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  }
+  return false;
+}
+function hhmm(t) { const d = new Date(t * 1000); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function dur(s) {
   s = Math.max(0, Math.round(Number(s) || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -348,15 +368,18 @@ async function pollList(now) {
   clearTimeout(listT);
   if (view !== "list") return;
   if (!document.hidden || now) {
-    try { renderList((await api("/api/peers")).peers || []); $("listmsg").textContent = ""; }
+    try { const r = await api("/api/peers"); NEWEST = r.newest || ""; renderList(r.peers || []); $("listmsg").textContent = ""; }
     catch (e) { if (view === "list") $("listmsg").textContent = "Can't reach MudPilot on the PC right now — retrying."; }
   }
   listT = setTimeout(pollList, 3000);
 }
-let lastList = "";
+let lastList = "", NEWEST = "";
 function renderList(peers) {
-  const sig = JSON.stringify(peers.map((p) => [p.folder, p.name, p.fresh, p.connected, p.in_game, p.in_combat,
-    p.walking, p.exp_hr, p.room_name, p.status, p.leader, p.hp, p.max_hp, p.ma, p.max_ma, p.hp_pct, p.ma_pct, p.port]));
+  const behind = peers.filter((p) => p.fresh && p.version && NEWEST && older(p.version, NEWEST));
+  $("updrow").hidden = !behind.length;
+  $("updnote").textContent = behind.length ? "MudPilot " + NEWEST + " is out — " + behind.map((p) => p.name || p.folder).join(", ") + (behind.length > 1 ? " are" : " is") + " behind" : "";
+  const sig = JSON.stringify([NEWEST].concat(peers.map((p) => [p.folder, p.name, p.fresh, p.connected, p.in_game, p.in_combat,
+    p.walking, p.exp_hr, p.room_name, p.status, p.leader, p.hp, p.max_hp, p.ma, p.max_ma, p.hp_pct, p.ma_pct, p.port, p.version])));
   if (sig === lastList && $("cards").childElementCount) return;    // unchanged: don't redraw under your finger
   lastList = sig;
   const box = $("cards");
@@ -367,7 +390,9 @@ function renderList(peers) {
     if (live) { total += Number(p.exp_hr) || 0; on++; }
     const c = el("div", "card" + (live ? "" : " off"));
     const r1 = el("div", "row");
-    r1.appendChild(el("span", "name", p.name || p.folder));
+    const nm = el("span", "name", p.name || p.folder);
+    if (p.fresh && p.version && NEWEST && older(p.version, NEWEST)) { const u = el("span", "upd", "update"); u.title = "on " + p.version; nm.appendChild(u); }
+    r1.appendChild(nm);
     const [pt, pc] = p.fresh ? pill(p) : ["closed", "bad"];
     const right = el("span", "pill " + pc, live && p.exp_hr ? fmt(p.exp_hr) + "/hr" : pt);
     r1.appendChild(right);
@@ -385,6 +410,16 @@ function renderList(peers) {
   }
   $("total").textContent = on ? on + " on · " + fmt(total) + "/hr" : "";
 }
+$("bupdall").addEventListener("click", async () => {
+  // one press: this MudPilot updates, and every other one here (and in its party) follows — updatesync.py
+  PEER = "";
+  $("bupdall").disabled = true;
+  try {
+    const r = await api("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: "update", v: "all" }) });
+    $("listmsg").textContent = r.ok ? "Updating — each one restarts at a safe moment and logs back in (2-3 min)." : (r.msg || "Didn't work.");
+  } catch (e) { $("listmsg").textContent = "Couldn't reach MudPilot."; }
+  setTimeout(() => { $("bupdall").disabled = false; }, 5000);
+});
 function openPeer(p) {
   if (!p.me && !p.port) { $("listmsg").textContent = (p.name || p.folder) + ": its phone page isn't on (tick it in that MudPilot's Settings)."; return; }
   PEER = p.me ? "" : p.folder;
@@ -448,7 +483,34 @@ function renderMe(d) {
     r.appendChild(el("span", "mut", "HP " + (m.hp ?? "?") + "% · MA " + (m.ma ?? "?") + "%"));
     p.appendChild(r);
   }
+  const a = d.acct || {};
+  if (a.parts && a.parts.length) {
+    p.appendChild(el("div", "k", a.label + ": " + a.parts.map(([k, v]) => k.replace("in a room, between steps", "between steps") + " " + v + "%").join(" · ")));
+    const b = el("div", "acct");
+    for (const [k, v] of a.parts) {
+      const i = el("i"); i.style.width = v + "%"; i.style.background = ACCT_COL[k] || "#555"; i.title = k + " " + v + "%";
+      b.appendChild(i);
+    }
+    p.appendChild(b);
+  }
+  const al = d.alerts || [];
+  if (al.length) {
+    const det = el("details");
+    if (alertsOpen) det.open = true;
+    det.addEventListener("toggle", () => { alertsOpen = det.open; });
+    det.appendChild(el("summary", "", "Alerts, last 24 h (" + al.length + ")" + " — newest " + hhmm(al[0][0])));
+    for (const [t, k, m] of al) {
+      const r = el("div", "al " + k);
+      r.appendChild(el("span", "t", hhmm(t)));
+      r.appendChild(el("span", "w", m));
+      det.appendChild(r);
+    }
+    p.appendChild(det);
+  }
 }
+let alertsOpen = false;
+const ACCT_COL = { "fighting": "#e0a030", "resting": "#4a90e2", "moving": "#5cb85c", "in a room, between steps": "#3f7a46",
+  "waiting on party": "#b05ec0", "not walking": "#555b66" };
 
 let seq = 0, scrT = 0, partialEl = null;
 const MAXLINES = 400;
@@ -530,12 +592,26 @@ function renderCtl(d) {
   const c = $("bconn");
   c.textContent = d.connected ? "Hang up" : "Connect";
   c.className = "small " + (d.connected ? "stop" : "go");
+  const u = $("bupd");
+  u.hidden = !d.can_update;
+  u.disabled = !!d.update;
+  u.textContent = d.update ? "Updating…" : d.newer ? "Update to " + d.newer : "Update";
+  u.className = "small" + (d.newer && !d.update ? " on" : "");
+  const l = $("blap");
+  l.hidden = !((d.walking && d.loop) || d.lap_stop);
+  l.textContent = d.lap_stop ? "Stopping after lap ✓" : "Stop after lap";
+  l.className = "small" + (d.lap_stop ? " on" : "");
+  $("brelog").hidden = !(d.connected && d.auto_reconnect);
+  u.title = d.update || "Install the newest MudPilot if there is one, then restart at a safe moment";
 }
 $("bstop").addEventListener("click", () => act(ME.walking || ME.planning ? "stop" : "rego"));
 $("bconn").addEventListener("click", () => {
   if (ME.connected) { if (confirm("Hang up " + (ME.name || "this character") + "? It stays offline until you Connect.")) act("hangup"); }
   else act("connect");
 });
+$("bupd").addEventListener("click", () => act("update"));
+$("blap").addEventListener("click", () => act("lapstop"));
+$("brelog").addEventListener("click", () => act("relog"));
 for (const x of $("combat").querySelectorAll("button")) x.addEventListener("click", () => act("combat", x.dataset.m));
 $("typeform").addEventListener("submit", async (ev) => {
   ev.preventDefault();

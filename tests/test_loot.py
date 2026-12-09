@@ -67,7 +67,14 @@ print("ALL PASS" if ok else "SOME FAILED")
 st.stash_room = "1/1"; s.state.set_room((1, 1)); st.stash_looted = True
 feed("[HP=600/MA=300]:Town Gates", "You notice 17 gold crowns, a mithril longsword here.", "Obvious exits: north, south")
 s.state.set_room((1, 1)); sent.clear(); s.bot._looted_seq = -1; s.bot.loot()
-check(f"doesn't pick its own stash back up ({sent})", not any(c.startswith("get") for c in sent))
+check(f"hidden stash: crowns lying in plain sight are picked up and hidden ({sent})",
+      "get 17 gold crowns" in sent and "hide 17 gold crowns" in sent and "get mithril longsword" not in sent)
+sent.clear(); s.bot._looted_seq = -1; s.bot.loot()
+check(f"…not again every look ({sent})", not any(c.startswith("get") for c in sent))
+st.stash_hide = False; s.bot._cool.pop("restash_(1, 1)_gold crown", None)
+sent.clear(); s.bot._looted_seq = -1; s.bot.loot()
+check(f"dropped stash: doesn't pick its own stash back up ({sent})", not any(c.startswith("get") for c in sent))
+st.stash_hide = True
 # per-loop stash, and never a 300-room trip
 s.state.coins["gold crown"] = 40
 s.state.set_room((1, 3))

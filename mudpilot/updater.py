@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 
 from . import netssl
@@ -59,6 +60,18 @@ def _asset_name(ver: str) -> str:
     return _asset_names(ver)[0]
 
 
+LATEST = {"ver": "", "t": 0.0}       # what GitHub's latest release was the last time anything here asked
+
+
+def newer() -> str:
+    """The newest release seen, when it's newer than this copy ('' otherwise)."""
+    v = LATEST.get("ver") or ""
+    try:
+        return v if v and vtuple(v) > vtuple(__version__) else ""
+    except Exception:
+        return ""
+
+
 def check(timeout=10) -> dict | None:
     """{'version', 'url' (release page), 'notes', 'asset' (zip URL for this system or None), 'size'} when GitHub has
     a newer release than this one; None when we're up to date. Raises on network trouble."""
@@ -67,6 +80,8 @@ def check(timeout=10) -> dict | None:
     with netssl.urlopen(req, timeout=timeout) as r:
         rel = json.load(r)
     ver = (rel.get("tag_name") or "").lstrip("vV")
+    if ver:
+        LATEST.update(ver=ver, t=time.time())       # (the phone page's "update available" badge)
     if not ver or vtuple(ver) <= vtuple(__version__):
         return None
     names = {a.get("name"): a for a in rel.get("assets") or []}

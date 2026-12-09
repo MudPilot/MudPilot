@@ -12,6 +12,8 @@ Sends run in the background and never hold up the game; at most one alert per ki
 """
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
 import urllib.request
@@ -50,14 +52,55 @@ def set_topic(topic: str) -> bool:
     return set_password(SECRET_USER, (topic or "").strip() or None)
 
 
+HISTORY_MAX = 40
+NOT_HISTORY = ("test", "control", "tune", "summary")
+
+
+def _history_file() -> str:
+    from . import config
+    return os.path.join(config.DATA_DIR, "alert_history.json")
+
+
 class Notifier:
     def __init__(self, session):
         self.s = session
         self._last: dict = {}
         self.last_result = ""
+        self.history = self._load_history()
+
+    # -- what happened lately (Dan, 2026-12-08: the phone page lists the last hang-ups, deaths, PvP, stops…).
+    #    Kept on disk so a restart (an update overnight) doesn't lose it; every alert, sent to ntfy or not.
+    @staticmethod
+    def _load_history() -> list:
+        try:
+            with open(_history_file(), encoding="utf-8") as f:
+                d = json.load(f)
+            return [x for x in d if isinstance(x, list) and len(x) == 3][-HISTORY_MAX:] if isinstance(d, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def note(self, kind: str, msg: str):
+        if kind in NOT_HISTORY:
+            return
+        now = time.time()
+        if self.history and self.history[-1][1:] == [kind, msg[:200]] and now - self.history[-1][0] < GAP:
+            return
+        self.history.append([round(now), kind, msg[:200]])
+        del self.history[:-HISTORY_MAX]
+        p = _history_file()
+        try:
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.history, f)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
 
     def send(self, kind: str, msg: str, force=False):
         cfg = self.s.settings
+        try:
+            self.note(kind, msg)
+        except Exception:
+            pass
         try:
             self.s.sounds.play(kind)
         except Exception:

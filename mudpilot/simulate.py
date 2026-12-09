@@ -499,7 +499,7 @@ def _window_cls():
             n = len(self.FIELDS) + 2
             ttk.Button(left, text="Simulate", style="Accent.TButton", command=self.run).grid(
                 row=n, column=0, columnspan=2, sticky="we", pady=(8, 0))
-            ttk.Label(left, text="Filled from 'stat', your weapon and the Spells tab. Rough: party members count as "
+            ttk.Label(left, text="Filled from 'stat', your weapon and the Combat tab. Rough: party members count as "
                                  "copies of you; rest rates are estimates.", style="Muted.TLabel",
                       wraplength=240).grid(row=n + 1, column=0, columnspan=2, sticky="w", pady=(4, 0))
             self.d = d

@@ -21,7 +21,7 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • Path builder (Window menu): build paths and loops from the map without walking them, saved as normal .mp files.
 • Record Path / Record Loop on the map: walk it once and save it.
 • Rego carries on with what you were doing. Moving by hand (keypad, typing a direction) pauses the loop until you click Rego.
-• Dark rooms: Settings → Other → "Ready a carried light…" lights a torch or lantern from your pack before the walk goes into a room too dark to see in, puts it away where it's light enough, lights a spare when one burns out, and buys more at the end of a lap when you run short.
+• Dark rooms: Settings → Moving → "Ready a carried light…" lights a torch or lantern from your pack before the walk goes into a room too dark to see in, puts it away where it's light enough, lights a spare when one burns out, and buys more at the end of a lap when you run short.
 • Lair camping: Paths → Camp lairs. Mark the lairs (Add this room, type a map/room, or Game Data → Rooms → Add to Camp lairs) and Start camping. MudPilot waits in the room next to each lair and steps in as it comes back — never early — fights, loots and goes on to the next one: the closest that's back, else the one back soonest. Respawn times come from MME's room Delay (Stock: from the last kill; Paradigm: from your last entry) until MudPilot has timed a lair itself. Bank, stash, sell and train trips go between lairs and come back to camping; a dropped line carries on with the clocks kept. Stop (or '@camp stop') ends it; it never starts on a follower ('@camp start' / '@camp list' from a party member)."""),
 
     ("Combat and spells", """\
@@ -45,10 +45,10 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • Window → Stat & mana-regen breakpoints shows the rolls where your mana tick actually goes up. Set the reroll target on one of those: anything in between buys no extra mana."""),
 
     ("Resting and healing", """\
-• Combat / Health tabs: rest below an HP %, meditate below a mana %, heal and run at an HP %.
+• Heal & rest tab: rest below an HP %, meditate below a mana %, heal and run at an HP %.
 • Pre-rest / post-rest and pre-med / post-med gear swaps, as in MegaMUD.
 • In a party the leader waits for hurt members; followers send @wait with a reason and @ok when ready. A healer checks the party ('par') straight after a heal so it can heal again quickly.
-• Poison, blindness, disease and being held get their cures (Spells tab). "You are too sick to rest!" holds rests off instead of spamming them."""),
+• Poison, blindness, disease and being held get their cures (Heal & rest tab). "You are too sick to rest!" holds rests off instead of spamming them."""),
 
     ("Loot, Auto-get and Auto-stash", """\
 • Loot tab: which coins to pick up (and when to stop picking up copper and silver), items to loot, never-get items.

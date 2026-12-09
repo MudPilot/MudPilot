@@ -42,7 +42,7 @@ QUICK_BUTTONS = (
                               "everything). Alt+S flips Sneak by ↔ Run"), ("auto_preattack", "PreAttack", "Cast the pre-attack spell first"),
     ("auto_nuke", "Nuke", "Area attack spells (from the 'at least N monsters' on Settings → Combat)"), ("auto_heal", "Heal", "Heal spell below the heal %"),
     ("auto_rest", "Rest", "Rest / meditate below the rest %"), ("auto_bless", "Bless", "Keep bless spells up"),
-    ("auto_light", "Light", "Light up dark rooms (Health tab: light command)"),
+    ("auto_light", "Light", "Light up dark rooms (Moving tab: light command)"),
     ("loot_cash", "Cash", "Pick up coins"), ("auto_loot", "Get", "Pick up the items on the Loot tab"),
     ("eco_travel", "Eco", "Travelling somewhere (Go to / a path that isn't a loop): walk past small fry that can't "
                           "hurt you; still fight anything worth the exp or that hits hard"),
@@ -60,8 +60,10 @@ QUICK_BUTTONS = (
                                "looting or party replies. Low-HP / PvP hang-ups still work"),
 )
 MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search")
-SETTINGS_TABS = ("General", "BBS", "Health", "Spells", "Combat", "Bless", "Loot", "Party", "PvP", "Responses",
-                 "Talk", "Phone alerts", "Auto-roam", "Events", "Other")
+SETTINGS_TABS = ("General", "BBS", "Heal & rest", "Combat", "Bless", "Loot", "Party", "Moving", "PvP", "Responses",
+                 "Talk", "Phone alerts", "Events", "Other")
+# Old tab names (before the 12-08 tidy) → where those settings live now: guides, show_tab and old links keep working
+OLD_TABS = {"Health": "Heal & rest", "Spells": "Heal & rest", "Auto-roam": "Moving", "Remote": "Talk"}
 
 
 def split_commands(cmd: str, sp: str = ";") -> list:
@@ -753,7 +755,8 @@ class App:
             w = ttk.Spinbox(parent, from_=frm, to=to, textvariable=self._var(key), width=width)
         else:
             w = ttk.Entry(parent, textvariable=self._var(key), width=width)
-        w.grid(row=r, column=1, sticky="we", pady=3)
+        # sticky "w", not "we": a box as wide as the window for a 2-digit number was just noise (Dan, 12-08)
+        w.grid(row=r, column=1, sticky="w", pady=3)
         if tip:
             Tip(w, tip)
         if hint:
@@ -1000,7 +1003,7 @@ class App:
             else:
                 tv.insert("", "end", text="   (its rooms aren't matched to the map yet)", tags=("part",))
             head.configure(text=note + "Double-click a place to see it on the map. Pick one and mark it not safe: it goes on your avoid list (Settings → "
-                                       "Other → Routing — asked before going through) and the way there is worked "
+                                       "Moving → Routing — asked before going through) and the way there is worked "
                                        "out again. A loop's own rooms are fixed — pick another loop if they're the problem.")
 
         def picked():
@@ -1021,7 +1024,7 @@ class App:
                 if name.lower() not in [x.lower() for x in lst]:
                     lst.append(name)
                 cfg.avoid_names = lst
-                self.add_log(f"Routing: '{name}' marked not safe — routes keep out of it (Settings → Other → Routing)")
+                self.add_log(f"Routing: '{name}' marked not safe — routes keep out of it (Settings → Moving → Routing)")
             else:
                 lst = list(cfg.avoid_rooms or [])
                 key = f"{k[0]}/{k[1]}"
@@ -1160,7 +1163,7 @@ class App:
 
     def _combat_tab(self, nb):
         f = ttk.Frame(nb, padding=10)
-        f.columnconfigure(1, weight=1)
+        f.columnconfigure(3, weight=1)
         r = 0
         ttk.Label(f, text="Engage rules", style="Head.TLabel").grid(row=r, column=0, sticky="w"); r += 1
         self._row(f, r, "Attack only if mobs ≥", "min_mobs", to=20, hint="minimum attackable mobs in room"); r += 1
@@ -1252,11 +1255,10 @@ class App:
 
     def _spells_tab(self, nb):
         f = ttk.Frame(nb, padding=(10, 0, 10, 10))
-        f.columnconfigure(1, weight=1)
+        f.columnconfigure(3, weight=1)
         r = 0
         ttk.Label(f, text="Spell choice", style="Head.TLabel").grid(row=r, column=0, sticky="w", pady=(14, 0)); r += 1
-        self._check(f, "auto_spells", "Choose spells automatically from every attack spell I know").grid(
-            row=r, column=0, columnspan=3, sticky="w"); r += 1
+        # ('Choose spells automatically' is the tick under Combat spells above — it was on this tab twice)
         kf = ttk.Frame(f)
         kf.grid(row=r, column=0, columnspan=3, sticky="we", pady=(0, 4)); r += 1
         self.sp_known = ttk.Label(kf, text="", style="Muted.TLabel", wraplength=470, justify="left")
@@ -1364,8 +1366,8 @@ class App:
         # was that box, so Options → Map / Paths / Bosses / Stats did nothing)
         names = ["Map", "Paths", "Combat", "Spells", "Bless", "Events", "Chat", "Bosses", "Remote", "Stats", "Log"]
         name = names[i] if isinstance(i, int) and i < len(names) else i
-        if name in SETTINGS_TABS or name in ("Remote",):
-            self.open_settings("Talk" if name == "Remote" else name)
+        if name in SETTINGS_TABS or name in OLD_TABS:
+            self.open_settings(name)
             return
         if name == "Chat" and self.s.settings.dock_chat:
             self.docked_chat.entry.focus_set()
@@ -1396,9 +1398,8 @@ class App:
         self.settings_tabs["Basic"] = t
         nb.add(ttk.Frame(nb), text="Advanced ›", state="disabled")
         nb.bind("<<NotebookTabChanged>>", lambda e: [f() for f in getattr(self, "_basic_refresh", [])], add="+")
-        builders = {"General": self._general_tab, "BBS": self._bbs_tab, "Health": self._health_tab,
-                    "Combat": self._combat_all_tab, "Spells": self._heal_spells_tab,
-                    "Auto-roam": self._roam_tab, "Responses": self._responses_tab, "Bless": self._bless_tab,
+        builders = {"General": self._general_tab, "BBS": self._bbs_tab, "Heal & rest": self._heal_rest_tab,
+                    "Combat": self._combat_all_tab, "Moving": self._moving_tab, "Responses": self._responses_tab, "Bless": self._bless_tab,
                     "Loot": self._loot_tab, "PvP": self._pvp_tab, "Party": self._party_tab, "Other": self._other_tab, "Talk": self._remote_tab, "Events": self._events_tab,
                     "Phone alerts": self._alerts_tab}
         for name in SETTINGS_TABS:
@@ -1498,47 +1499,11 @@ class App:
         self.root.lift()                             # its own MudPilot right behind it
         w.deiconify()
         w.lift()
+        tab = OLD_TABS.get(tab, tab)
         if tab and tab in self.settings_tabs:
             self.settings_nb.select(self.settings_tabs[tab])
         self._sp_key = None
         self.refresh_spell_table()
-
-    def _heal_spells_tab(self, nb):
-        """MegaMUD's Spells tab: healing / regeneration, cures and other spells."""
-        f = ttk.Frame(nb, padding=12)
-        hl = ttk.LabelFrame(f, text="Healing / regeneration", padding=8)
-        hl.grid(row=0, column=0, sticky="nsew")
-        ot = ttk.LabelFrame(f, text="Other spells", padding=8)
-        ot.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        rows = (("Minor heal", "heal_cmd", "heal_pct"), ("Major heal", "major_heal_cmd", "major_heal_pct"))
-        ttk.Label(hl, text="spell", style="Muted.TLabel").grid(row=0, column=1, sticky="w")
-        ttk.Label(hl, text="below HP %", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
-        for i, (lbl, k, pk) in enumerate(rows, start=1):
-            ttk.Label(hl, text=lbl).grid(row=i, column=0, sticky="w", pady=2)
-            ttk.Entry(hl, textvariable=self._var(k), width=12).grid(row=i, column=1, sticky="w", padx=4)
-            ttk.Spinbox(hl, from_=1, to=100, width=5, textvariable=self._var(pk)).grid(row=i, column=2, sticky="w")
-        for i, (lbl, k, hint) in enumerate((("HP regen", "hp_regen_cmd", "cast when you rest"),
-                                            ("Mana regen", "ma_regen_cmd", "cast when you meditate"),
-                                            ("When HP full", "hp_full_cmd", "cast once at full HP"),
-                                            ("When mana full", "ma_full_cmd", "cast once at full mana")), start=3):
-            ttk.Label(hl, text=lbl).grid(row=i, column=0, sticky="w", pady=2)
-            ttk.Entry(hl, textvariable=self._var(k), width=12).grid(row=i, column=1, sticky="w", padx=4)
-            ttk.Label(hl, text=hint, style="Muted.TLabel").grid(row=i, column=2, sticky="w")
-        for i, (lbl, k) in enumerate((("Cure blindness", "cure_blind_cmd"), ("Cure poison", "cure_poison_cmd"),
-                                      ("Cure disease", "cure_disease_cmd"), ("Freedom", "freedom_cmd"),
-                                      ("Room light", "light_cmd"))):
-            ttk.Label(ot, text=lbl).grid(row=i, column=0, sticky="w", pady=2)
-            ttk.Entry(ot, textvariable=self._var(k), width=14).grid(row=i, column=1, sticky="w", padx=4)
-        for j, (k, t) in enumerate((("cures_first", "Cures before minor heal"), ("ignore_poison", "Ignore poison"),
-                                    ("ignore_blindness", "Ignore blindness"), ("ignore_confusion", "Ignore confusion"),
-                                    ("party_cures", "Cure party members too (poison from 'par', '@blind' etc.)"),
-                                    ("report_conditions", "In a party, say '@blind' / '@held' when I can't cure it"))):
-            self._check(ot, k, t).grid(row=6 + j, column=0, columnspan=2, sticky="w")
-        ttk.Label(f, text="Type the spell's short command (mihe, mahe, cure…). Heals are cast when the Heal button is on; "
-                          "cures when the game says you're poisoned, blind, diseased or held. Bless spells and their "
-                          "timers are on the Bless tab; party heals on the Party tab.",
-                  style="Muted.TLabel", wraplength=700, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        return f
 
     def _responses_tab(self, nb):
         """Messages / Responses: team commands like 'br nuke', 'br bs Bob' — and track alerts."""
@@ -1668,9 +1633,10 @@ class App:
         ttk.Button(b, text="OK", style="Accent.TButton", command=ok).pack(side="left", padx=4)
         ttk.Button(b, text="Cancel", command=d.destroy).pack(side="left")
 
-    def _roam_tab(self, nb):
-        """MegaMUD's Auto-roam: which exits to wander through, which doors to open, room commands."""
-        f = ttk.Frame(nb, padding=12)
+    def _roam_box(self, nb):
+        """MegaMUD's Auto-roam: which exits to wander through, which doors to open, room commands (a section of the
+        Moving tab since 12-08)."""
+        f = ttk.Frame(nb)
         grid = (("NW", 0, 0), ("N", 0, 1), ("NE", 0, 2), ("W", 1, 0), ("E", 1, 2), ("SW", 2, 0), ("S", 2, 1), ("SE", 2, 2))
         self.roam_vars = {}
         for col, (title, key) in enumerate((("Move", "roam_dirs"), ("Open doors", "roam_open_dirs"))):
@@ -1686,7 +1652,7 @@ class App:
         f.columnconfigure(2, weight=1)
         ttk.Label(sr, text="One per line:  map/room = commands   e.g.  3/606 = ring bell^Mn",
                   style="Muted.TLabel").pack(anchor="w")
-        self.roam_text = tk.Text(sr, height=8, width=40, background="#0f1318", foreground=TEXT, insertbackground=TEXT,
+        self.roam_text = tk.Text(sr, height=5, width=40, background="#0f1318", foreground=TEXT, insertbackground=TEXT,
                                  borderwidth=0, font=("Consolas", 10))
         self.roam_text.pack(fill="both", expand=True, pady=4)
         self.roam_text.insert("1.0", "\n".join(f"{x.get('room')} = {x.get('cmd')}" for x in self.s.settings.roam_rooms or []))
@@ -1696,7 +1662,7 @@ class App:
         ttk.Button(b, text="Start auto-roaming", style="Accent.TButton", command=self.start_roam).pack(side="left")
         ttk.Button(b, text="Stop", command=self.stop_bot).pack(side="left", padx=6)
         ttk.Label(f, text="Auto-roam wanders through the ticked exits (never straight back unless it's the only way), "
-                          "fighting, resting and looting as usual. General tab → Default task can start it on connect.",
+                          "fighting, resting and looting as usual. General tab → Initial can start it on connect.",
                   style="Muted.TLabel", wraplength=700, justify="left").grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
         return f
 
@@ -1836,6 +1802,11 @@ class App:
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
             except Exception:
                 pass                                   # Windows 10: no title bar colour — the strip still shows
+
+    def _skip_rest_click(self):
+        from . import uilog
+        uilog.you("clicked ⏩ (skip the rest)")
+        self.s.bot.skip_rest()
 
     # ------------------------------------------------------------ toolbar order (drag a button to move it)
     def _toolbar_keys(self):
@@ -1990,7 +1961,7 @@ class App:
 
     def _bbs_tab(self, nb):
         f = ttk.Frame(nb, padding=12)
-        f.columnconfigure(1, weight=1)
+        f.columnconfigure(3, weight=1)
         r = 0
         self._row(f, r, "BBS host", "host", kind="entry", width=28, hint="name or IP, no telnet://"); r += 1
         self._row(f, r, "Port", "port", to=65535, hint="usually 23"); r += 1
@@ -2117,40 +2088,84 @@ class App:
         st.save()
         self.bbs_pw_note.configure(text="saved" if ok else "couldn't save (keyring missing) — used for this session only")
 
-    def _health_tab(self, nb):
-        """MegaMUD layout: mana on the left, health on the right. Each % shows what it is right now
-        (e.g. 40% = 187 MA · 2 casts of eart), so you can make sure you can still area-cast 3 times."""
+    def _pct_row(self, parent, r, label, key, kind):
+        """A % spinbox with what it is right now beside it ('= 187 MA of 466')."""
+        ttk.Label(parent, text=label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+        ttk.Spinbox(parent, from_=0, to=100, width=5, textvariable=self._var(key)).grid(row=r, column=1, sticky="w")
+        lab = ttk.Label(parent, text="", style="Muted.TLabel")
+        lab.grid(row=r, column=2, sticky="w", padx=8)
+        self._pct_labels.append((lab, key, kind))
+        self._var(key).trace_add("write", lambda *a: self._pct_refresh())
+
+    def _heal_rest_tab(self, nb):
+        """Everything about healing and resting on one page (Dan, 12-08: "all the heal/rest stuff onto one page"):
+        what used to be split over the Health and Spells tabs, plus 'rest outside lair rooms' and 'hide while
+        resting'. Each setting is shown once (heal_cmd / regen spells / light used to be on both tabs)."""
         f = ttk.Frame(nb, padding=12)
         f.columnconfigure(0, weight=1)
         f.columnconfigure(1, weight=1)
         self._pct_labels = []
-        ma = ttk.LabelFrame(f, text="Mana", padding=8)
-        ma.grid(row=0, column=0, sticky="nsew")
-        hp = ttk.LabelFrame(f, text="Health", padding=8)
-        hp.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-
-        def pct_row(parent, r, label, key, kind):
-            ttk.Label(parent, text=label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
-            ttk.Spinbox(parent, from_=0, to=100, width=5, textvariable=self._var(key)).grid(row=r, column=1, sticky="w")
-            lab = ttk.Label(parent, text="", style="Muted.TLabel")
-            lab.grid(row=r, column=2, sticky="w", padx=8)
-            self._pct_labels.append((lab, key, kind))
-            self._var(key).trace_add("write", lambda *a: self._pct_refresh())
-
-        pct_row(ma, 0, "Rest below MA %", "rest_below_ma", "ma")
-        pct_row(ma, 1, "Rest until MA %", "rest_until_ma", "ma")
-        # Dan: the heal mana lines sit with the rest lines (0 = heal at any mana)
-        pct_row(ma, 2, "Heal in a fight above MA %", "heal_min_ma_fight", "ma")
-        pct_row(ma, 3, "Heal out of a fight above MA %", "heal_min_ma_rest", "ma")
-        self._check(ma, "use_meditate", "Meditate when only mana is low").grid(row=4, column=0, columnspan=2, sticky="w")
-        ttk.Entry(ma, textvariable=self._var("meditate_cmd"), width=8).grid(row=4, column=2, sticky="w", padx=8)
-        ttk.Label(ma, text="Mana regen spell").grid(row=5, column=0, sticky="w", pady=3)
-        ttk.Entry(ma, textvariable=self._var("ma_regen_cmd"), width=8).grid(row=5, column=1, sticky="w")
-        ttk.Label(ma, text="cast when you rest for mana", style="Muted.TLabel").grid(row=5, column=2, sticky="w", padx=8)
-        fx = ttk.Frame(ma)
-        fx.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        # (Grimor, 12-02: "Far too much horizontal white space" — one-line hints set the whole tab's width; the
-        #  long explanations went into hover tips)
+        # --- Heal (left) · Cures (right)
+        hl = ttk.LabelFrame(f, text="Heal (Heal button on)", padding=8)
+        hl.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(hl, text="spell", style="Muted.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(hl, text="below HP %", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
+        for i, (lbl, k, pk) in enumerate((("Minor heal", "heal_cmd", "heal_pct"),
+                                          ("Major heal", "major_heal_cmd", "major_heal_pct")), start=1):
+            ttk.Label(hl, text=lbl).grid(row=i, column=0, sticky="w", pady=2, padx=(0, 8))
+            ttk.Entry(hl, textvariable=self._var(k), width=10).grid(row=i, column=1, sticky="w", padx=(0, 6))
+            ttk.Spinbox(hl, from_=1, to=100, width=5, textvariable=self._var(pk)).grid(row=i, column=2, sticky="w")
+        mh = ttk.Frame(hl)
+        mh.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(mh, text="Only heal when mana is above", style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+        self._pct_row(mh, 1, "  in a fight, MA %", "heal_min_ma_fight", "ma")
+        self._pct_row(mh, 2, "  out of a fight, MA %", "heal_min_ma_rest", "ma")
+        ttk.Label(hl, text="Party heals: Party tab.", style="Muted.TLabel").grid(row=4, column=0, columnspan=4,
+                                                                                 sticky="w", pady=(4, 0))
+        ot = ttk.LabelFrame(f, text="Cures", padding=8)
+        ot.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        for i, (lbl, k) in enumerate((("Cure blindness", "cure_blind_cmd"), ("Cure poison", "cure_poison_cmd"),
+                                      ("Cure disease", "cure_disease_cmd"), ("Freedom (held)", "freedom_cmd"))):
+            ttk.Label(ot, text=lbl).grid(row=i, column=0, sticky="w", pady=2, padx=(0, 8))
+            ttk.Entry(ot, textvariable=self._var(k), width=10).grid(row=i, column=1, sticky="w")
+        for j, (k, t) in enumerate((("cures_first", "Cures before minor heal"), ("ignore_poison", "Ignore poison"),
+                                    ("ignore_blindness", "Ignore blindness"), ("ignore_confusion", "Ignore confusion"),
+                                    ("party_cures", "Cure party members too (poison from 'par', '@blind' etc.)"),
+                                    ("report_conditions", "In a party, say '@blind' / '@held' when I can't cure it"))):
+            self._check(ot, k, t).grid(row=5 + j, column=0, columnspan=2, sticky="w")
+        # --- Rest (left) · Regen spells (right)
+        rp = ttk.LabelFrame(f, text="Rest (Rest button on)", padding=8)
+        rp.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
+        self._pct_row(rp, 0, "Rest below HP %", "rest_below_hp", "hp")
+        self._pct_row(rp, 1, "Rest until HP %", "rest_until_hp", "hp")
+        self._pct_row(rp, 2, "Rest below MA %", "rest_below_ma", "ma")
+        self._pct_row(rp, 3, "Rest until MA %", "rest_until_ma", "ma")
+        ttk.Label(rp, text="Rest command").grid(row=4, column=0, sticky="w", pady=3)
+        ttk.Entry(rp, textvariable=self._var("rest_cmd"), width=8).grid(row=4, column=1, sticky="w")
+        self._check(rp, "use_meditate", "Meditate when only mana is low").grid(row=5, column=0, sticky="w")
+        ttk.Entry(rp, textvariable=self._var("meditate_cmd"), width=8).grid(row=5, column=1, sticky="w")
+        ttk.Label(rp, text="Hide command").grid(row=6, column=0, sticky="w", pady=3)
+        ttk.Entry(rp, textvariable=self._var("hide_cmd"), width=8).grid(row=6, column=1, sticky="w")
+        ttk.Label(rp, text="when Hide is on", style="Muted.TLabel").grid(row=6, column=2, sticky="w", padx=8)
+        ttk.Label(rp, text="Rest outside lair rooms").grid(row=7, column=0, sticky="w", pady=3)
+        ttk.Spinbox(rp, from_=0, to=10, width=5, textvariable=self._var("safe_rest_steps")).grid(row=7, column=1, sticky="w")
+        sr_l = ttk.Label(rp, text="steps on at most (0 = rest wherever)", style="Muted.TLabel")
+        sr_l.grid(row=7, column=2, sticky="w", padx=8)
+        Tip(sr_l, "On a loop, walk up to this many steps on to rest outside a lair room — nothing spawns on you mid-rest.")
+        self._mana_casts = ttk.Label(rp, text="", style="Muted.TLabel", justify="left", wraplength=360)
+        self._mana_casts.grid(row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        rg = ttk.LabelFrame(f, text="Regen spells", padding=8)
+        rg.grid(row=1, column=1, sticky="nsew", padx=(10, 0), pady=(10, 0))
+        for i, (lbl, k, hint) in enumerate((("HP regen", "hp_regen_cmd", "cast when you rest"),
+                                            ("Mana regen", "ma_regen_cmd", "cast when you meditate"),
+                                            ("When HP full", "hp_full_cmd", "cast once at full HP"),
+                                            ("When mana full", "ma_full_cmd", "cast once at full mana"))):
+            ttk.Label(rg, text=lbl).grid(row=i, column=0, sticky="w", pady=2, padx=(0, 8))
+            ttk.Entry(rg, textvariable=self._var(k), width=10).grid(row=i, column=1, sticky="w")
+            ttk.Label(rg, text=hint, style="Muted.TLabel").grid(row=i, column=2, sticky="w", padx=8)
+        fx = ttk.Frame(rg)
+        fx.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        # (Grimor, 12-02: "Far too much horizontal white space" — long explanations live in hover tips)
         rg_tip = ("Your class's mana regen spell (flux / ntap / nity): MudPilot recasts it whenever its regen rate "
                   "drops below the minimum you set.")
         rg_btn = ttk.Button(fx, text="Keep mana regen up…",
@@ -2160,31 +2175,21 @@ class App:
         rg_lab.pack(side="left")
         Tip(rg_btn, rg_tip)
         Tip(rg_lab, rg_tip)
-        self._mana_casts = ttk.Label(ma, text="", style="Muted.TLabel", justify="left", wraplength=360)
-        self._mana_casts.grid(row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        r = 0
-        ttk.Label(hp, text="Heal command").grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
-        ttk.Entry(hp, textvariable=self._var("heal_cmd"), width=10).grid(row=r, column=1, sticky="w"); r += 1
-        pct_row(hp, r, "Heal below HP %", "heal_pct", "hp"); r += 1
-        pct_row(hp, r, "Rest below HP %", "rest_below_hp", "hp"); r += 1
-        pct_row(hp, r, "Rest until HP %", "rest_until_hp", "hp"); r += 1
-        pct_row(hp, r, "Run below HP %", "run_pct", "hp"); r += 1
+        # --- When it goes wrong
+        hp = ttk.LabelFrame(f, text="When it goes wrong", padding=8)
+        hp.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        self._pct_row(hp, 0, "Run below HP %", "run_pct", "hp")
         hg = ttk.Frame(hp)
-        hg.grid(row=r, column=0, columnspan=3, sticky="w", pady=(4, 0)); r += 1
+        hg.grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self._check(hg, "hangup_low_hp", "Hang up below").pack(side="left")
         ttk.Spinbox(hg, from_=1, to=99, width=4, textvariable=self._var("hangup_hp_pct")).pack(side="left", padx=4)
-        ttk.Label(hg, text="%").pack(side="left")
+        ttk.Label(hg, text="% HP").pack(side="left")
         lab = ttk.Label(hg, text="", style="Muted.TLabel")
         lab.pack(side="left", padx=8)
         self._pct_labels.append((lab, "hangup_hp_pct", "hp"))
         self._var("hangup_hp_pct").trace_add("write", lambda *a: self._pct_refresh())
-        ttk.Label(hp, text="HP regen spell").grid(row=r, column=0, sticky="w", pady=3)
-        ttk.Entry(hp, textvariable=self._var("hp_regen_cmd"), width=8).grid(row=r, column=1, sticky="w")
-        ttk.Label(hp, text="cast when you rest", style="Muted.TLabel").grid(row=r, column=2, sticky="w", padx=8); r += 1
-        ttk.Label(hp, text="Rest command").grid(row=r, column=0, sticky="w", pady=3)
-        ttk.Entry(hp, textvariable=self._var("rest_cmd"), width=8).grid(row=r, column=1, sticky="w"); r += 1
         dth = ttk.Frame(hp)
-        dth.grid(row=r, column=0, columnspan=3, sticky="w", pady=(4, 0)); r += 1
+        dth.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
         die_tip = ("Either way MudPilot never walks the loop again by itself after a death, and your phone "
                    "alert says where you died and what killed you.")
         die_lab = ttk.Label(dth, text="If I die:")
@@ -2194,62 +2199,25 @@ class App:
             rb = ttk.Radiobutton(dth, text=txt, value=val, variable=self._var("death_action"))
             rb.pack(side="left", padx=px)
             Tip(rb, die_tip)
-        ttk.Label(hp, text="Run 0 = never run. Alt+H hangs up by hand.", style="Muted.TLabel").grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        sw = ttk.LabelFrame(f, text="Rest / meditate commands (gear swaps)", padding=8)
-        sw.grid(row=1, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        sw.columnconfigure(1, weight=1)
-        sw.columnconfigure(3, weight=1)
-        self._check(sw, "rest_swap_on", "Rest").grid(row=0, column=0, sticky="w")
-        self._check(sw, "med_swap_on", "Meditate").grid(row=0, column=2, sticky="w", padx=(12, 0))
-        for i, (lbl, key, col) in enumerate((("Pre-rest", "pre_rest_cmd", 0), ("Post-rest", "post_rest_cmd", 0),
-                                             ("Pre-med", "pre_med_cmd", 2), ("Post-med", "post_med_cmd", 2))):
-            row = 1 + i % 2
-            ttk.Label(sw, text=lbl).grid(row=row, column=col, sticky="w", padx=(12 if col else 0, 6), pady=2)
-            ttk.Entry(sw, textvariable=self._var(key), width=26).grid(row=row, column=col + 1, sticky="we", pady=2)
-        ttk.Label(sw, text="^M separates commands, e.g. eq sparkling ring^Mremove platinum ring",
-                  style="Muted.TLabel").grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(hp, text="Run 0 = never run. Alt+H hangs up by hand. Other hang-ups: PvP tab.",
+                  style="Muted.TLabel").grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        # --- Gear swaps for resting
+        sw = ttk.LabelFrame(f, text="Rest / meditate gear", padding=8)
+        sw.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
         self._check(sw, "auto_regen_gear", "Auto regen gear: put on the best HP regen (rest) / mana regen (meditate) "
                                            "gear in my pack, my fighting gear back after").grid(
-            row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(sw, text="Picks from MME's item stats and your inventory — no commands to keep up to date. Use the "
-                           "boxes above only for anything else (they run after it).",
-                  style="Muted.TLabel", wraplength=560).grid(row=5, column=0, columnspan=4, sticky="w")
-        stl = ttk.LabelFrame(f, text="Stealth / light", padding=8)
-        stl.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        ttk.Label(stl, text="Sneak").grid(row=3, column=0, sticky="w", pady=3)
-        ttk.Combobox(stl, textvariable=self._var("sneak_mode"), values=("smart", "always"), width=8,
-                     state="readonly").grid(row=3, column=1, sticky="w")
-        ttk.Label(stl, text="smart = only into lair rooms (or when solo) — saves a command every step",
-                  style="Muted.TLabel").grid(row=3, column=2, sticky="w", padx=8)
-        ttk.Label(stl, text="Sneak by: click the toolbar's Combat button (Fight → Sneak by → Run) or Alt+S. It sneaks "
-                            "every step and walks past monsters; it fights when the sneak breaks, one sees hidden or "
-                            "something attacks — unless the room would cost more than 60% of your HP (the same check "
-                            "Go to uses for lairs), then it keeps running.", style="Muted.TLabel", wraplength=640
-                  ).grid(row=4, column=0, columnspan=3, sticky="w", pady=3)
-        lp = ttk.LabelFrame(f, text="On a loop", padding=8)
-        lp.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        self._row(lp, 0, "Rest outside lair rooms: walk up to", "safe_rest_steps", to=10, width=4,
-                  hint="steps on (0 = rest wherever) — nothing spawns on you mid-rest")
-        self._row(lp, 1, "Wait in an empty lair up to", "lair_wait_secs", to=120, width=4,
-                  hint="seconds for it to fill (0 = keep walking)")
-        pc = ttk.Frame(lp)
-        pc.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        self._check(pc, "lair_pace", "Lair pacing: if the next lair won't have refilled yet (due within").pack(side="left")
-        ttk.Spinbox(pc, from_=5, to=300, width=4, textvariable=self._var("lair_pace_max")).pack(side="left", padx=4)
-        ttk.Label(pc, text="s) and I'm not full, rest here meanwhile").pack(side="left")
-        ttk.Label(lp, text="Refill times are learned per lair as you loop (Paths → More → Loop stats shows stocked vs "
-                           "empty lairs).", style="Muted.TLabel", wraplength=560).grid(row=3, column=0, columnspan=3, sticky="w")
-        sc = ttk.Frame(lp)
-        sc.grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        sw_tip = ("Someone clearing the lairs just ahead of me: no refill waits until I've caught up (up to this "
-                  "many seconds), then we share their rooms.")
-        Tip(self._check(sc, "scripter_wait", "Someone clearing lairs ahead: catch up (up to"), sw_tip).w.pack(side="left")
-        ttk.Spinbox(sc, from_=30, to=900, width=4, textvariable=self._var("scripter_wait_max")).pack(side="left", padx=4)
-        ttk.Label(sc, text="s), then share").pack(side="left")
-        st_ = self._check(lp, "scripter_trail", "…or trail them inside my loop (leader / solo)")
-        st_.grid(row=5, column=0, columnspan=3, sticky="w")
-        Tip(st_, "Go where they go and take the kills — only inside my loop's rooms, never following them out of it.")
+            row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(sw, text="Picks from MME's item stats and your inventory. The boxes below are only for anything "
+                           "else (they run after it); ^M separates commands, e.g. eq sparkling ring^Mremove platinum ring",
+                  style="Muted.TLabel", wraplength=560).grid(row=1, column=0, columnspan=4, sticky="w", pady=(0, 4))
+        self._check(sw, "rest_swap_on", "Rest").grid(row=2, column=0, sticky="w")
+        self._check(sw, "med_swap_on", "Meditate").grid(row=2, column=2, sticky="w", padx=(12, 0))
+        for i, (lbl, key, col) in enumerate((("Pre-rest", "pre_rest_cmd", 0), ("Post-rest", "post_rest_cmd", 0),
+                                             ("Pre-med", "pre_med_cmd", 2), ("Post-med", "post_med_cmd", 2))):
+            row = 3 + i % 2
+            ttk.Label(sw, text=lbl).grid(row=row, column=col, sticky="w", padx=(12 if col else 0, 6), pady=2)
+            ttk.Entry(sw, textvariable=self._var(key), width=26).grid(row=row, column=col + 1, sticky="w", pady=2)
+        # --- Smarter resting
         rs = ttk.LabelFrame(f, text="Smarter resting", padding=8)
         rs.grid(row=4, column=0, columnspan=2, sticky="we", pady=(10, 0))
         c_ = self._check(rs, "rest_up_on_tick", "Get up on the tick when only a sliver short of 'rest until'")
@@ -2267,31 +2235,27 @@ class App:
         Tip(c_, mt_tip)
         ttk.Spinbox(mt, from_=0, to=50, width=4, textvariable=self._var("mana_throttle_band")).pack(side="left", padx=4)
         Tip(ttk.Label(mt, text="% above 'Rest below MA'"), mt_tip).w.pack(side="left")
-        self._regen_lbl = ttk.Label(rs, text="", style="Muted.TLabel")
-        self._regen_lbl.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._check(rs, "rest_on_tick", "Solo: meditate for the server's mana tick when mana's just over the rest "
+                    "line (sits ~2 s, gets up on the tick)").grid(row=3, column=0, columnspan=3, sticky="w")
+        self._check(rs, "rest_on_tick_walk", "Under the mana line: walk on till the tick's ~2 s off, then sit "
+                    "(test: a fight often catches the tick)").grid(row=4, column=0, columnspan=3, sticky="w")
         sm = ttk.Frame(rs)
-        sm.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        sm.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
         c_ = self._check(sm, "smart_rest", "Smart resting: quickest way back (heal at once under")
         c_.pack(side="left")
         Tip(c_, "Picks the quickest way back to full: rest, meditate + heal command, or HP regen spell + meditate. "
                 "Under the HP % here it heals straight away instead of resting first.")
         ttk.Spinbox(sm, from_=0, to=90, width=4, textvariable=self._var("smart_rest_safe_hp")).pack(side="left", padx=4)
         ttk.Label(sm, text="% HP)").pack(side="left")
-        ttk.Label(rs, text="Uses the Heal command and HP regen spell above, and this character's own rest / meditate "
+        ttk.Label(rs, text="Uses the heal and HP regen spells above, and this character's own rest / meditate "
                            "rates — it learns them from your rests first, then starts choosing.",
-                  style="Muted.TLabel", wraplength=560).grid(row=5, column=0, columnspan=3, sticky="w")
-        ttk.Label(rs, text="Stats → Rest log shows why each rest started and ended.", style="Muted.TLabel").grid(
-            row=6, column=0, columnspan=3, sticky="w")
-        self._check(rs, "rest_on_tick", "Solo: meditate for the server's mana tick when mana's just over the rest "
-                    "line (sits ~2 s, gets up on the tick)").grid(row=7, column=0, columnspan=3, sticky="w")
-        self._check(rs, "rest_on_tick_walk", "Under the mana line: walk on till the tick's ~2 s off, then sit "
-                    "(test: a fight often catches the tick)").grid(row=8, column=0, columnspan=3, sticky="w")
-        ttk.Button(rs, text="Auto-tune resting…", command=self.autotune_dialog).grid(row=5, column=0, sticky="w",
-                                                                                     pady=(6, 0))
-        for i, (lbl, k, hint) in enumerate((("Sneak command", "sneak_cmd", "before each step when Sneak is on"),
-                                            ("Hide command", "hide_cmd", "while resting when Hide is on"),
-                                            ("Light command", "light_cmd", "e.g. light torch — in dark rooms"))):
-            self._row(stl, i, lbl, k, kind="entry", width=14, hint=hint)
+                  style="Muted.TLabel", wraplength=560).grid(row=6, column=0, columnspan=3, sticky="w")
+        self._regen_lbl = ttk.Label(rs, text="", style="Muted.TLabel")
+        self._regen_lbl.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        bt = ttk.Frame(rs)
+        bt.grid(row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Button(bt, text="Auto-tune resting…", command=self.autotune_dialog).pack(side="left")
+        ttk.Label(bt, text="  Stats → Rest log shows why each rest started and ended.", style="Muted.TLabel").pack(side="left")
         self._pct_refresh()
         return f
 
@@ -2426,7 +2390,7 @@ class App:
         ttk.Label(hv, text="% encumbrance)").pack(side="left")
         it = ttk.LabelFrame(f, text="Items (Get button on)", padding=8)
         it.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        it.columnconfigure(1, weight=1)
+        it.columnconfigure(3, weight=1)
         self._row(it, 0, "Grab these", "loot_items", kind="entry", width=34, hint="")
         ttk.Label(it, text="comma list; part of the name is fine; * = everything", style="Muted.TLabel").grid(
             row=1, column=0, columnspan=3, sticky="w")
@@ -2439,7 +2403,7 @@ class App:
             row=6, column=1, columnspan=2, sticky="w", pady=(6, 0))
         stf = ttk.LabelFrame(f, text="Stash (each lap)", padding=8)
         stf.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        stf.columnconfigure(1, weight=1)
+        stf.columnconfigure(3, weight=1)
         sr = ttk.Frame(stf)
         sr.grid(row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(sr, text="Default stash room").pack(side="left")
@@ -2741,7 +2705,7 @@ class App:
         left.grid(row=0, column=0, sticky="nsew")
         right = ttk.LabelFrame(f, text="Options", padding=8)
         right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        f.columnconfigure(1, weight=1)
+        f.columnconfigure(3, weight=1)
         rk = ttk.LabelFrame(left, text="Party rank (set whenever you're in a party)", padding=8)
         rk.pack(fill="x", pady=(0, 8))
         rv = self._var("party_rank")
@@ -2790,8 +2754,6 @@ class App:
             row=2, column=2, columnspan=4, sticky="w")
         ttk.Checkbutton(pr, text="Biggest threat first (most exp) — the list above counts from it",
                         variable=self._var("target_biggest")).grid(row=3, column=0, columnspan=6, sticky="w", pady=(2, 0))
-        ttk.Label(left, text="Party blesses are on the Bless tab, next to your own.", style="Muted.TLabel").pack(
-            anchor="w", pady=(8, 0))
         opts = (("party_check_on", None), ("heal_party_over_self", "Heal party over self, if lower"),
                 ("rest_heal_party", "Rest healing applies to party"), ("area_over_major", "Area heal over major heal"),
                 ("par_after_round", "Send PAR after combat"), ("attack_reverse", "Attack in reverse order"),
@@ -2821,15 +2783,24 @@ class App:
                 ("If leading, wait only (min)", "party_wait_mins", ""),
                 ("'par' frequency (seconds)", "party_check_secs", "0 = off"),
                 ("Comeback: wait for a dropped member (min)", "comeback_wait_mins", "then carry on"))
+        # (Dan 12-08 settings tidy: these used to hang off the bottom of Options, with their hints cut off at the
+        #  window's right edge; now their own box under Priority)
+        wt = ttk.LabelFrame(left, text="Waiting and messages", padding=8)
+        wt.pack(fill="x", pady=(8, 0))
+        rr = 0
         for i, (lbl, k, hint) in enumerate(nums):
-            self._row(right, rr + i, lbl, k, to=10 ** 9 if k == "party_max_mob_exp" else 999, width=8, hint=hint)
+            self._row(wt, rr + i, lbl, k, to=10 ** 9 if k == "party_max_mob_exp" else 999,
+                      width=9 if k == "party_max_mob_exp" else 5, hint=hint)
         rr += len(nums)
+        right = wt
         for i, (lbl, k) in enumerate((("Party wait", "party_wait_msg"), ("Party resume", "party_resume_msg"),
                                       ("Leader (blank = first in par)", "party_leader"),
                                       ("Share command", "share_cmd"), ("Request heal text", "request_heal_cmd"),
                                       ("Left behind: send", "leader_gone_wait_cmd"),
                                       ("New loop: send each member", "party_reset_cmd"))):
             self._row(right, rr + i, lbl, k, kind="entry", width=22)
+        ttk.Label(left, text="Party blesses are on the Bless tab, next to your own.", style="Muted.TLabel").pack(
+            anchor="w", pady=(8, 0))
         return f
 
     def _pb_save(self):
@@ -2847,47 +2818,53 @@ class App:
             self.root.after_cancel(self._save_after)
         self._save_after = self.root.after(600, self.s.settings.save)
 
-    def _other_tab(self, nb):
-        """MegaMUD's Other options."""
+    def _moving_tab(self, nb):
+        """How it walks (Dan, 12-08 settings tidy): doors, running, stealth and light, routing, loop pacing, the
+        walker switches and Auto-roam — gathered from the old Other, Health and Auto-roam tabs."""
         f = ttk.Frame(nb, padding=12)
-        left = ttk.LabelFrame(f, text="Options", padding=8)
-        left.grid(row=0, column=0, sticky="nsew")
-        right = ttk.LabelFrame(f, text="Miscellaneous", padding=8)
-        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        opts = (("pick_locks", "Pick locks instead of bashing"), ("relog_instead_of_hang", "Relog instead of hanging"),
-                ("allow_hangup_not_afk", "Allow @hangup when not AFK"), ("allow_hangup_all_off", "Allow @hangup in all-off mode"),
-                ("hangup_if_naked", "Hang up if naked"), ("show_recover_password", "Show the recover password ('pro')"),
-                ("record_sessions", "Record sessions for debugging (data\\traces, passwords removed)"),
-                ("disarm_traps", "Disarm traps on the path before walking into them (thieves)"),
-                ("start_maximized", "Open MudPilot full-screen (maximised)"),
-                ("cp437_terminal", "BBS art (CP437): draw the MUD window in an IBM PC font so box lines and blocks "
-                                   "line up"),
-                ("recover_corpse", "Recover my corpse when I find it"),
-                ("toll_bank_run", "Short for a toll: go to the bank and withdraw it first"), ("bless_while_resting", "Bless while resting"),
-                ("bless_in_combat", "Bless during combat"), ("go_back_if_running", "Go backwards if running"),
-                ("break_before_running", "Break combat before running"), ("light_dim_rooms", "Provide light in dimly lit rooms"),
-                ("auto_light_items", "Ready a carried light (torch, lantern…) before dark rooms, put it away in lit "
-                                     "ones; relight and buy more when it burns out"),
-                ("dont_move_unless_sneaking", "Don't move unless sneaking"), ("afk", "Away from keyboard (Alt+K)"))
-        for i, (k, t) in enumerate(opts):
-            self._check(left, k, t).grid(row=i, column=0, sticky="w", pady=1)
-        self._var("cp437_terminal").trace_add("write", lambda *a: self.root.after(0, self.apply_fonts))
-        right.columnconfigure(1, weight=1)
-        rows = (("Attempt bash", "attempt_bash", "times"), ("Attempt pick-lock", "attempt_pick", "times"),
-                ("Search each room", "search_count", "times"), ("Run distance", "run_distance", "rooms"),
-                ("Back-scroll", "scrollback_lines", "lines"), ("Delete players inactive", "delete_players_days", "days (0 = never)"))
-        for i, (lbl, k, hint) in enumerate(rows):
-            self._row(right, i, lbl, k, to=1000000 if k == "scrollback_lines" else 999, width=8, hint=hint)
-        i = len(rows)
-        for lbl, k, w, hint in (("Command splitter", "command_splitter", 4, "splits what you type"),
-                                ("Bash command", "bash_cmd", 14, "{dir}"), ("Pick command", "pick_cmd", 14, "{dir}"),
-                                ("Break command", "break_cmd", 8, ""), ("Game entry cmd", "game_entry_cmd", 18, "sent once you're in"),
-                                ("Game exit cmd", "game_exit_cmd", 18, "before Disconnect / relog")):
-            self._row(right, i, lbl, k, kind="entry", width=w, hint=hint)
-            i += 1
+        f.columnconfigure(0, weight=1)
+        f.columnconfigure(1, weight=1)
+        dr = ttk.LabelFrame(f, text="Doors", padding=8)
+        dr.grid(row=0, column=0, sticky="nsew")
+        self._check(dr, "pick_locks", "Pick locks instead of bashing").grid(row=0, column=0, columnspan=3, sticky="w")
+        for i, (lbl, k, kind, w, hint) in enumerate((("Attempt bash", "attempt_bash", "spin", 5, "times"),
+                                                     ("Attempt pick-lock", "attempt_pick", "spin", 5, "times"),
+                                                     ("Bash command", "bash_cmd", "entry", 12, "{dir}"),
+                                                     ("Pick command", "pick_cmd", "entry", 12, "{dir}")), start=1):
+            self._row(dr, i, lbl, k, kind=kind, width=w, hint=hint)
+        self._check(dr, "disarm_traps", "Disarm traps on the path before walking into them (thieves)").grid(
+            row=5, column=0, columnspan=3, sticky="w")
+        rn = ttk.LabelFrame(f, text="Running and searching", padding=8)
+        rn.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        self._row(rn, 0, "Run distance", "run_distance", width=5, hint="rooms")
+        self._check(rn, "go_back_if_running", "Go backwards if running").grid(row=1, column=0, columnspan=3, sticky="w")
+        self._check(rn, "break_before_running", "Break combat before running").grid(row=2, column=0, columnspan=3, sticky="w")
+        self._row(rn, 3, "Break command", "break_cmd", kind="entry", width=8)
+        self._row(rn, 4, "Search each room", "search_count", width=5, hint="times")
+        ttk.Label(rn, text="Run below HP %: Heal & rest tab.", style="Muted.TLabel").grid(row=5, column=0, columnspan=3,
+                                                                                          sticky="w", pady=(4, 0))
+        stl = ttk.LabelFrame(f, text="Sneaking and light", padding=8)
+        stl.grid(row=1, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        self._row(stl, 0, "Sneak command", "sneak_cmd", kind="entry", width=10, hint="before each step when Sneak is on")
+        ttk.Label(stl, text="Sneak").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Combobox(stl, textvariable=self._var("sneak_mode"), values=("smart", "always"), width=8,
+                     state="readonly").grid(row=1, column=1, sticky="w")
+        ttk.Label(stl, text="smart = only into lair rooms (or when solo) — saves a command every step",
+                  style="Muted.TLabel").grid(row=1, column=2, sticky="w", padx=8)
+        self._check(stl, "dont_move_unless_sneaking", "Don't move unless sneaking").grid(row=2, column=0, columnspan=3,
+                                                                                         sticky="w")
+        sn = ttk.Label(stl, text="Sneak by: the toolbar's Combat button (Fight → Sneak by → Run) or Alt+S. It sneaks every "
+                                 "step and walks past monsters; it fights when the sneak breaks, one sees hidden or "
+                                 "something attacks — unless the room would cost more than 60% of your HP, then it keeps "
+                                 "running.", style="Muted.TLabel", wraplength=600, justify="left")
+        sn.grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 6))
+        self._row(stl, 4, "Light command", "light_cmd", kind="entry", width=14, hint="e.g. light torch — in dark rooms")
+        self._check(stl, "light_dim_rooms", "Provide light in dimly lit rooms").grid(row=5, column=0, columnspan=3, sticky="w")
+        self._check(stl, "auto_light_items", "Ready a carried light (torch, lantern…) before dark rooms, put it away in "
+                    "lit ones; relight and buy more when it burns out").grid(row=6, column=0, columnspan=3, sticky="w")
         rt = ttk.LabelFrame(f, text="Routing (Go to, stash runs, events)", padding=8)
         rt.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        rt.columnconfigure(1, weight=1)
+        rt.columnconfigure(3, weight=1)
         ttk.Label(rt, text="Areas to avoid").grid(row=0, column=0, sticky="w", pady=3, padx=(0, 8))
         ttk.Combobox(rt, textvariable=self._var("avoid_mode"), values=("ask", "avoid", "allow"), width=8,
                      state="readonly").grid(row=0, column=1, sticky="w")
@@ -2903,10 +2880,12 @@ class App:
         self._check(rt, "auto_get_items", "Missing one? Go get it first — kill the monster that drops it or buy it "
                     "(e.g. Thrag's green metal key and large iron key)").grid(row=6, column=0, columnspan=3, sticky="w")
         self._check(rt, "bash_key_doors", "No key and none to fetch? Walk anyway and pick/bash the door "
-                    "(Attempt bash / pick-lock above set how many tries)").grid(row=20, column=0, columnspan=3, sticky="w")
+                    "(Doors above: how many tries)").grid(row=20, column=0, columnspan=3, sticky="w")
         self._check(rt, "route_pay_tolls", "Use toll exits I can afford").grid(row=21, column=0, columnspan=3, sticky="w")
-        self._check(rt, "route_spell_traps", "Walk through spell-trap exits when the way round is 25+ steps longer").grid(
+        self._check(rt, "toll_bank_run", "Short for a toll: go to the bank and withdraw it first").grid(
             row=22, column=0, columnspan=3, sticky="w")
+        self._check(rt, "route_spell_traps", "Walk through spell-trap exits when the way round is 25+ steps longer").grid(
+            row=23, column=0, columnspan=3, sticky="w")
         # 0.8.201: teleport tokens (tokens.py) and cheap counters for rooms that hurt (hazards.py) — both off by default
         self._check(rt, "route_tokens", "Go to: use a teleport token I carry (token of Silvermere…) when it saves a lot of "
                     "walking — solo, room clear, out of combat; walks if it fails").grid(row=40, column=0, columnspan=3,
@@ -2917,18 +2896,75 @@ class App:
                                                                                         sticky="w")
         self._row(rt, 43, "Hazard item: at most", "hazard_counter_cap", to=100000, width=6,
                   hint="gold (never more; dearer ones are only mentioned)")
-        self._row(rt, 23, "My alignment", "char_alignment", kind="entry", width=10,
+        self._row(rt, 25, "My alignment", "char_alignment", kind="entry", width=10,
                   hint="for 'Alignment: Saint to Seedy' exits — blank = from the who list")
         ttk.Label(rt, text="Class, race and ability gates use your stat screen; when you lead, a class gate has to let "
                            "the whole party through. Traps cost extra so the way round is taken when it's close.",
-                  style="Muted.TLabel", wraplength=640, justify="left").grid(row=24, column=0, columnspan=3, sticky="w")
+                  style="Muted.TLabel", wraplength=640, justify="left").grid(row=26, column=0, columnspan=3, sticky="w")
         self._check(rt, "arrive_auto_on", "When a loop starts or a Go to arrives, turn combat, rest and heal back on (never Nuke)").grid(
             row=5, column=0, columnspan=3, sticky="w")
-        self._timing_box(f).grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
-        ttk.Label(f, text="Cures and ignore poison/blindness/confusion are on the Spells tab. Not in MudPilot yet: "
-                          "auto-train, auto-cast at end of round, supernatural stealth, engage-auto-*, immunity "
-                          "and message-processing switches.",
-                  style="Muted.TLabel", wraplength=700, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        lp = ttk.LabelFrame(f, text="On a loop", padding=8)
+        lp.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        self._row(lp, 0, "Wait in an empty lair up to", "lair_wait_secs", to=120, width=5,
+                  hint="seconds for it to fill (0 = keep walking)")
+        pc = ttk.Frame(lp)
+        pc.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._check(pc, "lair_pace", "Lair pacing: if the next lair won't have refilled yet (due within").pack(side="left")
+        ttk.Spinbox(pc, from_=5, to=300, width=4, textvariable=self._var("lair_pace_max")).pack(side="left", padx=4)
+        ttk.Label(pc, text="s) and I'm not full, rest here meanwhile").pack(side="left")
+        ttk.Label(lp, text="Refill times are learned per lair as you loop (Paths → More → Loop stats shows stocked vs "
+                           "empty lairs).", style="Muted.TLabel", wraplength=560).grid(row=2, column=0, columnspan=3, sticky="w")
+        sc = ttk.Frame(lp)
+        sc.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        sw_tip = ("Someone clearing the lairs just ahead of me: no refill waits until I've caught up (up to this "
+                  "many seconds), then we share their rooms.")
+        Tip(self._check(sc, "scripter_wait", "Someone clearing lairs ahead: catch up (up to"), sw_tip).w.pack(side="left")
+        ttk.Spinbox(sc, from_=30, to=900, width=4, textvariable=self._var("scripter_wait_max")).pack(side="left", padx=4)
+        ttk.Label(sc, text="s), then share").pack(side="left")
+        st_ = self._check(lp, "scripter_trail", "…or trail them inside my loop (leader / solo)")
+        st_.grid(row=4, column=0, columnspan=3, sticky="w")
+        Tip(st_, "Go where they go and take the kills — only inside my loop's rooms, never following them out of it.")
+        ttk.Label(lp, text="Rest outside lair rooms: Heal & rest tab.", style="Muted.TLabel").grid(
+            row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        wk = ttk.LabelFrame(f, text="Walker", padding=8)
+        wk.grid(row=4, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        self._check(wk, "stop_on_typed_move", "When I move by hand while it's walking, stop until I click Rego").grid(
+            row=0, column=0, sticky="w")
+        self._check(wk, "pilot_goto", "New Go to walker (plans every step from where you really are)").grid(
+            row=1, column=0, sticky="w")
+        ar = ttk.LabelFrame(f, text="Auto-roam", padding=8)
+        ar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        self._roam_box(ar).pack(fill="x")
+        return f
+
+    def _other_tab(self, nb):
+        """What's left of MegaMUD's Other options once doors/running/light moved to Moving, hang-up switches to
+        PvP and the bless switches to Bless (Dan, 12-08 settings tidy)."""
+        f = ttk.Frame(nb, padding=12)
+        left = ttk.LabelFrame(f, text="Options", padding=8)
+        left.grid(row=0, column=0, sticky="nsew")
+        right = ttk.LabelFrame(f, text="Miscellaneous", padding=8)
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        opts = (("start_maximized", "Open MudPilot full-screen (maximised)"),
+                ("cp437_terminal", "BBS art (CP437): draw the MUD window in an IBM PC font so box lines and blocks "
+                                   "line up"),
+                ("record_sessions", "Record sessions for debugging (data\\traces, passwords removed)"),
+                ("show_recover_password", "Show the recover password ('pro')"),
+                ("recover_corpse", "Recover my corpse when I find it"),
+                ("afk", "Away from keyboard (Alt+K)"))
+        for i, (k, t) in enumerate(opts):
+            self._check(left, k, t).grid(row=i, column=0, sticky="w", pady=1)
+        self._var("cp437_terminal").trace_add("write", lambda *a: self.root.after(0, self.apply_fonts))
+        rows = (("Back-scroll", "scrollback_lines", "lines"), ("Delete players inactive", "delete_players_days", "days (0 = never)"))
+        for i, (lbl, k, hint) in enumerate(rows):
+            self._row(right, i, lbl, k, to=1000000 if k == "scrollback_lines" else 999, width=8, hint=hint)
+        i = len(rows)
+        for lbl, k, w, hint in (("Command splitter", "command_splitter", 4, "splits what you type"),
+                                ("Game entry cmd", "game_entry_cmd", 18, "sent once you're in"),
+                                ("Game exit cmd", "game_exit_cmd", 18, "before Disconnect / relog")):
+            self._row(right, i, lbl, k, kind="entry", width=w, hint=hint)
+            i += 1
+        self._timing_box(f).grid(row=1, column=0, columnspan=2, sticky="we", pady=(10, 0))
         return f
 
     def _timing_box(self, f):
@@ -2938,12 +2974,6 @@ class App:
         box = ttk.LabelFrame(f, text="Timing, and the bot's own info commands", padding=8)
         self._check(box, "enter_on_tick", "Enter the realm just after the server tick (a whole round before "
                     "anything acts)").grid(row=0, column=0, columnspan=6, sticky="w")
-        self._check(box, "stop_on_danger", "After a low-HP hang-up, don't relog by myself (even with Relog "
-                    "instead of hanging)").grid(row=1, column=0, columnspan=6, sticky="w")
-        self._check(box, "stop_on_typed_move", "When I move by hand while it's walking, stop until I click Rego"
-                    ).grid(row=100, column=0, columnspan=6, sticky="w")
-        self._check(box, "pilot_goto", "New Go to walker (plans every step from where you really are)"
-                    ).grid(row=101, column=0, columnspan=6, sticky="w")
         ttk.Label(box, text="Commands timed to the tick — one per line: seconds-after-tick  mode  command  "
                             "(modes: any, combat, resting, idle, pvp — e.g.  0.3 resting look)",
                   style="Muted.TLabel", wraplength=700, justify="left").grid(row=2, column=0, columnspan=6, sticky="w",
@@ -3015,17 +3045,27 @@ class App:
 
     def _pvp_tab(self, nb):
         f = ttk.Frame(nb, padding=12)
-        f.columnconfigure(1, weight=1)
+        f.columnconfigure(3, weight=1)
         r = 0
         hang = ttk.LabelFrame(f, text="Hang up", padding=8)
         hang.grid(row=r, column=0, columnspan=3, sticky="we"); r += 1
-        hang.columnconfigure(1, weight=1)
+        hang.columnconfigure(3, weight=1)
         self._check(hang, "hangup_on_pvp", "Hang up when a player attacks me or anyone in my party (@pvp off)").grid(
             row=0, column=0, sticky="w")
         self._check(hang, "pvp_realm", "This is a PvP realm (flash a reminder when this is off)").grid(
             row=0, column=1, columnspan=2, sticky="w", padx=(16, 0))
-        ttk.Label(hang, text="Hang up below an HP % is on the Health tab.", style="Muted.TLabel").grid(
+        ttk.Label(hang, text="Hang up below an HP %: Heal & rest tab.", style="Muted.TLabel").grid(
             row=1, column=0, columnspan=3, sticky="w")
+        # (from the old Other tab / Timing box, Dan 12-08 settings tidy: every hang-up switch in one place)
+        hx = ttk.Frame(hang)
+        hx.grid(row=12, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        for i, (k, t) in enumerate((("hangup_if_naked", "Hang up if naked"),
+                                    ("relog_instead_of_hang", "Relog instead of hanging"),
+                                    ("stop_on_danger", "After a low-HP hang-up, don't relog by myself (even with Relog "
+                                                       "instead of hanging)"),
+                                    ("allow_hangup_not_afk", "Allow @hangup from others when not AFK"),
+                                    ("allow_hangup_all_off", "Allow @hangup in all-off mode"))):
+            self._check(hx, k, t).grid(row=i, column=0, sticky="w")
         self._check(hang, "hangup_on_enemy", "Hang up when a player marked Enemy is seen (Game Data → Players)").grid(
             row=2, column=0, columnspan=3, sticky="w")
         self._check(hang, "hangup_on_player", "Hang up when any player is seen").grid(row=3, column=0, columnspan=3, sticky="w")
@@ -3049,7 +3089,7 @@ class App:
                   style="Muted.TLabel", wraplength=640, justify="left").grid(row=11, column=0, columnspan=3, sticky="w", pady=(4, 0))
         hi = ttk.LabelFrame(f, text="Hang-up item pickup", padding=8)
         hi.grid(row=r, column=0, columnspan=3, sticky="we", pady=(10, 0)); r += 1
-        hi.columnconfigure(1, weight=1)
+        hi.columnconfigure(3, weight=1)
         # 0.8.201 (Dan): off and 0 until set — only boards whose sysop made hang-ups drop items need it
         self._check(hi, "hangup_items_drop", "This board drops items when I hang up in a fight — pick them back up "
                     "after logging in").grid(row=0, column=0, columnspan=3, sticky="w")
@@ -3062,7 +3102,7 @@ class App:
                   justify="left").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
         snd = ttk.LabelFrame(f, text="Listen", padding=8)
         snd.grid(row=r, column=0, columnspan=3, sticky="we", pady=(10, 0)); r += 1
-        snd.columnconfigure(1, weight=1)
+        snd.columnconfigure(3, weight=1)
         self._check(snd, "look_on_sound", "Look toward movement I hear (e.g. heard to the northeast → look northeast)").grid(
             row=0, column=0, columnspan=3, sticky="w")
         self._row(snd, 1, "Ignore same direction for", "look_ignore_secs", frm=0, to=60,
@@ -3182,8 +3222,7 @@ class App:
         r4 = ttk.Frame(ck)
         r4.pack(fill="x")
         self._check(r4, "chat_alerts_on", "Flag chat lines with any of these words:").pack(side="left")
-        ttk.Entry(r4, textvariable=self._var("chat_alert_words"), width=40).pack(side="left", padx=4, fill="x",
-                                                                                 expand=True)
+        ttk.Entry(r4, textvariable=self._var("chat_alert_words"), width=40).pack(side="left", padx=4)
         ttk.Label(ck, text="Comma-separated, whole words, any case. Gossip / auction / telepath / gangpath / broadcast "
                            "/ say / yell from other players (never your own). Shown highlighted in the Log, and sent to "
                            "the phone if ntfy is set up above — at most one a minute, the same word from the same "
@@ -3805,6 +3844,7 @@ Good to know
         ttk.Spinbox(top, from_=0, to=300, width=4, textvariable=self._var("bless_margin_secs")).pack(side="left", padx=4)
         ttk.Label(top, text="s before they wear off", style="Muted.TLabel").pack(side="left")
         self._check(top, "bless_while_resting", "Also while resting / meditating").pack(side="left", padx=(16, 0))
+        self._check(top, "bless_in_combat", "Also during combat").pack(side="left", padx=(16, 0))
         names = self._bless_choices()
 
         def grid(parent, title, rows, prio):
@@ -5451,7 +5491,15 @@ Good to know
                             "over time wear off / tick on it (learned from when spells wear off)")
         Tip(self.sb_sroundbar, "Next spell round (3 s; blesses/curses/heals tick on it)")
         self.root.after(200, self._round_tick)
-        _f, self.sb_state = cell(26)
+        sf_, self.sb_state = cell(26)
+        # ⏩ skip the rest (Dan, 12-08: in the bottom bar where it says 'Resting to full', not on the toolbar) —
+        # shown only while resting
+        self.sb_skip = tk.Label(sf_, text="⏩ skip", background="#1f5a7a", foreground="#ffffff",
+                                font=("Segoe UI", 8, "bold"), padx=5, pady=0, cursor="hand2")
+        self.sb_skip.bind("<ButtonRelease-1>", lambda e: self._skip_rest_click())
+        Tip(self.sb_skip, "Skip the rest: get up now and carry on instead of resting up to 'Rest until'.\n"
+                          "Only when you're over the rest lines (Rest below HP / MA %) — under them it keeps resting.\n"
+                          "Switching Rest off and back on does the same.")
         _f, self.sb_mode = cell(None)
         _f, self.sb_mana = cell(7, "e", side="right")
         self.sb_busy_f, self.sb_busy = cell(None, "e", side="right")
@@ -5529,6 +5577,11 @@ Good to know
         else:
             what = bot.status.split("(")[0].strip()[:26] or "Idle"
         self.sb_state.configure(text=what)
+        if st.resting and cfg.auto_rest:
+            if not self.sb_skip.winfo_ismapped():
+                self.sb_skip.pack(side="left", padx=(0, 4), pady=2)
+        elif self.sb_skip.winfo_ismapped():
+            self.sb_skip.pack_forget()
         if mp and bot.loop and not mp.title.startswith("Go to "):
             mode = f"Looping ... (Lap {bot.laps + 1}, {max(0, len(mp.steps) - bot.idx)} left)"
         elif mp and mp.title.startswith("Go to "):

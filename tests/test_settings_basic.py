@@ -31,7 +31,7 @@ nb = app.settings_nb
 names = [nb.tab(t, "text") for t in nb.tabs()]
 check(f"Basic is the first tab ({names[:3]})", names[0] == "Basic")
 check("Basic is selected when Settings opens", nb.select() == str(app.settings_tabs["Basic"]))
-check("all 15 Advanced tabs still there", all(n in names for n in A.SETTINGS_TABS) and len(A.SETTINGS_TABS) == 15)
+check("all 14 Advanced tabs there", all(n in names for n in A.SETTINGS_TABS) and len(A.SETTINGS_TABS) == 14)
 check("separator tab can't be picked", nb.tab(nb.tabs()[1], "state") == "disabled")
 
 # --- every Basic control maps to a real setting, on the shared Tk variable
@@ -90,13 +90,13 @@ for tab, key in (m._mp_more for m in mores):
 # --- search
 hits = SB.search(app, "rest")
 tabs = {t for t, _w, _x in hits}
-check(f"search 'rest' finds rows ({len(hits)}, tabs {sorted(tabs)})", len(hits) >= 5 and "Health" in tabs and "Basic" in tabs)
+check(f"search 'rest' finds rows ({len(hits)}, tabs {sorted(tabs)})", len(hits) >= 5 and "Heal & rest" in tabs and "Basic" in tabs)
 check("...label matches first", "rest" in hits[0][2].lower())
 check("search 'rest below hp' narrows it", any("Rest below HP" in x for _t, _w, x in SB.search(app, "rest below hp")))
 check("tooltips are searched too ('room curse' only in a tip)", any(t == "Combat" for t, _w, _x in SB.search(app, "room curse")))
 check("nothing for gibberish", SB.search(app, "zzqqxx") == [])
-tab, w, _t = next(h for h in hits if h[0] == "Health")
-check("click a result → its tab", SB.jump_to(app, tab, w) and nb.select() == str(app.settings_tabs["Health"]))
+tab, w, _t = next(h for h in hits if h[0] == "Heal & rest")
+check("click a result → its tab", SB.jump_to(app, tab, w) and nb.select() == str(app.settings_tabs["Heal & rest"]))
 app.settings_search_var.set("rest"); root.update()
 box = app.settings_search_box
 check(f"typing shows the results list ({box.size()})", box.winfo_manager() and box.size() >= 5)
