@@ -530,9 +530,30 @@ class Session:
             lead = getattr(x, "_followed", "") or ""
         return lead
 
+    AL_HANDOFF_RE = re.compile(r"^\s*(?:/|(?:telepath|tell|t)\s+)([A-Za-z][\w'-]*)\s+@attack-last\s+on\s*$", re.I)
+
+    def _handing_attack_last(self, cmd):
+        """Dan, 12-09: telepathing someone '@attack-last on' hands attack last to them — turn ours off, or both race to
+        re-attack after each other and the wrong one ends up last (Dimebag and Miserable on Omni)."""
+        m = self.AL_HANDOFF_RE.match(cmd or "")
+        st = self.settings
+        if not m or not getattr(st, "attack_last", False):
+            return
+        me = ((st.my_name or "").split() or [""])[0].lower()
+        if m.group(1).lower() == me:
+            return
+        st.attack_last = False
+        st.save()
+        try:
+            self.on_settings_changed()
+        except Exception:
+            pass
+        self.log(f"Attack last off — you've handed it to {m.group(1)}")
+
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
             return
+        self._handing_attack_last(cmd)
         mb = re.match(r"^\s*@bringback\s+(\S+)\s*$", cmd or "", re.I) if not from_bot else None
         if mb:
             # (pageback.py) never sent to the game as typed: it pages the member's BBS user ID

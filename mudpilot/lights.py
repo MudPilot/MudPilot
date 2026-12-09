@@ -299,7 +299,7 @@ class AutoLight:
             room = b.st.room
             c = self.pick(max(self.need(room) if room else 0, 1)) or max(self.carried(), key=lambda c: c["strength"])
             return self._use(c, f"{who} can't see")
-        b.ready("light", 20)                       # (shares the Light switch's 20 s: misc_tick won't send it again)
+        b._light_next = now + 20                  # (shares the Light switch's 20 s: misc_tick won't send it again)
         b._lit_at = now
         b.status = f"Lighting up — {who} can't see"
         b.log(f"{who} can't see here — lighting up ({self.s.settings.light_cmd})")

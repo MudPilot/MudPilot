@@ -3993,6 +3993,8 @@ class Automation:
             self.send(task["get"])
             return
         # 3. fight (an event's boss is always fought, whatever the mob range or Combat switch)
+        if st.in_combat and self._dark_light():
+            return                                    # blind in a fight: light it this round (Dan, 12-09)
         if hunted:
             mobs.sort(key=lambda m: not self._is_hunted(m[1]))
             self.fight(mobs)
@@ -5894,18 +5896,10 @@ class Automation:
     def misc_tick(self) -> bool:
         """Auto-light in dark rooms, auto-hide while resting, auto-search rooms MME says hide an exit."""
         st, cfg = self.st, self.cfg
+        if self._dark_light():
+            return True
         if st.in_combat:
             return False
-        dim = cfg.light_dim_rooms and time.time() - self._dim_at < 3
-        if cfg.auto_light and cfg.light_cmd and st.view and (st.view.name == "(dark)" or dim) and                 not self.lights.defer_dark() and self.ready("light", 20):
-            # learn how dark is too dark for you (race, gear): the MME light of the room you couldn't see in
-            k = st.room or getattr(self, "_expect_dark_room", None)
-            lr = self.s.world.room(k) if k else None
-            if lr is not None:
-                self._too_dark = max(getattr(self, "_too_dark", -10 ** 6), int(lr.light or 0))
-            self._lit_at = time.time()
-            self.send(cfg.light_cmd)
-            return True
         if not st.resting:
             self._hidden_seq = -1
         elif cfg.auto_hide and self._hidden_seq != st.room and not getattr(st, "meditating", False) \
@@ -7247,6 +7241,7 @@ class Automation:
             if hs and (hs.get("Name") or "").lower() == mh.group(1).lower():
                 self.smart.learn_heal(int(mh.group(3)))      # smart resting: how much the heal really gives
         self._pre_attack_line(low.strip())
+        self._light_line(text)
         if re.search(r"^you attempt to cast .*(?:but|and) fail|^you fail to cast|^your spell fails", low):
             self.smart.rgen_fizzled()
             self._light_failed(low)
@@ -7423,6 +7418,9 @@ class Automation:
         if "already cast a spell this round" in low:
             left = self.s.clock.left()
             self._cast_block_until = time.time() + ((left[0] if left else 2.5) + 0.2)
+            if (getattr(self, "_last_spell_cmd", None) or "").strip().lower() == (self.cfg.light_cmd or "").strip().lower() \
+                    and time.time() - (getattr(self, "_lit_at", 0) or 0) < 4:
+                self._light_next, self._lit_at = 0, 0    # the light never went up: next round, not 20 s on
             # (pve_live hunt, 2026-12-06: Miserable PVE ~5 a day) the bless was the spell refused: it never went up.
             # It counted as cast, so the 'st' just after showed the OLD one's few seconds left — "Learned armr lasts
             # 17s" — and it was cast twice more in the next 20 s. Same as a fizzle: not up, retry next round.
@@ -10311,6 +10309,96 @@ class Automation:
                 self._engaged_room = (st.room, now)
         return in_range
 
+    LIGHT_EARLY = 15.0                  # recast a light spell this long before it's due to fade (~3 rounds)
+
+    def _light_cast_ok(self, now) -> bool:
+        """A light spell may go out: one spell a round (slot_free), 20 s after one that took, the next round after one
+        that fizzled or was refused."""
+        return self.slot_free() and now >= getattr(self, "_light_next", 0)
+
+    def _light_send(self, now):
+        cfg, st = self.cfg, self.st
+        self._lit_at = now
+        self._light_next = now + 20
+        self.send(cfg.light_cmd)
+        if st.in_combat:
+            # (a cast stops the attack the game was repeating: put it straight back, as mid-fight blesses do)
+            self._cool["cast"] = 0
+            ac = getattr(self, "_attack_cmd", None)
+            if ac and now - ac[1] < 60:
+                self.send(ac[0])
+                self._cast_sent_at = now
+
+    def _dark_light(self) -> bool:
+        """Dan, 12-09 (Omni Miserable, Dark Cave): starlight fades, he's small so it fizzles often, and he fought on
+        blind for 30-60 s — the light only went out of combat, and the retry 2 s after a fizzle hit 'You have already
+        cast a spell this round!' and then waited 20 s. Now: in the dark, every round until it lands, fights too;
+        and recast a little before it's due to fade in rooms that need it."""
+        st, cfg = self.st, self.cfg
+        if not (cfg.auto_light and cfg.light_cmd and st.view):
+            return False
+        now = time.time()
+        if getattr(self, "_light_pending_name", False) and st.view.name and st.view.name != "(dark)":
+            self._light_pending_name = False
+            self.__dict__.setdefault("_light_names", set()).add(st.view.name)
+        dim = cfg.light_dim_rooms and now - self._dim_at < 3
+        if st.view.name == "(dark)" or dim:
+            if not self._light_cast_ok(now) or self.lights.defer_dark():
+                return False
+            # learn how dark is too dark for you (race, gear): the MME light of the room you couldn't see in
+            k = st.room or getattr(self, "_expect_dark_room", None)
+            lr = self.s.world.room(k) if k else None
+            if lr is not None:
+                self._too_dark = max(getattr(self, "_too_dark", -10 ** 6), int(lr.light or 0))
+            self._light_dark_at = now
+            self.status = "Lighting up — can't see"
+            self._light_send(now)
+            return True
+        up, secs = getattr(self, "_light_up_at", 0), getattr(self, "_light_secs", 0)
+        if not (up and secs) or now - up < secs - self.LIGHT_EARLY or not self._light_cast_ok(now):
+            return False
+        names = getattr(self, "_light_names", set())
+        too = getattr(self, "_too_dark", None)
+        lr = self.s.world.room(st.room) if st.room else None
+        if st.view.name not in names and not (too is not None and lr is not None and int(lr.light or 0) <= too):
+            return False
+        if st.in_combat and not self.early_in_round():
+            return False
+        self.status = "Renewing the light before it fades"
+        self._light_send(now)
+        return True
+
+    def _light_line(self, text):
+        """Our light spell: when it took (and the room it lit), when it faded (how long it lasts)."""
+        cmd = (self.cfg.light_cmd or "").strip()
+        if not cmd or not self.cfg.auto_light:
+            return
+        t = text.strip()
+        if not (t.startswith("You cast ") or t.startswith("Your ") or t.startswith("You are surrounded")):
+            return
+        try:
+            nm = ((self.spell_for_cast(cmd) or {}).get("Name") or "").strip().lower()
+        except Exception:
+            nm = ""
+        if not nm:
+            return
+        low, now = t.lower(), time.time()
+        if low.startswith(f"you cast {nm}"):
+            self._light_up_at = now
+            self._light_next = now + 20
+            if now - getattr(self, "_light_dark_at", 0) < 30:
+                self.__dict__.setdefault("_light_names", set())
+                self._light_pending_name = True        # the next room view is the room it lit
+            if self.st.in_combat or now - getattr(self, "_light_dark_at", 0) < 30:
+                self._cool["light_look"] = 0
+                if self.ready("light_look", 1):
+                    self.send("")                     # see the room now — not blind till the next move
+        elif low.startswith(f"your {nm} spell fades"):
+            up = getattr(self, "_light_up_at", 0)
+            if up and 30 <= now - up <= 3600:
+                self._light_secs = now - up
+            self._light_up_at = 0
+
     LIGHT_RETRY = 2.5                   # a fizzled light spell: try again about a round later
 
     def _light_failed(self, low):
@@ -10329,7 +10417,7 @@ class Automation:
         mine = (sp.get("Name") or "").strip().lower()
         if said and mine and said != mine:
             return                           # some other spell of ours failed
-        self._cool["light"] = time.time() - 20 + self.LIGHT_RETRY
+        self._light_next = 0                 # next round (slot_free) — not 20 s
         self._lit_at = 0                     # (the light-ahead check waits 90 s after a cast — this one didn't take)
 
     def _light_ahead(self, step) -> bool:
@@ -10344,10 +10432,12 @@ class Automation:
         self._expect_dark_room = step.dest
         if too is None or not dr or int(dr.light or 0) > too:
             return False
-        if time.time() - getattr(self, "_lit_at", 0) < 90 or not self.ready("light", 20):
+        now = time.time()
+        if now - getattr(self, "_lit_at", 0) < 90 or not self._light_cast_ok(now):
             return False
-        self._lit_at = time.time()
         self.status = "Lighting up — it's dark ahead"
+        self._lit_at = now
+        self._light_next = now + 20
         self.send(cfg.light_cmd)
         return True
 

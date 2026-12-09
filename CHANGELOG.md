@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.65
+
+- Light spells in dark rooms: a fizzled or refused cast ('You have already cast a spell this round!') is tried again the next round instead of 20-40 s later, and it's cast during fights too, with your attack put straight back. Small characters whose starlight fails often no longer fight blind.
+- Light spells are renewed about 15 s before they fade, once MudPilot has seen how long yours lasts, in rooms that needed lighting.
+- Telepathing someone `@attack-last on` (`/Name @attack-last on`) hands attack last to them: your own attack last turns off, so the two of you don't race to attack after each other.
+- `@attack-last`, `@auto-…` and `@auto-all` replies say whether they changed anything: "now on" / "now off", or "already on" / "already off".
+
 ## 0.8.227.64
 
 - **Treasure digging: monsters that come out of a dig are attacked straight away.** It used to wait about 2.5 s for a room look. The bless-timer `st` read no longer goes out between digs either.

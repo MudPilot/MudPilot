@@ -2028,9 +2028,14 @@ class RemoteControl:
             return f"@auto-{name}: not available in MudPilot"
         val = a.strip().lower()
         if val in ("on", "off", "1", "0", "true", "false", "yes", "no"):
-            setattr(self.cfg, attr, val in ("on", "1", "true", "yes"))
+            want = val in ("on", "1", "true", "yes")
+            word = "on" if want else "off"
+            if bool(getattr(self.cfg, attr)) == want:
+                return f"@auto-{name} already {word}"      # (Dan, 12-09: say whether it changed)
+            setattr(self.cfg, attr, want)
             self.cfg.save()
             self.s.on_settings_changed()
+            return f"@auto-{name} now {word}"
         return f"@auto-{name}: {'on' if getattr(self.cfg, attr) else 'off'}"
 
     def __getattr__(self, item):
@@ -2043,18 +2048,26 @@ class RemoteControl:
         start the fight and draw the monsters' attention; this character joins in after them."""
         val = (a or "").strip().lower()
         if val in ("on", "off", "1", "0", "true", "false", "yes", "no"):
-            self.cfg.attack_last = val in ("on", "1", "true", "yes")
+            want = val in ("on", "1", "true", "yes")
+            word = "on" if want else "off"
+            if bool(self.cfg.attack_last) == want:
+                return f"@attack-last already {word}"      # (Dan, 12-09: say whether it changed)
+            self.cfg.attack_last = want
             self.cfg.save()
             self.s.on_settings_changed()
-            self.s.log(f"@attack-last {'on' if self.cfg.attack_last else 'off'} (from {s})")
+            self.s.log(f"@attack-last {word} (from {s})")
+            return f"@attack-last now {word}"
         return f"@attack-last: {'on' if self.cfg.attack_last else 'off'}"
 
     def c_auto_all(self, s, a):
         val = a.strip().lower()
         if val in ("on", "off"):
+            if self.s.bot.paused == (val == "off"):
+                return f"@auto-all already {val}"
             self.s.bot.paused = (val == "off")
             if val == "off":
                 self.s.log("All automation paused by @auto-all off")
+            return f"@auto-all now {val}"
         return f"@auto-all: {'off' if self.s.bot.paused else 'on'}"
 
     def c_settings(self, s, a):
