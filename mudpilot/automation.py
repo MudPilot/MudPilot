@@ -6044,6 +6044,9 @@ class Automation:
             return True
         if re.match(r"^drop\s+\d+\s+(?:copper|silver|gold|platinum|runic)", c):
             return True                       # (the coin-weight drop on the way: Buddy 12-07 'drop 5 silver nobles')
+        mr = re.match(r"^read\s+(.+)$", c)
+        if mr and self._spell_scroll(mr.group(1)):
+            return True                       # (learning a spell from a shop scroll: Grimor 12-10 'read disr')
         mu = re.match(r"^use\s+(.+)$", c)
         if mu:
             from .gamestate import worn_list
@@ -6053,6 +6056,22 @@ class Automation:
                 if n.lower() == mu.group(1) or (want and words and words[-1] == want[0]) or \
                         all(any(w.startswith(x) for w in words) for x in want):
                     return True
+        return False
+
+    def _spell_scroll(self, what) -> bool:
+        """'read disr' / 'read divine f' names a 'scroll of …' (the spell scrolls the magic shops sell): learning a
+        spell, not a quest step. Grimor, 2026-12-10: buying and reading scrolls at the Blue Tower sent 'abil' a few
+        seconds after every 'read'. 'read sign' / 'read book' / 'read plaque' still re-read."""
+        want = [x for x in (what or "").lower().split() if x not in ("scroll", "of")]
+        if not want:
+            return (what or "").strip().lower().startswith("scroll")
+        names = getattr(self.s.world, "item_names", None) or {}
+        for n in names:
+            if not n.startswith("scroll of "):
+                continue
+            words = n[len("scroll of "):].split()
+            if all(any(w.startswith(x) for w in words) for x in want):
+                return True
         return False
 
     def _map_cmd_here(self, c) -> bool:

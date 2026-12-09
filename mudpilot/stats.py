@@ -315,3 +315,33 @@ class SessionStats:
             return None
         need = max(0, st.exp_needed - st._exp_since_line)
         return need / rate * 3600
+
+
+def short_exp(n) -> str:
+    """350k, 2.4m, 9.5k, 850 — the bottom bar's exp-to-level."""
+    n = max(0, int(n))
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}m".replace(".0m", "m") if n < 10_000_000 else f"{n / 1_000_000:.0f}m"
+    if n >= 1000:
+        return f"{n / 1000:.1f}k".replace(".0k", "k") if n < 10_000 else f"{n / 1000:.0f}k"
+    return str(n)
+
+
+def short_hours(secs) -> str:
+    if secs is None:
+        return ""
+    h = secs / 3600
+    if h < 1:
+        return f"{max(1, round(secs / 60))}m"
+    return f"{h:.1f}h" if h < 10 else f"{h:,.0f}h"
+
+
+def level_text(exp_needed, since_line, secs) -> str:
+    """Bottom bar (Dan, 12-09): '350k to lvl · 3.2h'. Blank till the game's 'exp' answer says what's needed."""
+    if not exp_needed:
+        return ""
+    need = max(0, int(exp_needed) - int(since_line or 0))
+    if need <= 0:
+        return "Ready to train!"
+    t = short_hours(secs)
+    return f"{short_exp(need)} to lvl" + (f" · {t}" if t else "")

@@ -16,6 +16,7 @@ from .mapview import MapView, MapSearch
 from .megamud_files import find_mp_files, path_from_route
 from .session import Session
 from .spells import calc
+from .stats import level_text
 from .windows import ChatPane, StatsPane, ExpChartPane, CalcPane, CalcWindowPane, PartyPane, HistoryPane, \
     TimelinePane, DeathsPane, SchedulePane, LeaderboardPane, QuestsPane, popout
 from .worlddb import WorldDB, DIR_WORDS
@@ -5673,6 +5674,9 @@ Good to know
         self.sb_busy_bar = ttk.Progressbar(self.sb_busy_f, length=140, maximum=100, style="MA.Horizontal.TProgressbar")
         self.sb_busy_f.pack_forget()
         _f, self.sb_exp = cell(12, "e", side="right")
+        _f, self.sb_lvl = cell(20, "e", side="right")      # exp to level + hours (Dan, 12-09: the bar's dead space)
+        Tip(self.sb_lvl, "Experience still needed for the next level, and about how long that is at your exp rate "
+                         "(last 30 minutes)")
         for w, tip in ((self.sb_path, "Path / loop file"), (self.sb_step, "Step"), (self.sb_lag, "Seconds the game took to answer (Stats shows the 10-minute average and worst)"),
                        (self.sb_state, "What MudPilot is doing"), (self.sb_exp, "Experience per hour"),
                        (self.sb_mana, "Mana per regen tick")):
@@ -5772,6 +5776,7 @@ Good to know
         self.sb_mode.configure(text=mode, foreground="#ffb347" if why_not else TEXT)
         rate = s.stats.exp_rate()
         self.sb_exp.configure(text=f"{rate / 1000:,.0f} k/hr" if rate >= 1000 else f"{rate:,.0f} /hr")
+        self.sb_lvl.configure(text=level_text(st.exp_needed, getattr(st, "_exp_since_line", 0), s.stats.time_to_level()))
         self.sb_mana.configure(text=f"M:{st.mana_tick}" if st.mana_tick else "M:—")
         busy = s.paths_busy
         if busy:
