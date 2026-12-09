@@ -2,12 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.67
+
+- `@invite` from someone the leader's last room view didn't show (they'd just walked in) no longer gets "not inviting yet: you're not in my room" straight away: the leader looks first, then invites them or says no.
+
 ## 0.8.227.66
 
 - Reading a spell scroll you bought (`read disr`, `read divine f`) no longer makes MudPilot type `abil` a few seconds later. Reading signs, books and the like still re-checks your quest flags.
-
-## 0.8.227.66
-
 - The bottom bar shows the experience still needed for your next level and about how long that is at your current rate, e.g. "350k to lvl · 3.2h" (2.4m, 9.5k…). It says "Ready to train!" once you have enough.
 
 ## 0.8.227.65

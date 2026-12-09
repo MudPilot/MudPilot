@@ -505,6 +505,7 @@ class RemoteControl:
         self._nohang_tick()
         self._ac_tick()
         self._bal_tick()
+        self._invite_tick()
         self._death_tick()
         self._summon_tick()
         if self._relog_at and time.time() >= self._relog_at:
@@ -1247,10 +1248,42 @@ class RemoteControl:
                     self.reply(channel, s, line)
 
     # ------------------------------------------------------------ party
-    def c_invite(self, s, a):
+    def _here(self, who) -> bool | None:
         v = self.s.state.view
-        here = {p.split()[0].strip(".,").lower() for p in (v.players if v else []) if p.split()}
-        if v and s.lower() not in here:
+        if not v:
+            return None
+        return who.lower() in {p.split()[0].strip(".,").lower() for p in (v.players or []) if p.split()}
+
+    INVITE_LOOK_SECS = 4.0
+
+    def _invite_tick(self):
+        """An @invite from someone our last room view didn't show: we looked — answer once the room's been seen again
+        (Dan, 12-09: Miserable had just walked in; 'not in my room' came back off the old view)."""
+        w = getattr(self, "_invite_wait", None)
+        if not w:
+            return
+        st = self.s.state
+        seen = st.view_seq != w["seq"]
+        if not seen and time.time() - w["t"] < self.INVITE_LOOK_SECS:
+            return
+        self._invite_wait = None
+        prev = self._channel
+        self._channel = w["channel"]
+        try:
+            out = self.c_invite(w["who"], "", looked=True)
+        finally:
+            self._channel = prev
+        if out:
+            self.reply(w["channel"], w["who"], out)
+
+    def c_invite(self, s, a, looked=False):
+        if self._here(s) is False:
+            if not looked and self.s.telnet.connected:
+                # our view may be old (they've just walked in): look before saying no
+                self._invite_wait = {"who": s, "channel": self._channel, "seq": self.s.state.view_seq,
+                                     "t": time.time()}
+                self.s.send("", from_bot=True)
+                return None
             # 'invite' only works in the same room (Dan, 2026-10-30: Revolution invited Buddy over and over
             # from rooms away)
             return "not inviting yet: you're not in my room"
