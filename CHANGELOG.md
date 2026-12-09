@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.58
+
+- **Old update zips are cleaned up.** Each Update left its zip in your Downloads folder. When MudPilot opens, it now deletes the update zips it has already installed. A newer one that isn't installed yet stays, and so does anything that isn't a MudPilot update.
+
 ## 0.8.227.57
 
 - **Fixed: standing still instead of resting before a dangerous room.** On a path whose step is marked "don't rest" in that room, "Danger ahead — resting to N% HP first" held the walk there but never sat down, so it waited minutes for HP to creep back up on its own. Now it doesn't hold in a don't-rest room. A don't-rest room is also no longer picked as the "quieter room" to walk to and rest in; it rests where it is instead.

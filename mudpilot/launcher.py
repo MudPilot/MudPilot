@@ -581,6 +581,33 @@ def prune_apps(root=None):
             shutil.rmtree(os.path.join(root or ROOT, "app", v), ignore_errors=True)
 
 
+def prune_zips(root=None):
+    """Update zips already installed: deleted (Dan, 2026-12-08: "or we gonna have to keep deleting them"). Only
+    our own MudPilot-x.y.z zips, in the folders find_newer looks in, at or below the version that's running —
+    a newer one (not installed yet, or skipped after a crash) stays. Roll-back never needs a zip: the old version
+    is kept in app\ (compiled) or .mp-prev\ (source)."""
+    root = root or ROOT
+    have = vtuple(running_version())
+    gone = []
+    for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root)}:
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            m = ZIP_RE.match(n)
+            if not m or vtuple(m.group(1)) > have:
+                continue
+            try:
+                os.remove(os.path.join(d, n))
+                gone.append(n)
+            except OSError:
+                pass                                 # open in another program / read-only: next time
+    if gone:
+        log(f"Deleted {len(gone)} installed update zip{'s' if len(gone) > 1 else ''}: {', '.join(sorted(gone))}")
+    return gone
+
+
 def roll_back(root=None) -> bool:
     root = root or ROOT
     if FROZEN:
@@ -714,6 +741,10 @@ def _run(just):
     log(f"Launcher started ({installed_version()}{', data-' + DATA_NAME if DATA_NAME else ''})" + (f" after installing {just[0]}" if just else ""))
     if FROZEN:
         prune_apps()
+    try:
+        prune_zips()
+    except Exception:
+        pass
     while True:
         if not just:
             new = find_newer()
