@@ -7180,6 +7180,7 @@ class Automation:
         self._pre_attack_line(low.strip())
         if re.search(r"^you attempt to cast .*(?:but|and) fail|^you fail to cast|^your spell fails", low):
             self.smart.rgen_fizzled()
+            self._light_failed(low)
             bc = getattr(self, "_buff_cast", {})
             if bc:
                 k, t = max(bc.items(), key=lambda kv: kv[1])
@@ -10122,6 +10123,27 @@ class Automation:
                 in_range = True
                 self._engaged_room = (st.room, now)
         return in_range
+
+    LIGHT_RETRY = 2.5                   # a fizzled light spell: try again about a round later
+
+    def _light_failed(self, low):
+        """Miserable on Omniverse (Dan, 12-08): 'You attempt to cast starlight, but fail.' and then 20 s standing in
+        the dark (the light cooldown) before the next try — often two or three fails in a row. A fizzle of our own
+        light spell just sent: try again next round."""
+        lit = getattr(self, "_lit_at", 0) or 0
+        if not lit or time.time() - lit > 4 or not (self.cfg.light_cmd or "").strip():
+            return
+        mf = re.match(r"^you attempt to cast (.+?),? (?:but|and) fail", low)
+        said = mf.group(1).strip().lower() if mf else ""
+        try:
+            sp = self.spell_for_cast(self.cfg.light_cmd) or {}
+        except Exception:
+            sp = {}
+        mine = (sp.get("Name") or "").strip().lower()
+        if said and mine and said != mine:
+            return                           # some other spell of ours failed
+        self._cool["light"] = time.time() - 20 + self.LIGHT_RETRY
+        self._lit_at = 0                     # (the light-ahead check waits 90 s after a cast — this one didn't take)
 
     def _light_ahead(self, step) -> bool:
         """pMUD: light up *before* walking into a room MME says is as dark as one you've already had to

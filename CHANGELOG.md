@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.56
+
+- **Fixed: standing in the dark after a light spell fizzles.** After "You attempt to cast starlight, but fail." it waited 20 seconds before trying again. Two or three fails in a row meant most of a minute in the dark. Now it tries again about a round later.
+
 ## 0.8.227.55
 
 - **New: Update button on the phone page.** One tap next to Connect / Hang up: MudPilot checks for a newer release and, if there is one, downloads it and restarts into it at a safe moment, the same as `@update`. Nothing to pick or confirm. It only shows on copies that can update themselves, and only phones allowed to control MudPilot can press it.
