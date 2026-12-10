@@ -33,5 +33,16 @@ st.auto_combat = False
 check("@auto-combat on: now on", r._auto("combat", "on") == "@auto-combat now on" and st.auto_combat)
 check("@auto-combat on again: already on", r._auto("combat", "on") == "@auto-combat already on")
 check("@auto-combat (no word): just says", r._auto("combat", "") == "@auto-combat: on")
+# said to the party (Dan, 12-09: Dimebag said '@attack-last on' and turned its own on too)
+for cmd in ("@attack-last on", ".@attack-last on"):
+    st.attack_last = True
+    s._own_auto(cmd)
+    check(f"{cmd!r} said to the party: your own attack last handed off", st.attack_last is False)
+st.attack_last = False
+s._own_auto("@attack-last on")
+check("…and not switched on for you when it was off", st.attack_last is False)
+st.attack_last = True
+s._own_auto("@attack-last off")
+check("'@attack-last off' said: yours off too, as before", st.attack_last is False)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

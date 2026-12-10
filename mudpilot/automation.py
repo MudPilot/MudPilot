@@ -3754,6 +3754,8 @@ class Automation:
         self._late_flush()
         if getattr(self, "_al_pending", None):
             self._al_pending_tick(now)
+        if self.cfg.attack_last and st.in_combat:
+            self._al_last_call(now)
         if not self.walking and getattr(self, "_bring", None) and self._bring.get("typed"):
             self._waiting_for_party_through(now)
         da = getattr(self, "_death_hangup_at", 0)
@@ -7730,7 +7732,7 @@ class Automation:
         if st.party and text[:1].isupper():
             nm = re.sub(r"'s$", "", text.split()[0].rstrip(",.!"))   # (rstrip("'s") made Skittles 'Skittle')
             if nm in st.party and nm.lower() != (self.cfg.my_name or "").lower() and not re.search(r"\byou\b", low):
-                started = re.match(r"^\w+\s+(?:moves to attack|swings|attacks|hits|slashes|smashes|stabs|bashes|punches|kicks|strikes|"
+                started = re.match(r"^\w+\s+(?:moves to attack|moves to cast|swings|attacks|hits|slashes|smashes|stabs|bashes|punches|kicks|strikes|"
                                    r"lunges|casts|fires|shoots|backstabs|crushes|cuts|pierces|whips|clubs|jumpkicks|"
                                    r"sneaks up|makes a sweeping gesture|gestures|invokes|chants|summons|calls down)", text)
                 if started and re.match(r"^\w+\s+casts\b", text):
@@ -7749,7 +7751,12 @@ class Automation:
                     mt = re.match(r"^\w+\s+moves to attack (?:the |an? )?(.+?)[.!]*$", text.strip())
                     tgt = (mt.group(1).strip().lower() if mt else "")
                     self._member_fight = (nm, "" if tgt.startswith("everyone") else tgt, st.room, time.time())
-                    self._attack_after_party(nm)
+                    if re.match(r"^\w+\s+moves to (?:attack|cast\b.*\bupon)\b", text.strip()):
+                        self._member_engage_at = time.time()
+                        # only an engage puts them after us: 'moves to attack' / 'moves to cast … upon' (a heal that
+                        # re-arms their attack, a turn undead). A swing or a cast landing is the round going off - answering
+                        # those re-sent ours every round for nothing, and 'moves to cast' went unanswered (Dan, 12-09)
+                        self._attack_after_party(nm)
         for b in self.cfg.buffs or []:
             msg = (b.get("off_msg") or "").strip().lower()
             if msg and msg in low:
@@ -8876,7 +8883,37 @@ class Automation:
         return not self.paused and fighting and not (man is not None and getattr(man, "active", False))
 
     AL_OPENER_SECS = 1.5
-    AL_ECHO_SECS = 2.5         # a member's join answered this recently: the same join (the game echoes it)
+    AL_ECHO_SECS = 0.1         # the same join printed twice in one burst; every real engage is answered, several a round too (Dan, 12-09)
+    AL_PER_ROUND = 12          # re-attacks a round at most: only two MudPilots both on attack last ever reach it
+
+    AL_LAST_CALL_SECS = 0.1    # Dan, 12-09: not last? one more try with this much of the round left, no matter what
+
+    def _al_last_call(self, now):
+        """Attack last: a party member engaged after our last attack and we haven't answered (the cap, a re-send still
+        in flight, a line we missed) — one more re-attack with ~0.1 s of the round left, whatever else, so we're last
+        when it goes off. Once a round."""
+        ac = getattr(self, "_attack_cmd", None)
+        eng = getattr(self, "_member_engage_at", 0)
+        if not ac or eng <= ac[1] or not self._bot_attack_ok():
+            return
+        clock = getattr(self.s, "clock", None)
+        try:
+            lf = clock.left(now) if clock is not None else None
+        except Exception:
+            lf = None
+        if not lf or lf[0] > self.AL_LAST_CALL_SECS + 0.05:
+            return
+        rnd = round((now + lf[0]) * 2) / 2           # this round's own going-off time: once a round
+        if getattr(self, "_al_last_round", None) == rnd:
+            return
+        ra_ = getattr(self, "_room_at", (None, 0))
+        if any(e and e[0] == "move" for e in (self.st.pending or [])) or ra_[1] > ac[1]:
+            return                                    # stepped on since: the fight's in the room behind
+        self._al_last_round = rnd
+        self.send(ac[0])
+        self._attack_cmd = (ac[0], now)
+        self.log(f"Attack last: one more re-attack just before the round ({lf[0]:.2f} s left)") \
+            if self.ready("al_last_call_said", 60) else None
 
     def _al_pending_tick(self, now):
         """Attack last: a party member joined before our own opening cast landed — re-send once it's had the time."""
@@ -8887,17 +8924,22 @@ class Automation:
         if not ac or ac[1] != p[1] or not self.st.in_combat or now - p[1] > 10:
             self._al_pending = None      # (we've attacked again meanwhile, or the fight's over: nothing to re-send)
             return
-        if not self._al_opener_wait(p[1], now):
+        if not self._al_opener_wait(p[1], now, ac[0]):
             self._al_pending = None
             self._attack_after_party(p[0])
 
-    def _al_opener_wait(self, sent_at, now) -> bool:
+    def _al_opener_wait(self, sent_at, now, cmd=None) -> bool:
         """Attack last: is our opening attack (sent at sent_at) still waiting for its first round? A fresh attack's
         first cast lands on the next round, whenever that is — not ~0.4 s after *Combat Engaged*. A re-send before
         then toggles *Combat Off* / *Engaged* and that round often has no attack of ours (hunt 12-06 today_logs:
         party 12-05/06 traces, opener + re-send in one round: 84 of ~700 rounds lost, 39% when the re-send came in the
         last second; a re-send just after a round: 0 of 58). With the round clock known, wait for that round to go
         off (then re-send at once); without it, the old 1.5 s."""
+        if cmd and self._cmd_spell(cmd, cmd.split()) is None:
+            # melee (bash / aa / backstab): no opening cast to throw away — answer the member's join straight away,
+            # before the round goes off, so we're last for it (Dan, 2026-12-09: Miserable bashed, Dimebag joined,
+            # and Miserable only answered a second later, after the round). The wait stays for spell attacks.
+            return False
         clock = getattr(self.s, "clock", None)
         try:
             known = clock is not None and clock.left(now) is not None
@@ -8939,7 +8981,7 @@ class Automation:
         # attack') is one join. (No time gap: Evolution joining 1 s after Buddy went unanswered — Dan, 2026-10-31)
         if now - done.get(name.lower(), 0) < self.AL_ECHO_SECS:
             return
-        if self._al_opener_wait(ac[1], now):
+        if self._al_opener_wait(ac[1], now, ac[0]):
             # 0.8.224 (Dan: "fix it please this is big" — PVEREV, 5,781 toggles a week): our attack's first cast lands
             # ~0.4 s after *Combat Engaged*; a re-send before that is *Combat Off* / *Engaged* and the opening cast is
             # thrown away (1,867 of 2,093 re-sends in one trace came before our first cast). Wait till it's had time
@@ -8948,9 +8990,9 @@ class Automation:
             return
         period = float(getattr(getattr(self.s, "clock", None), "period", 5.0) or 5.0)
         recent = [t for t in getattr(self, "_al_times", []) if now - t < period]
-        if len(recent) >= 5:
+        if len(recent) >= self.AL_PER_ROUND:
             # two MudPilots both on attack last answer each other forever (each re-attack looks like the other
-            # joining): at most 5 a round — a party has 5 others at most (Dan, 2026-10-31)
+            # joining): a cap a round (was 5; Dan 12-09: 8 a round with six healing and blessing is fine)
             self._al_times = recent
             return
         self._al_times = recent + [now]

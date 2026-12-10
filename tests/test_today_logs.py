@@ -31,6 +31,8 @@ feed("[HP=600/MA=300]:Town Gates", "Also here: giant rat.", "Obvious exits: nort
 g.candidates = [(1, 1)]
 b.tick()
 clock = s.clock
+# (an attack spell: melee answers a join at once since 12-09 — tested at the end)
+b._cmd_spell = lambda cmd, w: {"Name": "magic missile"} if w and w[0] == "mmis" else None
 
 
 def beat(last_round):
@@ -40,7 +42,7 @@ def beat(last_round):
 
 
 def fresh(age):
-    b._attack_cmd = ("a giant rat", time.time() - age)
+    b._attack_cmd = ("mmis giant rat", time.time() - age)
     b._al_answered = set(); b._al_times = []; b._al_pending = None
     b._kill_at = 0; g.pending.clear(); g.in_combat = True
     b._room_at = (g.room, time.time() - 10)
@@ -50,25 +52,25 @@ def fresh(age):
 # 1. our attack went 2 s ago, the last round 3 s ago: its first round hasn't gone off — the 1.5 s rule re-sent here
 now = time.time(); beat(now - 3.0); fresh(2.0)
 feed("Lyra moves to attack giant rat.")
-check(f"opener's round not gone off yet: not re-sent ({sent})", "a giant rat" not in sent)
+check(f"opener's round not gone off yet: not re-sent ({sent})", "mmis giant rat" not in sent)
 check("…kept to re-send later", b._al_pending is not None)
 b._al_pending_tick(time.time())
-check(f"…still waiting on the tick ({sent})", "a giant rat" not in sent)
+check(f"…still waiting on the tick ({sent})", "mmis giant rat" not in sent)
 
 # 2. the round goes off (our cast lands): re-sent straight after it
 clock.feed("A blazing comet strikes giant rat for 120 damage!", time.time())
 b._al_pending_tick(time.time())
-check(f"round went off: re-sent at once ({sent})", sent.count("a giant rat") == 1)
+check(f"round went off: re-sent at once ({sent})", sent.count("mmis giant rat") == 1)
 
 # 3. a member joining after our first round has gone off: re-sent straight away
 now = time.time(); fresh(4.0); beat(now - 1.0)
 feed("Lyra moves to attack giant rat.")
-check(f"after our first round: re-sent at once ({sent})", "a giant rat" in sent)
+check(f"after our first round: re-sent at once ({sent})", "mmis giant rat" in sent)
 
 # 4. no round seen for a whole round and more since our attack: don't wait for ever
 now = time.time(); beat(now - 7.0); fresh(6.5)
 feed("Lyra moves to attack giant rat.")
-check(f"no round for > a round: re-sent ({sent})", "a giant rat" in sent)
+check(f"no round for > a round: re-sent ({sent})", "mmis giant rat" in sent)
 
 # 5. the fight ended in our first round (kill → Combat Off): the pending re-send is dropped
 now = time.time(); beat(now - 3.0); fresh(2.0)
@@ -76,14 +78,35 @@ feed("Lyra moves to attack giant rat.")
 g.in_combat = False
 clock.feed("A blazing comet strikes giant rat for 120 damage!", time.time())
 b._al_pending_tick(time.time())
-check(f"fight over in the first round: nothing re-sent ({sent})", "a giant rat" not in sent and b._al_pending is None)
+check(f"fight over in the first round: nothing re-sent ({sent})", "mmis giant rat" not in sent and b._al_pending is None)
 
 # 6. no round clock (no fight seen lately): the old 1.5 s rule
 clock.learned, clock.anchor, clock.last_round = False, 0.0, 0.0
 fresh(2.0); feed("Lyra moves to attack giant rat.")
-check(f"no clock, 2 s after: re-sent ({sent})", "a giant rat" in sent)
+check(f"no clock, 2 s after: re-sent ({sent})", "mmis giant rat" in sent)
 fresh(0.5); feed("Lyra moves to attack giant rat.")
-check(f"no clock, 0.5 s after: waits ({sent})", "a giant rat" not in sent and b._al_pending is not None)
+check(f"no clock, 0.5 s after: waits ({sent})", "mmis giant rat" not in sent and b._al_pending is not None)
 
+# 7. melee (Dan, 2026-12-09): no opening cast to lose — answered at once, before the round goes off
+clock.learned, clock.anchor, clock.last_round = False, 0.0, 0.0
+fresh(0.3); b._attack_cmd = ("bash giant rat", time.time() - 0.3)
+feed("Lyra moves to attack giant rat.")
+check(f"melee, 0.3 s after our bash: re-sent at once ({sent})", "bash giant rat" in sent)
+# 8. Dan 12-09: not last (a member engaged after our last attack, unanswered) — one more try with ~0.1 s left
+b._al_last_round = None
+beat(time.time() - 4.92)                      # the round goes off in ~0.08 s
+b._attack_cmd = ("bash giant rat", time.time() - 2); b._member_engage_at = time.time() - 1
+g.in_combat = True; g.pending.clear(); b._room_at = (g.room, time.time() - 10); sent.clear()
+b._al_last_call(time.time())
+check(f"0.08 s left and not last: re-attack ({sent})", "bash giant rat" in sent)
+sent.clear(); b._member_engage_at = time.time(); b._al_last_call(time.time())
+check(f"…only once that round ({sent})", not sent)
+b._al_last_round = None; beat(time.time() - 2.0)
+b._attack_cmd = ("bash giant rat", time.time() - 2); b._member_engage_at = time.time() - 1; sent.clear()
+b._al_last_call(time.time())
+check(f"3 s left: not yet ({sent})", not sent)
+beat(time.time() - 4.92); b._attack_cmd = ("bash giant rat", time.time() - 0.5); b._member_engage_at = time.time() - 1
+sent.clear(); b._al_last_call(time.time())
+check(f"already last (our attack after theirs): nothing ({sent})", not sent)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

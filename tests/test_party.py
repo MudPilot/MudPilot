@@ -60,10 +60,18 @@ check(f"attack last: attacks straight away ({sent})", any(c.startswith(("a ", "a
 s.state.in_combat = True
 ac0 = s.bot._attack_cmd
 sent.clear(); feed("Miserable moves to attack giant rat.")
-check(f"0.8.224: joined before our opening cast could land — not re-sent yet ({sent})", not any("rat" in c for c in sent))
-s.bot._attack_cmd = (ac0[0], time.time() - 2); s.bot._al_pending = ("Miserable", s.bot._attack_cmd[1])
+check(f"12-09: melee answers a join straight away, before the round ({sent})", any("rat" in c for c in sent))
+# a spell attack still waits for its opening cast to land (0.8.224)
+s.bot._al_answered = {}; s.bot._al_times = []; s.bot._al_pending = None
+s.bot._cmd_spell = lambda cmd, w: {"Name": "magic missile"} if w and w[0] == "mmis" else None
+s.bot._attack_cmd = ("mmis giant rat", time.time())
+sent.clear(); feed("Miserable moves to attack giant rat.")
+check(f"0.8.224: spell — joined before our opening cast could land, not re-sent yet ({sent})", not any("rat" in c for c in sent))
+s.bot._attack_cmd = ("mmis giant rat", time.time() - 2); s.bot._al_pending = ("Miserable", s.bot._attack_cmd[1])
 sent.clear(); s.bot.tick()
-check(f"…and again when a party member joins in after, once it's had time ({sent})", any("rat" in c for c in sent))
+check(f"…and again once it's had time ({sent})", any("rat" in c for c in sent))
+del s.bot._cmd_spell
+s.bot._attack_cmd = (ac0[0], time.time() - 2)
 def aged():
     s.bot._attack_cmd = (s.bot._attack_cmd[0], time.time() - 2)
 sent.clear(); feed("Miserable swings at the giant rat with his vortex staff!")
@@ -76,7 +84,7 @@ check(f"…and again right away for the next member to join ({sent})", any("rat"
 sent.clear()
 for i in range(12):
     s.bot._al_answered = set(); aged(); feed("Lyra moves to attack giant rat.")
-check(f"at most 5 re-attacks in a round ({len(sent)})", 1 <= len([c for c in sent if "rat" in c]) <= 5)
+check(f"at most 12 re-attacks in a round ({len(sent)})", 1 <= len([c for c in sent if "rat" in c]) <= 12)
 s.bot._al_times = []
 # the re-attack's own *Combat Off* / *Combat Engaged* isn't the fight ending: Lyra stays answered
 s.bot._al_answered = {"lyra"}; s.bot._attack_cmd = ("a rat", time.time())
@@ -93,6 +101,27 @@ check(f"…the game's echo of the same join isn't another ({sent})", not any("ra
 aged(); s.bot._al_times = []; s.bot._al_answered["lyra"] -= 5
 sent.clear(); feed("Lyra moves to attack giant rat.")
 check(f"…a round later it heals and re-engages: re-attack again ({sent})", any("rat" in c for c in sent))
+# Dan 12-09: a spell engage ('moves to cast … upon') is a join too; a swing landing isn't
+s.bot._al_times = []; s.bot._al_pending = None
+s.bot._al_answered = {}; s.bot._attack_cmd = ("a rat", time.time() - 6)
+sent.clear(); feed("Lyra moves to cast turn undead upon giant rat.")
+check(f"'moves to cast … upon': re-attack ({sent})", any("rat" in c for c in sent))
+s.bot._al_answered = {}; s.bot._attack_cmd = ("a rat", time.time() - 6); s.bot._al_times = []
+sent.clear(); feed("Lyra swings at giant rat!")
+check(f"a swing landing (the round): no re-attack ({sent})", not any("rat" in c for c in sent))
+# Dan 12-09: casts, switches to melee, heals and re-attacks — three engages in a round, three answers
+s.bot._al_times = []; s.bot._al_pending = None; s.bot._al_answered = {}
+s.bot._attack_cmd = ("a rat", time.time() - 6)
+sent.clear()
+for ln in ("Lyra moves to cast turn undead upon giant rat.", "Lyra moves to attack giant rat.",
+           "Lyra moves to attack giant rat."):
+    feed(ln); time.sleep(0.15)
+check(f"three engages in a round: three re-attacks ({sent})", len([c for c in sent if "rat" in c]) == 3)
+s.bot._al_times = []; s.bot._al_answered = {}; s.bot._attack_cmd = ("a rat", time.time() - 6)
+sent.clear()
+for i in range(8):
+    feed("Lyra moves to attack giant rat."); time.sleep(0.12)
+check(f"eight engages in a round (a big party): eight re-attacks ({len(sent)})", len([c for c in sent if "rat" in c]) == 8)
 feed("*Combat Off*"); s.state.in_combat = False
 st.attack_last = False
 sent.clear(); s.bot._attack_cmd = ("a rat", time.time()); s.state.in_combat = True

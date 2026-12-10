@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.71
+
+- Attack last answers every time a party member engages, several times a round if need be: a cast at the monster (`moves to cast … upon`), switching to melee, re-attacking after a heal. Their swings and casts landing no longer trigger a needless re-attack every round.
+- Attack last: if a party member still engaged after your last attack, MudPilot tries once more with about 0.1 s of the round left, so you're last when it goes off.
+- Attack last with a melee attack (bash, attack, backstab): when a party member joins the fight, MudPilot attacks again straight away, before the round goes off, so it's last for that round. Spell attacks still wait for their opening cast to land first.
+- Saying `@attack-last on` to the party now hands attack last to the others and turns yours off, the same as telepathing it to one person. Before, it also turned yours on, so two characters kept re-attacking after each other.
+
 ## 0.8.227.70
 
 - Attack last: when a party member attacks again mid-fight (a healer whose heal re-arms its attack every round), MudPilot attacks again after them so it stays last. Before, it only answered each member once per fight.

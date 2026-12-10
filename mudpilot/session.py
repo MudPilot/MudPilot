@@ -542,13 +542,19 @@ class Session:
         me = ((st.my_name or "").split() or [""])[0].lower()
         if m.group(1).lower() == me:
             return
+        self._hand_off_attack_last(m.group(1))
+
+    def _hand_off_attack_last(self, to):
+        st = self.settings
+        if not getattr(st, "attack_last", False):
+            return
         st.attack_last = False
         st.save()
         try:
             self.on_settings_changed()
         except Exception:
             pass
-        self.log(f"Attack last off — you've handed it to {m.group(1)}")
+        self.log(f"Attack last off — you've handed it to {to}")
 
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
@@ -818,6 +824,12 @@ class Session:
         if not m:
             return
         name, val = m.group(1).lower(), m.group(2).lower()
+        if name == "attack-last" and val == "on":
+            # said to the party, '@attack-last on' is for the others — the one saying it hands it over, as with a
+            # telepath (Dan, 12-09: Dimebag said it and turned its own on too; both then re-attacked after each
+            # other and Miserable wasn't last)
+            self._hand_off_attack_last("the party")
+            return
         fn = getattr(self.remote, "c_" + name.replace("-", "_"), None)
         if fn is None:
             return
