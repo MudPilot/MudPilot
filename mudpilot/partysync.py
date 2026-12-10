@@ -309,7 +309,7 @@ class PartySync:
                 #  answered its hi, left us holding fire the whole loop)
                 self.sneakby_from = None
             self._me_checked = 0
-            return f"mpsync ok {__version__} tune{self._my_lvl()}"
+            return f"mpsync ok {__version__} tune doorhelp{self._my_lvl()}"
         if a.startswith("lvl"):
             self._note_lvl(sender, a)
             return None
@@ -506,6 +506,7 @@ class PartySync:
             self._not_mudpilot().pop(sender.lower(), None)
             p = self.peers.setdefault(sender, {"rest": 0, "hp": 100, "ma": 100, "t": time.time()})
             p["tune"] = " tune" in msg.lower()      # 0.8.32+: tunes spells together with us
+            p["doorhelp"] = " doorhelp" in msg.lower()   # 0.8.227.81+: bashes a door with us by itself (doorhelp.py)
             p["t"] = time.time()
             self._note_lvl(sender, msg)
             self.s.log(f"Party sync: {sender} runs MudPilot — resting together from now on")

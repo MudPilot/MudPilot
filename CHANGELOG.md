@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.81
+- **Followers help bash doors by themselves.** A following MudPilot that sees a party member in the room try to bash
+  a door ("You see … attempt to bash the door to the east") bashes it too, about every 1.6 s, up to 20 bashes.
+  It stops when the door opens, when you move on, when the basher stops, or when a fight starts. Each bash costs a
+  few HP, so below your rest line it waits to rest, then carries on with the bashes it has left. The leader no
+  longer telepaths "@do bash" to followers that do this (an extra bash on an open door hurts too). Settings → Party:
+  "Following: bash a door with the party member I see bashing it".
+
 ## 0.8.227.80
 - **No more "woke up after sleep" drop when the PC didn't sleep.** A box left waiting for OK (here the "Paths
   imported" box, open 15 minutes) holds the window still. Afterwards MudPilot took that as the PC having slept and

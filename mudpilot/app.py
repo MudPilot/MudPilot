@@ -2891,6 +2891,11 @@ class App:
         ttk.Label(ij, text="After inviting, send").pack(side="left")
         ttk.Entry(ij, textvariable=self._var("invite_join_cmd"), width=16).pack(side="left", padx=4)
         ttk.Label(ij, text="so they join right away (blank = off)", style="Muted.TLabel").pack(side="left")
+        dh = ttk.Frame(left)
+        dh.pack(fill="x", pady=(0, 8))
+        self._check(dh, "party_bash_help", "Leading: party MudPilots bash a door with me").pack(anchor="w")
+        self._check(dh, "follower_bash_help", "Following: bash a door with the party member I see bashing it "
+                    "(up to 20, resting if HP gets low)").pack(anchor="w")
         ph = ttk.LabelFrame(left, text="Party heal", padding=8)
         ph.pack(fill="x")
         self._check(ph, "party_heal", "Heal the party (Heal button on)").grid(row=0, column=0, columnspan=4, sticky="w")

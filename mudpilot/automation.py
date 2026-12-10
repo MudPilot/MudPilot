@@ -81,6 +81,8 @@ class Automation:
         self.stash = Stash(self)
         from .manualfight import ManualFight
         self.manual = ManualFight(self)
+        from .doorhelp import DoorHelp
+        self.doorhelp = DoorHelp(self)       # followers bash a door with the leader by themselves (12-10)
         from .redress import Redress
         self.redress = Redress(self)
         from .lights import AutoLight
@@ -3722,6 +3724,11 @@ class Automation:
         if not self.s.telnet.connected or self.paused:
             return
         now = time.time()
+        try:
+            self.doorhelp.tick()
+        except Exception as ex:
+            self.doorhelp.job = None
+            self.log(f"Door help stopped ({ex})")
         if getattr(self, "_wpn_swap_back", None):
             self._weapon_swap_back()
         tr = getattr(self, "_tp_resend", None)
@@ -7191,6 +7198,10 @@ class Automation:
             self.end_swap("the room is hurting you")
         self.manual.note_line(text)
         try:
+            self.doorhelp.note_line(text)
+        except Exception:
+            pass
+        try:
             self.s.trips.note_bal_line(text)
         except Exception:
             pass
@@ -9168,8 +9179,18 @@ class Automation:
         except Exception:
             info = {}
         how = []
+        try:
+            selfhelp = {k.lower() for k, p in self.s.partysync.peers.items() if p.get("doorhelp")}
+        except Exception:
+            selfhelp = set()
         for n in helpers[:5]:
             i = info.get(n.lower(), {})
+            if n.lower() in selfhelp and not (dm and not dm.group(2)):
+                # (12-10) a MudPilot that bashes along by itself when it sees us bash: no '@do bash' (an extra bash
+                # on a door that's open by then costs them HP too)
+                how.append(f"{n} (by itself)")
+                self._bash_help = (st.room, d, now)
+                continue
             pick_ok = need and int(i.get("pick") or 0) >= need
             bash_ok = not dm or (dm.group(2) and (not need or int(i.get("str") or 0) >= need))
             if need and i.get("str") is not None and not (pick_ok or bash_ok):
