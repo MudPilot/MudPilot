@@ -5107,7 +5107,7 @@ class Automation:
                     self._area_armed = time.time()
                     self._last_spell, self._cast_target = None, None   # single-target picks re-arm after it
                     self._attack_cmd = (cfg.cast_cmd.format(short=ms_name, target="").strip(), time.time())
-                    self._al_answered = set()
+                    self._al_answered = {}
                     self.s.spellbook.note_cast(rec, sp)    # (0.8.201: so 'no effect' / 'refused' get learned)
                     self.send(self._attack_cmd[0])
                 return
@@ -5254,7 +5254,7 @@ class Automation:
                 self.send(f"eq {cfg.backstab_weapon}")     # the backstab blade for one attack…
             self.send(atk)
             self._attack_cmd = (atk, time.time())
-            self._al_answered = set()
+            self._al_answered = {}
             self._melee_on = True
 
     CASTER_ONLY = ("mage",)
@@ -5889,7 +5889,7 @@ class Automation:
             self.s.spellbook.note_cast(rec, sp)
             self.x.counted_cast()
             self._attack_cmd = (cfg.cast_cmd.format(short=sp.get("Short") or sp["Name"], target=tgt).strip(), now)
-            self._al_answered = set()                 # a fresh attack of ours: answer whoever joins it
+            self._al_answered = {}                 # a fresh attack of ours: answer whoever joins it
             self.send(self._attack_cmd[0])
         self._melee_on = False
 
@@ -7718,7 +7718,7 @@ class Automation:
                 # (a re-attack shows *Combat Off* / *Combat Engaged* at once — Dan: that's not the fight ending, so
                 #  who we've answered stays answered; otherwise two attack-last MudPilots answer each other forever)
                 self._fight_over_at = self._mobs_since = time.time()
-                self._al_answered = set()
+                self._al_answered = {}
                 # (0.8.201, bug hunt: the swing's over too — nothing else cleared these, so fight() went on thinking
                 # it was meleeing, and a later "no effect" got blamed on the monster we'd killed earlier)
                 self._melee_on = False
@@ -8876,6 +8876,7 @@ class Automation:
         return not self.paused and fighting and not (man is not None and getattr(man, "active", False))
 
     AL_OPENER_SECS = 1.5
+    AL_ECHO_SECS = 2.5         # a member's join answered this recently: the same join (the game echoes it)
 
     def _al_pending_tick(self, now):
         """Attack last: a party member joined before our own opening cast landed — re-send once it's had the time."""
@@ -8929,9 +8930,15 @@ class Automation:
             #  *Engaged*, a lost round — ~60 a day. fight() picks the next one itself, straight away)
             self._cool["cast"] = 0
             return
-        done = self.__dict__.setdefault("_al_answered", set())
-        if name.lower() in done or len(done) >= 6:
-            return                  # (no time gap: Evolution joining 1 s after Buddy went unanswered — Dan, 2026-10-31)
+        done = getattr(self, "_al_answered", None)
+        if not isinstance(done, dict):
+            done = self._al_answered = {n: now for n in (done or ())}
+        # each member once per attack of ours: a member who attacks again after our last one (a healer whose heal
+        # re-arms its attack every round) is answered again — once a fight, Miserable stopped answering Dimebag after
+        # the first round and wasn't last any more (Dan, 2026-12-09). The same line twice (the game echoes 'moves to
+        # attack') is one join. (No time gap: Evolution joining 1 s after Buddy went unanswered — Dan, 2026-10-31)
+        if now - done.get(name.lower(), 0) < self.AL_ECHO_SECS:
+            return
         if self._al_opener_wait(ac[1], now):
             # 0.8.224 (Dan: "fix it please this is big" — PVEREV, 5,781 toggles a week): our attack's first cast lands
             # ~0.4 s after *Combat Engaged*; a re-send before that is *Combat Off* / *Engaged* and the opening cast is
@@ -8947,7 +8954,7 @@ class Automation:
             self._al_times = recent
             return
         self._al_times = recent + [now]
-        done.add(name.lower())
+        done[name.lower()] = now
         self._al_sent_at = now
         self.send(ac[0])
         self._attack_cmd = (ac[0], now)

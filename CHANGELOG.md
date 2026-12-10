@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.70
+
+- Attack last: when a party member attacks again mid-fight (a healer whose heal re-arms its attack every round), MudPilot attacks again after them so it stays last. Before, it only answered each member once per fight.
+
 ## 0.8.227.69
 
 - Blind or in the dark, walking into the room of a monster that's back the moment it dies (the mummy, cave worm, slime beast, hydra…) attacks it by name every time instead of walking past. If the game says it isn't there, it's dropped. Shopkeepers and quest NPCs are left alone.

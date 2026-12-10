@@ -83,6 +83,16 @@ s.bot._al_answered = {"lyra"}; s.bot._attack_cmd = ("a rat", time.time())
 feed("*Combat Off*", "*Combat Engaged*")
 sent.clear(); feed("Lyra moves to attack giant rat.")
 check(f"re-attack's Combat Off doesn't reset who's answered ({sent})", not any("rat" in c for c in sent))
+# Dan 12-09: the healer re-engages every round (its heal re-arms its attack) — answer each new engage after our last
+s.bot._al_times = []; s.bot._al_pending = None
+s.bot._al_answered = {}; s.bot._attack_cmd = ("a rat", time.time() - 6)
+sent.clear(); feed("Lyra moves to attack giant rat.")
+check(f"healer joins: re-attack ({sent})", any("rat" in c for c in sent))
+sent.clear(); feed("Lyra moves to attack giant rat.")
+check(f"…the game's echo of the same join isn't another ({sent})", not any("rat" in c for c in sent))
+aged(); s.bot._al_times = []; s.bot._al_answered["lyra"] -= 5
+sent.clear(); feed("Lyra moves to attack giant rat.")
+check(f"…a round later it heals and re-engages: re-attack again ({sent})", any("rat" in c for c in sent))
 feed("*Combat Off*"); s.state.in_combat = False
 st.attack_last = False
 sent.clear(); s.bot._attack_cmd = ("a rat", time.time()); s.state.in_combat = True
