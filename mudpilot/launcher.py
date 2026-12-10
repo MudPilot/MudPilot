@@ -726,13 +726,19 @@ def _resume_age(held):
         pass
 
 
+_RUNS = [0]
+
+
 def run_mudpilot() -> int:
+    _RUNS[0] += 1
     for stale in ("restart.request",):
         try:
             os.remove(os.path.join(CONTROL, stale))
         except OSError:
             pass
     env = {**os.environ, "MUDPILOT_LAUNCHER": "1"}
+    if _RUNS[0] > 1 or "--relaunched" in sys.argv:
+        env["MUDPILOT_RESTART"] = "1"               # an update / restart: the splash stays out of the way (splash.py)
     if DATA_NAME:
         env["MUDPILOT_DATA_DIR"] = DATA
     if DATA_ROOT:

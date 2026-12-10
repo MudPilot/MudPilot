@@ -2,6 +2,21 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.84
+- **Faster after every fight.** After a kill MudPilot wanted a fresh look at the room before anything else. The
+  board already prints the room right after the kill, but MudPilot ignored it, waited up to 1.5 s, sent its own Enter
+  and waited for the answer, about 1.5 s lost after every fight. It now takes the room the board printed. When it
+  does need its own look, it no longer waits out the 1.5 s once its last look has been answered.
+- **The leader tells the party its loop and stash room.** A MudPilot leading a loop tells the MudPilots in its party
+  which loop it's running and which room it stashes in. Followers log it and stash in that room as they pass it,
+  instead of their own default stash room. Off: Settings → Loot → "Following a MudPilot leader: stash in its loop's
+  stash room".
+- **The start-up window stays out of the way on updates.** After an update or restart the splash sits in the
+  bottom-right corner and isn't kept on top. It can be dragged anywhere. Opening MudPilot yourself still shows it big
+  and centred. (From a player.)
+- **Data location next to Sync between PCs.** Settings shows which folder this PC keeps its characters in, with a
+  Change… button, above "Sync between PCs" (also still File → Data location…). (From a player.)
+
 ## 0.8.227.83
 - **Followers don't look the wrong way after a sound.** A follower that heard movement looked that way at once, but
   by the time its look arrived the leader had often walked it into the next room. The look then pointed at a wall

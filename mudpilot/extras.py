@@ -1204,10 +1204,24 @@ class Extras:
         txt = ""
         if loop is not None:
             txt = (self.cfg.loop_stash or {}).get(self.loop_key(loop), "")
+        if loop is None:
+            ll = self.leader_stash()
+            if ll:
+                return ll                          # following: the leader's stash room (it told us, partysync)
         room = room_text(txt or self.cfg.stash_room or "")
         if room is None:
             room = self.loop_start_stash(loop)
         return room
+
+    def leader_stash(self):
+        """Following a MudPilot leader that told us its loop's stash room ('@mpsync loop'): that room."""
+        if not getattr(self.cfg, "use_leader_stash", True):
+            return None
+        ll = getattr(getattr(self.b.s, "partysync", None), "leader_loop", None)
+        lead = self.leader()
+        if not ll or not lead or ll.get("by", "").lower() != lead.lower():
+            return None
+        return ll.get("stash")
 
     def loop_start_stash(self, loop=None):
         """(12-07 report) no stash room anywhere: the loop's first room is its stash, if you tick it (Loot tab).

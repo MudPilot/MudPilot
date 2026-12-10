@@ -1845,6 +1845,13 @@ class App:
                 self.mode_vars[(mode, key)] = v
         sy = ttk.LabelFrame(f, text="Sync between PCs", padding=8)
         sy.pack(fill="x", pady=(10, 0))
+        # (a player, 12-10: "lost where the data folder path is configured … settings UI for those 2 features needs a
+        #  merge") where this PC keeps its characters, next to how it shares them
+        r0 = ttk.Frame(sy)
+        r0.pack(fill="x", pady=(0, 6))
+        ttk.Label(r0, text="This PC keeps its characters in").pack(side="left")
+        ttk.Label(r0, text=config.DATA_ROOT, style="Muted.TLabel").pack(side="left", padx=4)
+        ttk.Button(r0, text="Change…", command=self.data_location).pack(side="left", padx=4)
         r1 = ttk.Frame(sy)
         r1.pack(fill="x")
         ttk.Label(r1, text="Shared folder").pack(side="left")
@@ -2579,6 +2586,9 @@ class App:
         self.stash_name.pack(side="left", padx=6)
         self._var("stash_room").trace_add("write", lambda *a: self._stash_label())
         self._check(sr, "stash_loop_start", "No stash room set? Stash coins at the loop's start").pack(side="left", padx=(8, 0))
+        sl = self._check(stf, "use_leader_stash", "Following a MudPilot leader: stash in its loop's stash room "
+                         "(it tells the party which loop and stash room it uses)")
+        sl.grid(row=40, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self._row(stf, 1, "Stash these items", "stash_items", kind="entry", width=40, hint="comma list (coins: ticks above)")
         ttk.Label(stf, text="Items you auto-get stay in your pack. Tick Auto-stash on the ones to hide here "
                             "(Game Data → Items, or '@stash <item>').", style="Muted.TLabel").grid(

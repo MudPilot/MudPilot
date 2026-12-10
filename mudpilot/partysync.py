@@ -167,6 +167,52 @@ class PartySync:
     sneakby_from = None                    # the leader that told us it's sneaking by (follower side)
     _told_sb: dict = {}
 
+    def _loop_line(self) -> str | None:
+        """'<stash map/room or -> <loop title>' while we lead a loop, else None."""
+        s = self.s
+        try:
+            if not s.bot.x.leading():
+                return None
+            lp = getattr(s.bot, "_lap_path", None)
+            if lp is None or not getattr(lp, "is_loop", False):
+                return None
+            room = s.bot.x.stash_room(lp)
+        except Exception:
+            return None
+        where = f"{room[0]}/{room[1]}" if room else "-"
+        return f"{where} {(getattr(lp, 'title', '') or '').strip()[:60]}"
+
+    def _tell_loop(self, peers):
+        """(Dan, 12-10: "tell the party what loop it's running, and which room is the stash room so everybody uses the
+        stash room") the leader's loop and stash room to each MudPilot in the party, once, and again when it changes."""
+        line = self._loop_line()
+        told = self.__dict__.setdefault("_told_loop", {})
+        if not line:
+            return
+        for n in peers:
+            if told.get(n.lower()) != line:
+                told[n.lower()] = line
+                self.s.send(f"/{n} @mpsync loop {line}", from_bot=True)
+
+    def _note_loop(self, sender, a):
+        """A leader's '@mpsync loop 13/519 Rugged Shore' — only from the one we follow."""
+        from .extras import room_text
+        s = self.s
+        try:
+            lead = s.bot.x.leader()
+        except Exception:
+            lead = None
+        if not lead or lead.lower() != sender.lower():
+            return
+        parts = a.split(None, 2)
+        stash = room_text(parts[1]) if len(parts) > 1 and parts[1] != "-" else None
+        title = parts[2].strip() if len(parts) > 2 else ""
+        was = getattr(self, "leader_loop", None)
+        self.leader_loop = {"by": sender, "title": title, "stash": stash, "t": time.time()}
+        if not was or (was.get("title"), was.get("stash")) != (title, stash):
+            s.log(f"Party: {sender} is running the loop '{title or '?'}'" +
+                  (f" — stashing in {stash[0]}/{stash[1]} with them" if stash else " (no stash room set)"))
+
     def _tell_sneakby(self, peers):
         """Leading in Sneak by (Dan, 2026-12-04): tell the MudPilot followers, so they don't attack what we're
         sneaking past — only when a sneak breaks ('You notice X sneak…'), they're hit, or the leader fights. Sent
@@ -325,6 +371,9 @@ class PartySync:
             return self.s.pathshare.receive(sender, a[5:])     # a path / loop sent to us (pathshare.py)
         if a.startswith("me "):
             self._note_me(sender, a)
+            return None
+        if a.startswith("loop "):
+            self._note_loop(sender, a)
             return None
         if a.startswith("q "):
             self._note_quest(sender, a[2:])
@@ -587,6 +636,7 @@ class PartySync:
         if any(p.get("toll_need") is not None for p in self.peers.values()) and s.bot.ready("mpsync_pay_tolls", 3):
             self.pay_tolls()                         # a follower who couldn't pay a toll: gold once we're together
         self._tell_sneakby(peers)
+        self._tell_loop(peers)
         resting = bool(st.resting)
         # (no "@mpsync st" any more: who's resting, their HP and mana are all in 'par' — "[H: 94%]R")
         self._last_rest = resting

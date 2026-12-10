@@ -527,6 +527,7 @@ class Settings:
     game_entry_cmd: str = ""            # sent once you're in the game
     learn_logon: bool = True            # learn a BBS menu answer you type before the realm as a logon step (12-10)
     taskbar_by_bbs: bool = True         # a taskbar button per BBS (Paradigm, Omniverse…), from the next start (12-10)
+    use_leader_stash: bool = True       # following a MudPilot leader: stash in its loop's stash room (12-10)
     follower_bash_help: bool = True     # following: bash a door with a party member I see bashing it (12-10)
     trust_my_characters: bool = True    # my other characters on this PC, same BBS: every @ allowed (12-10)
     who_on_entry: bool = True           # 'who' once a connect, on entering the realm: everyone online → Game Data (12-10)

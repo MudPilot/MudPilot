@@ -3846,6 +3846,9 @@ class Automation:
 
         # keep the room display fresh
         if st.need_refresh:
+            ra0 = getattr(self, "_refresh_at", 0)
+            if ra0 and st.view and (st.view.t or 0) > ra0 and now - ra0 > 0.3:
+                self._cool.pop("refresh_evt", None)     # our last look's answer is in: no 1.5 s wait for the next
             if self.ready("refresh_evt", 1.5):
                 st.need_refresh = False
                 self.send("")

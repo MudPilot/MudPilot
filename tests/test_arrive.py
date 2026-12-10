@@ -58,16 +58,15 @@ check("'[HP=..]:Revolution walks into the room' read straight: no look", not g.n
 g._scan_misc("[HP=740/MA=476]:Zed walks into the room from the southeast.")
 check("…someone else after a prompt: look", g.need_refresh)
 
-# 5. other reasons to look aren't dropped by a room display
+# 5. (12-10, speed) a kill / Combat Off look is answered by the room the board prints right after it — no second Enter
 g.need_refresh = False
 rx(f"{E}[0;37m*Combat Off*\r\n" + P)
 check("Combat Off: look wanted", g.need_refresh)
 rx(THUNDER + P + ROOM)
-check("…an arrival + display after it doesn't drop it", g.need_refresh)
+check("…the room display after it answers it (newer than the Combat Off line)", not g.need_refresh)
 g.need_refresh = False
-rx(THUNDER + P)
-g.need_refresh = True                 # (something else asks for a look after the arrival line)
 rx(ROOM)
-check("arrival, then another reason to look, then the display: look kept", g.need_refresh)
+rx(f"{E}[0;37m*Combat Off*\r\n" + P)
+check("Combat Off after the display: look still wanted", g.need_refresh)
 
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

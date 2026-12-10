@@ -48,13 +48,32 @@ class Splash:
             self.text = self.c.create_text(x0, y - 4, anchor="sw", text="Starting…", fill="#c8b896",
                                            font=("Georgia", 10, "italic"))
         sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        self.win.geometry(f"{w}x{h + extra}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - extra) // 3)}")
-        self.win.lift()
+        restart = bool(os.environ.get("MUDPILOT_RESTART"))
+        if restart:
+            # (a player, 12-10: "every update relaunch it blanks out the middle of my screen for a minute") an update or
+            # restart: bottom-right corner, not kept on top — the welcome stays big and centred only when you open it
+            self.win.geometry(f"{w}x{h + extra}+{max(0, sw - w - 16)}+{max(0, sh - h - extra - 64)}")
+        else:
+            self.win.geometry(f"{w}x{h + extra}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - extra) // 3)}")
+            self.win.lift()
+            try:
+                self.win.attributes("-topmost", True)
+            except tk.TclError:
+                pass
+        # drag it anywhere
+        self.c.bind("<ButtonPress-1>", self._grab)
+        self.c.bind("<B1-Motion>", self._drag)
+        self.win.update()
+
+    def _grab(self, e):
+        self._off = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
+
+    def _drag(self, e):
+        off = getattr(self, "_off", (0, 0))
         try:
-            self.win.attributes("-topmost", True)
+            self.win.geometry(f"+{e.x_root - off[0]}+{e.y_root - off[1]}")
         except tk.TclError:
             pass
-        self.win.update()
 
     def step(self, pct: float, msg: str = ""):
         try:

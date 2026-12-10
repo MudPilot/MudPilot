@@ -289,6 +289,8 @@ class GameState:
     def need_refresh(self, v):
         self._need_refresh = v
         self._arrive_refresh = False
+        if v:
+            self._need_refresh_at = time.time()
 
     def __init__(self, world: WorldDB, log=None):
         self.world = world
@@ -1355,6 +1357,13 @@ class GameState:
             return
         self.view = view
         self.view_seq += 1
+        if self._need_refresh and entry and entry[0] in ("look", "move"):
+            # (Dan, 12-10: "everything MudPilot does should happen as fast as possible") the look a kill / Combat Off
+            # asked for: any look or move answer read after that line is newer than it — no second Enter
+            self.need_refresh = False
+        elif self._need_refresh and not entry and time.time() - getattr(self, "_need_refresh_at", 0) < 3:
+            # the room the board prints by itself right after a kill (Paradigm, ~0.2 s later): newer too
+            self.need_refresh = False
         if getattr(self, "_arrive_refresh", False):
             self.need_refresh = False                # the arrival came before this display: it's already in it
         self._locate(entry, name or "", shown)
