@@ -85,5 +85,15 @@ check("Rest off then on, under the line: not skipped", not b._rest_skip)
 b._cool.clear(); sent.clear()
 check("…sits back down", b.should_rest([], False))
 
+# Grimor, 12-10: ⏩ during 'Danger ahead — resting to 100% HP first' (a step hold, not should_rest): let it go too
+resting(380, 120)                        # 95% HP, over both lines
+check("before ⏩: the danger top-up may hold the step", not b._rest_barred())
+b.skip_rest()
+check("after ⏩: danger / hurt-ahead top-ups don't hold the step", b._rest_barred())
+g.hp = 200
+check("…but not once you're under a rest line", not b._rest_barred())
+b._rest_skip = time.time() - 31; g.hp = 380
+check("…nor after 30 s", not b._rest_barred())
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -57,6 +57,7 @@ COMMANDS = {
     "@settings": "settings", "@reset": "settings", "@bless": "settings", "@collect": "settings",
     "@enemy": "settings", "@neutral": "settings", "@friend": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
+    "@frontr": "settings", "@midr": "settings", "@backr": "settings",      # (Dan, 12-10) party rank
     "@divert": "divert",
     "@update": "update",             # 0.8.227.37 (Dan): a friend on your Remote tab updates you to the newest release
     "@hangup": "hangup", "@relog": "hangup", "@hang": "hangup",
@@ -141,6 +142,7 @@ HELP = [
     ("settings", "@medi ★", "Meditate below / up at mana %", "/Miserable @medi min30 max80"),
     ("settings", "@heal ★", "Heal below HP %", "/Miserable @heal 60"),
     ("settings", "@run ★", "Run below HP % (0 = never)", "/Miserable @run 0"),
+    ("settings", "@frontr / @midr / @backr ★", "Party rank (sets its Rank setting and moves there)", "/Miserable @backr"),
     ("settings", "@bless ★", "List blesses, or set one's target", "/Miserable @bless ntap 150"),
     ("settings", "@reset", "Resets its session exp/hr", "/Miserable @reset"),
     ("settings", "@pvp ★", "on = fight back and defend the party, no PvP hang-up (low-HP hang-up still works); "
@@ -344,6 +346,8 @@ class RemoteControl:
             # (Dan, 2026-12-05: "those in party don't need it, save it for best of mud buds that have @'s only") —
             # never just for being in the party; someone who may already @relog you may update you
             return "update" in perms or "hangup" in perms
+        if cmd in ("@frontr", "@midr", "@backr") and self._is_leader(sender):
+            return True                       # (12-10) our party's leader may place us without a Settings tick
         return need in perms
 
     def _flood_ok(self, sender) -> bool:
@@ -2166,6 +2170,27 @@ class RemoteControl:
         if mn is not None or mx is not None:
             self._changed(s, f"meditate to {self.cfg.rest_below_ma}-{self.cfg.rest_until_ma}% MA")
         return f"meditate below {self.cfg.rest_below_ma}% MA, up at {self.cfg.rest_until_ma}%"
+
+    def _rank(self, s, want):
+        """(Dan, 12-10: "@backr @midr and @frontr to change the settings on other MudPilot characters") Sets the Rank
+        setting (Party tab) — rank_tick then sends frontrank/midrank/backrank and keeps it there."""
+        if (self.cfg.party_rank or "").lower() != want:
+            self.cfg.party_rank = want
+            self._changed(s, f"party rank to {want}")
+        x = self.s.bot.x
+        x._rank_tries = 0
+        if x.leading():
+            return f"rank set to {want} (I lead the party, so the game keeps me where I am for now)"
+        return f"rank set to {want}" + ("" if self.s.state.party else " (for when I'm in a party)")
+
+    def c_frontr(self, s, a):
+        return self._rank(s, "front")
+
+    def c_midr(self, s, a):
+        return self._rank(s, "mid")
+
+    def c_backr(self, s, a):
+        return self._rank(s, "back")
 
     def c_heal(self, s, a):
         mn, _mx = self._pct_args(a)

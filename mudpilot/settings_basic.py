@@ -16,6 +16,7 @@ MELEE_CMDS = ("a {target}", "bs {target}", "jumpkick {target}", "kick {target}",
 # Each section: (title, Advanced tab, the setting the "more…" link jumps to, rows). Rows:
 #   ("check", key, label) · ("spin", key, label, from, to, hint) · ("entry", key, label, width, hint)
 #   ("combo", key, label, values, hint) · ("pair", label, cmd_key, pct_key, unit) · ("radio", key, label, choices)
+#   ("casts", label, spells_key, casts_key, mana_pct_key)
 #   ("combat_mode",) · ("bless_list",) · ("profile",) · ("button", label, App method name) · ("note", text)
 SECTIONS = (
     ("Character", "BBS", "host", (
@@ -31,11 +32,10 @@ SECTIONS = (
         ("combat_mode",),
         ("combo", "attack_cmd", "Melee attack command", MELEE_CMDS, "{target} = monster"),
         ("check", "auto_spells", "Choose attack spells automatically from the spells I know"),
-        ("entry", "attack_spells", "Attack spell(s)", 16, "when automatic is off, e.g. magm"),
+        ("casts", "Attack spell(s)", "attack_spells", "max_off_casts", "spell_mana_reserve_pct"),
         ("entry", "multi_spell", "Area spell", 10, "blank = best I know"),
         ("check", "auto_nuke", "Use area spells (the Nuke button)"),
         ("spin", "multi_min_mobs", "…at this many monsters", 2, 20, "or more"),
-        ("spin", "max_off_casts", "Max attack casts a fight", 0, 99, "then melee (0 = no limit)"),
         ("entry", "pre_attack_spell", "Pre-attack spell", 10, "cast once as a fight starts"),
         ("entry", "danger_opener_spell", "Dangerous fight: curse first", 10, "blank = off"),
     )),
@@ -151,7 +151,13 @@ def _add_row(app, box, r, row):
         w = ttk.Combobox(box, textvariable=app._var(key), values=values, width=18)
         w.grid(row=r, column=1, sticky="we", pady=3)
         if hint:
-            ttk.Label(box, text=hint, style="Muted.TLabel").grid(row=r, column=2, sticky="w", padx=8)
+            from .app import HINT_SHOWN_MAX, Tip
+            long_ = len(hint) > HINT_SHOWN_MAX
+            hl = ttk.Label(box, text="ⓘ" if long_ else hint, style="Muted.TLabel")
+            hl.grid(row=r, column=2, sticky="w", padx=8)
+            if long_:
+                for x in (hl, w):
+                    Tip(x, hint)
         reg(((key,), w))
     elif kind == "pair":
         _, label, ck, pk, unit = row
@@ -164,6 +170,23 @@ def _add_row(app, box, r, row):
         s = ttk.Spinbox(fr, from_=0, to=100, width=5, textvariable=app._var(pk))
         s.pack(side="left")
         reg(((ck,), e))
+        reg(((pk,), s))
+    elif kind == "casts":
+        # (Dan, 12-10: casts a fight and the mana floor sit right next to the attack spell)
+        _, label, ck, nk, pk = row
+        ttk.Label(box, text=label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+        fr = ttk.Frame(box)
+        fr.grid(row=r, column=1, columnspan=2, sticky="w")
+        e = ttk.Entry(fr, textvariable=app._var(ck), width=12)
+        e.pack(side="left")
+        n = ttk.Spinbox(fr, from_=0, to=99, width=3, textvariable=app._var(nk))
+        n.pack(side="left", padx=(6, 0))
+        ttk.Label(fr, text="casts a fight (0 = no limit) · only above", style="Muted.TLabel").pack(side="left", padx=4)
+        s = ttk.Spinbox(fr, from_=0, to=100, width=4, textvariable=app._var(pk))
+        s.pack(side="left")
+        ttk.Label(fr, text="% mana", style="Muted.TLabel").pack(side="left", padx=4)
+        reg(((ck,), e))
+        reg(((nk,), n))
         reg(((pk,), s))
     elif kind == "radio":
         _, key, label, choices = row

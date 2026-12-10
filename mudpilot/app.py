@@ -97,6 +97,9 @@ def setting_var_kind(key: str, val) -> str:
         return "list"
     return "str"
 
+HINT_SHOWN_MAX = 16                      # settings hints longer than this show on hover (ⓘ), not on screen
+
+
 class Tip:
     def __init__(self, w, text):
         self.w, self.text, self.tw = w, text, None
@@ -768,11 +771,24 @@ class App:
         w.grid(row=r, column=1, sticky="w", pady=3)
         if tip:
             Tip(w, tip)
-        if hint:
+        if hint and len(hint) > HINT_SHOWN_MAX:
+            # (Dan, 12-10: "clean up the clutter … hovering will display the tips rather than have them all shown")
+            # a long hint moves into the hover tip; a small ⓘ says there's one
+            full = hint + ("\n\n" + tip if tip else "")
+            Tip(lb, full)
+            Tip(w, full)
+            hl = ttk.Label(parent, text="ⓘ", style="Muted.TLabel", cursor="question_arrow")
+            hl.grid(row=r, column=2, sticky="w", padx=8)
+            Tip(hl, full)
+        elif hint:
             hl = ttk.Label(parent, text=hint, style="Muted.TLabel")
             hl.grid(row=r, column=2, sticky="w", padx=8)
             if tip:
                 Tip(hl, tip)
+        elif tip:
+            hl = ttk.Label(parent, text="ⓘ", style="Muted.TLabel", cursor="question_arrow")
+            hl.grid(row=r, column=2, sticky="w", padx=8)
+            Tip(hl, tip)
         return w
 
     # ------------------------------------------------------------------ tabs
@@ -1274,8 +1290,21 @@ class App:
         ttk.Label(f, text="Combat spells", style="Head.TLabel").grid(row=r, column=0, sticky="w", pady=(14, 0)); r += 1
         self._check(f, "auto_spells", "Pick attack spells automatically from the spells I know (skips resisted ones)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
-        self._row(f, r, "Attack spell(s)", "attack_spells", kind="entry", width=20,
-                  hint="e.g. magm, esto — used when automatic is off; first one first"); r += 1
+        # (Dan, 12-10: "the min mana and number of casts should be right next to the spell") — one row
+        as_tip = ("Attack spell(s): used when automatic is off, first one first (magm, esto).\n"
+                  "Casts a fight: attack-spell casts per fight, then melee — 1 = open with the spell and finish with "
+                  "the weapon on a monster the party clears in two rounds. 0 = no limit (until the mana floor).\n"
+                  "Only above % mana: below it attack spells stop and MudPilot melees (a healer keeps its mana for "
+                  "heals). Heals, cures and blesses still cast. 0 = off.")
+        self._row(f, r, "Attack spell(s)", "attack_spells", kind="entry", width=20, tip=as_tip)
+        asf = ttk.Frame(f)
+        asf.grid(row=r, column=2, sticky="w", padx=8); r += 1
+        for w_ in (ttk.Spinbox(asf, from_=0, to=99, width=3, textvariable=self._var("max_off_casts")),
+                   ttk.Label(asf, text="casts a fight (0 = no limit) · only above", style="Muted.TLabel"),
+                   ttk.Spinbox(asf, from_=0, to=100, width=4, textvariable=self._var("spell_mana_reserve_pct")),
+                   ttk.Label(asf, text="% mana (0 = off)", style="Muted.TLabel")):
+            w_.pack(side="left", padx=(0, 4))
+            Tip(w_, as_tip)
         # (qzyphus, 12-02: a room curse — wind, pclo — for melee characters, once there are X monsters)
         pa_tip = ("Cast once as each fight opens, before attacking — e.g. a room curse like wind or pclo. It goes out "
                   "even with combat spells off (melee characters), only with at least this many monsters in the room, "
@@ -1314,17 +1343,14 @@ class App:
         self._check(f, "aoe_safety", "No area spells while a player outside my party is in the room, while I'm "
                     "not sure who's here, or just after the party breaks up").grid(row=r, column=0, columnspan=3,
                                                                                   sticky="w"); r += 1
-        self._row(f, r, "Max attack casts", "max_off_casts", to=99, hint="per fight, then melee (0 = no limit)"); r += 1
         # (Dan, 2026-12-09: "it should be up next to the combat spells area" — it sat under Spell choice, far down)
         # (Discord, 12-02: "where is the min mana% for combat spell?" — warlocks / gypsies look for it by that name)
-        self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999, hint="mana points kept back",
+        self._row(f, r, "Min mana for combat spells", "spell_mana_reserve", to=999,
+                  hint="mana points kept back (the % box is next to Attack spell(s))",
                   tip="Attack spells stop when casting one would leave less mana than this; MudPilot melees "
                       "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast. It's mana points, not %.\n"
-                      "0 = spend it all on attack spells."); r += 1
-        self._row(f, r, "Only cast attack spells above", "spell_mana_reserve_pct", to=100, hint="% mana (0 = off)",
-                  tip="The same as the box above, in % of your max mana: below it, attack spells stop and MudPilot "
-                      "melees, so a healer keeps its mana for heals. Heals, cures and blesses still cast. When both "
-                      "boxes are set, the one that keeps more mana wins."); r += 1
+                      "0 = spend it all on attack spells. When this and the % box beside Attack spell(s) are both "
+                      "set, the one that keeps more mana wins."); r += 1
         return f
 
     def _spells_tab(self, nb):

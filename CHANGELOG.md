@@ -2,6 +2,19 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.75
+
+- Coins you've set not to pick up (Loot → coin rules, e.g. silver nobles off) are no longer grabbed the moment they hit the ground and then dropped again. The instant pickup read "1 silver drops to the ground." as a coin with no rule.
+- The instant `g g` also fires for "3 gold drop to the ground." (more than one coin). Before, only a single coin ("1 gold drops…") got it, and bigger piles waited for the look.
+- "Drop coins I've stopped collecting" waits for a coin get/drop that's still on its way before dropping. On a slow connection it read the pile it had just picked up and sent `drop 7 silver nobles` with only 4 left ("You don't have 7 silver nobles to drop!").
+- ⏩ (skip the rest) now also works during "Danger ahead — resting to 100% HP first" and "resting to full" before a trap or rooms that hurt. Before, the skip was taken but the walk still waited until full HP.
+
+## 0.8.227.75
+
+- Settings → Combat (and the Basic page): **casts a fight** and **only above % mana** now sit right next to Attack spell(s). Set casts to 1 to open with the spell and finish with your weapon on monsters the party clears in two rounds; 0 = no limit, until the mana floor. The separate rows further down are gone; the mana-points box stays.
+- Settings are less cluttered: long grey hints beside a box now show when you hover (a small ⓘ marks them). Short ones like "0 = spell cap" stay on screen, and Search settings still finds the hidden text.
+- New remote commands **@frontr**, **@midr** and **@backr** set another MudPilot's party Rank setting, and it moves there. Anyone with the Settings tick on its Talk tab may send them, and so may its party leader.
+
 ## 0.8.227.74
 
 - Phone page: one MudPilot on the PC now also answers on port 80, so `http://<your PC's Headscale/Tailscale address>/` opens the phone page with no port number. It switches between every MudPilot on the PC, the same as the numbered address. Give the PC a name in your Headscale/Tailscale DNS (for example `mudpilot`), and `http://mudpilot` works from your phone. If that MudPilot closes, another one takes port 80 over within 30 seconds. A new address means pairing the phone once more there.

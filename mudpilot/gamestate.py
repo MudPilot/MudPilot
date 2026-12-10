@@ -797,7 +797,7 @@ class GameState:
         if m:
             self.enc = (int(m.group(1)), int(m.group(2)), m.group(3), int(m.group(4)))
             # the inventory listing is complete: recount the coins you carry
-            self.coins = {}
+            self.coins, self.coins_at = {}, time.time()
             for qty, name in parse_item_list(self.carrying or ""):
                 ck = coin_kind(name)
                 if ck:
@@ -808,6 +808,7 @@ class GameState:
             if ck:
                 n = int(m.group(2)) * (1 if m.group(1).lower() == "picked up" else -1)
                 self.coins[ck] = max(0, self.coins.get(ck, 0) + n)
+                self.coins_at = time.time()
                 if n > 0:
                     # copper looted counts what the game says you got (0.8.201, bug hunt: it counted the 'get' as
                     # sent — refused and partial pickups too)

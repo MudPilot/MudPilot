@@ -1182,6 +1182,11 @@ class Extras:
         if not cfg.drop_unwanted_coins:
             return False
         lvl = st.level or cfg.char_level or 0
+        if 0 < time.time() - float(getattr(self.b, "_coin_cmd_at", 0) or 0) < 8 \
+                and float(getattr(self.b, "_coin_cmd_at", 0) or 0) > float(getattr(st, "coins_at", 0) or 0):
+            # (Grimor, 12-10: "tried to drop more silver coins than holding" — 'drop 3 silver nobles' was still on its
+            #  way when this read the 7 just picked up and sent 'drop 7'. A coin get/drop not answered yet: wait for it)
+            return False
         for k, n in list(st.coins.items()):
             if n > 0 and not self.want_coin(k, lvl) and self.b.ready("dropcoin_" + k, 20):
                 self.send(cfg.drop_cmd.format(qty=n, item=self._coin_word(k, n)))

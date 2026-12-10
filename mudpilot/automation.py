@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from .gamestate import GameState, coin_kind, COIN_VALUE, FRIENDLY_VERBS, NPC_REPLY_RE, FOLLOW_RE
+from .gamestate import GameState, coin_kind, COIN_VALUE, COINS, FRIENDLY_VERBS, NPC_REPLY_RE, FOLLOW_RE
 from .gamestate import wielded as wielded_
 from .megamud_files import MPath, path_from_route, anchor_path, step_exit
 from .worlddb import REVERSE, DIRS, DIR_WORDS, norm_dir
@@ -236,6 +236,8 @@ class Automation:
             self._late_q = None
             self.send(q[0], late_ok=True)
 
+    COIN_WORD_RE = re.compile(r"\b(?:copper|silver|gold|platinum|runic)\b", re.I)
+
     def send(self, cmd, late_ok=False):
         if not self._info_gate(cmd):
             return
@@ -254,6 +256,9 @@ class Automation:
                 self._gear_cmd_at = time.time()          # its HP drop isn't a hit (tick: detect being hit)
             if w[0].lower() in ("st", "stat"):
                 self._st_tx_at = time.time()          # (a bless cast after this: the answer shows the old one — _st_stale)
+            if w[0].lower() in ("get", "g", "drop", "hide", "stash", "deposit", "withdraw") and (
+                    self.COIN_WORD_RE.search(cmd) or cmd.strip().lower() == "g g"):
+                self._coin_cmd_at = time.time()       # coins carried change when it's answered (drop_unwanted waits)
         self.s.send(cmd, from_bot=True)
 
     def _cmd_spell(self, cmd, w):
@@ -7150,8 +7155,11 @@ class Automation:
         ck = m.group(2).lower()
         if not cfg.loot_cash or getattr(cfg, "hands_off", False) or not st.room:
             return
+        # (Grimor, 12-10: "looting silver and dropping it again when set not to loot silver coins" — the coin rules
+        #  are keyed by the full name, 'silver noble'; the drop line's 'silver' found no rule and counted as wanted)
+        full = next((c for c in COINS if c.startswith(ck)), ck)
         try:
-            if not self.x.want_coin(ck, st.level or cfg.char_level or 0) or self.x.in_any_stash(st.room):
+            if not self.x.want_coin(full, st.level or cfg.char_level or 0) or self.x.in_any_stash(st.room):
                 return
         except Exception:
             return
@@ -7168,8 +7176,8 @@ class Automation:
         low = text.lower()
         st = self.st
         self._st_line(text)
-        if "drops to the ground" in low:
-            self._fast_coin(text)
+        if "to the ground" in low:
+            self._fast_coin(text)               # ("1 silver drops…", "3 gold drop to the ground." — both)
         if getattr(self, "_dopen", None):
             self._danger_resist_line(text)
         burned = bool(self.ROOM_HURT_RE.match(text.strip()) or self.ROOM_BURN_RE.match(text.strip()))
@@ -11963,6 +11971,11 @@ class Automation:
         holding a step to 'rest first' would then stand there until that runs out (0.8.221, bug hunt: Black Dragons
         6/415). Same test as should_rest's."""
         if time.time() < getattr(self, "_no_rest_until", 0) and not self._fled and self.st.hp_pct() > 30:
+            return True
+        sk = getattr(self, "_rest_skip", 0)
+        if sk and time.time() - sk < 30 and not self._under_rest_line():
+            # (Grimor, 12-10: "skip rest button not working" — ⏩ during 'Danger ahead — resting to 100% HP first'
+            #  was taken, but this step hold kept him sitting till full. The ⏩ lets the danger top-up go as well)
             return True
         # (0.8.227.57, Dan's report 12-08 — Stock CaveWorm loop: the step out of 1/865 is marked don't-rest, and
         #  'Danger ahead — resting to 87% HP first' held the walk there while should_rest refused to sit down: he stood
