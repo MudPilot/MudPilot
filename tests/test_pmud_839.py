@@ -176,6 +176,11 @@ s._last_poll = time.time() - 600
 s.poll()
 check("10 min gap (PC slept) → reconnect fresh", closed and "sleep" in closed[0])
 s.telnet.connected = True
+closed.clear(); s.telnet.last_rx = time.time() - 2; s._last_poll = time.time() - 900
+_tick = s.bot.tick; s.bot.tick = lambda *a, **k: None
+s.poll(); s.bot.tick = _tick
+check("15 min gap but the board was still talking (a box sat on screen) → no reconnect", not closed)
+s.telnet.last_rx = 0
 
 # --- light ahead, learned
 st.auto_light, st.light_cmd = True, "lght"

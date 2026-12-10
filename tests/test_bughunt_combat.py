@@ -166,7 +166,11 @@ b._attack_after_party = lambda nm: seen.append(nm)
 b.note_line("Evolution casts cure poison on Buddy!")
 check(f"#7 'casts cure poison on Buddy' isn't an attack ({seen})", not seen)
 b.note_line("Evolution casts fireball at copsewight!")
-check(f"#7 'casts fireball at copsewight' is ({seen})", seen == ["Evolution"])
+# (0.8.227.71) only the engage lines ("moves to attack" / "moves to cast … upon") are answered — a spell landing
+# every round isn't a new engage, answering each one spammed the attack
+check(f"#7 'casts fireball at copsewight' isn't answered as a new engage ({seen})", not seen)
+b.note_line("Evolution moves to cast fireball upon copsewight.")
+check(f"#7 'moves to cast fireball upon copsewight' is ({seen})", seen == ["Evolution"])
 
 # 9. area spells held while a monster we don't attack is here
 s, st, b, g, sent = new()

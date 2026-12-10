@@ -219,6 +219,7 @@ class App:
         self.s.on_clear = lambda: None
         self.s.on_sent = self.echo_sent
         self.s.on_settings_changed = lambda: self.root.after(0, self._sync_vars)
+        self.s.on_logon_learned = lambda: self.root.after(0, self._logon_refresh)
         self.history: list = []
         self.hist_i = 0
         self._map_seq = -1
@@ -2063,6 +2064,22 @@ class App:
         f = ttk.Frame(nb, padding=12)
         f.columnconfigure(3, weight=1)
         r = 0
+        # (Dan, 12-10: "a BBS list and selecting omni and entering userid and password") — shared by every
+        # character on this PC (bbslist.py); the user-ID and password below stay this character's own
+        from . import bbslist
+        ttk.Label(f, text="BBS").grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+        bf = ttk.Frame(f)
+        bf.grid(row=r, column=1, columnspan=2, sticky="w"); r += 1
+        self.bbs_pick = tk.StringVar(value=bbslist.name_for_host(self.s.settings.host))
+        self.bbs_combo = ttk.Combobox(bf, textvariable=self.bbs_pick, width=18, state="readonly",
+                                      values=[e["name"] for e in bbslist.load()],
+                                      postcommand=lambda: self.bbs_combo.configure(
+                                          values=[e["name"] for e in bbslist.load()]))
+        self.bbs_combo.pack(side="left")
+        ttk.Button(bf, text="Use this BBS", command=self._bbs_use).pack(side="left", padx=6)
+        ttk.Button(bf, text="Save this one to the list…", command=self._bbs_save).pack(side="left")
+        Tip(self.bbs_combo, "Every MudPilot on this PC shares this list. Picking one fills in the address, port and "
+                            "that board's menu answers; your user-ID and password stay this character's own.")
         self._row(f, r, "BBS host", "host", kind="entry", width=28, hint="name or IP, no telnet://"); r += 1
         self._row(f, r, "Port", "port", to=65535, hint="usually 23"); r += 1
         self._row(f, r, "User-ID", "username", kind="entry", width=20); r += 1
@@ -2080,6 +2097,8 @@ class App:
                   hint="paste the line, e.g. Please enter your username or \"new\":  (blank = usual ones)"); r += 1
         self._row(f, r, "Password prompt", "pass_prompt", kind="entry", width=40,
                   hint="paste the line (blank = usual ones)"); r += 1
+        self._check(f, "learn_logon", "Learn the BBS menus: an answer I type before entering the realm becomes a "
+                    "logon step (never my user-ID or password)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "answer_pagers", "Answer screen pauses by itself: -- More --, (N)onstop…?, Press Enter "
                     "(Enter, or N for nonstop)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         lg = ttk.LabelFrame(f, text="Logon steps — when this text appears, type that (Enter is added for you)", padding=8)
@@ -2133,7 +2152,53 @@ class App:
                   style="Muted.TLabel", wraplength=560, justify="left").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         return f
 
+    def _logon_refresh(self):
+        """The logon step boxes from the settings again (a BBS picked, a step learned)."""
+        cur = list(self.s.settings.logon_steps or [])
+        for i, (mv, sv, ev) in enumerate(getattr(self, "logon_vars", [])):
+            d = cur[i] if i < len(cur) else {}
+            self._logon_loading = True
+            try:
+                mv.set(d.get("match", "")), sv.set(d.get("send", "")), ev.set(bool(d.get("every")))
+            finally:
+                self._logon_loading = False
+        self.s.settings.logon_steps = cur
+
+    def _bbs_use(self):
+        from . import bbslist
+        e = bbslist.find(self.bbs_pick.get())
+        if not e:
+            return
+        changed = bbslist.apply(self.s.settings, e)
+        for k in bbslist.FIELDS:
+            if k in self._vars:
+                try:
+                    self._vars[k].set(getattr(self.s.settings, k))
+                except tk.TclError:
+                    pass
+        self._logon_refresh()
+        self.s.settings.save()
+        self.s.log(f"BBS: {e['name']} — " + (", ".join(changed) + " set" if changed else "already set up") +
+                   " (user-ID and password are this character's own)")
+
+    def _bbs_save(self):
+        from tkinter import simpledialog
+        from . import bbslist
+        name = simpledialog.askstring("Save BBS", "Name for this BBS (every MudPilot on this PC will see it):",
+                                      initialvalue=bbslist.name_for_host(self.s.settings.host),
+                                      parent=self.settings_win if hasattr(self, "settings_win") else self.root)
+        if not name or not name.strip() or not (self.s.settings.host or "").strip():
+            return
+        e = bbslist.entry_from(self.s.settings, name)
+        e["logon_steps"] = [s for s in e["logon_steps"]
+                            if not self.s.LEARN_PER_CHAR.search(s.get("match") or "")]   # realm/character picks stay yours
+        if bbslist.put(e):
+            self.bbs_pick.set(e["name"])
+            self.s.log(f"BBS list: saved {e['name']} ({e['host']}:{e.get('port', 23)})")
+
     def _logon_save(self):
+        if getattr(self, "_logon_loading", False):
+            return
         rows = []
         for mv, sv, ev in self.logon_vars:
             if mv.get().strip() and sv.get().strip():
@@ -3093,7 +3158,10 @@ class App:
                 ("record_sessions", "Record sessions for debugging (data\\traces, passwords removed)"),
                 ("show_recover_password", "Show the recover password ('pro')"),
                 ("recover_corpse", "Recover my corpse when I find it"),
-                ("afk", "Away from keyboard (Alt+K)"))
+                ("afk", "Away from keyboard (Alt+K)"),
+                ("who_on_entry", "Type 'who' when I enter the realm (everyone online goes into Game Data → Players)"),
+                ("taskbar_by_bbs", "A taskbar button per BBS (Paradigm, Omniverse…) — off = all MudPilots under one; "
+                                   "from the next start"))
         for i, (k, t) in enumerate(opts):
             self._check(left, k, t).grid(row=i, column=0, sticky="w", pady=1)
         self._var("cp437_terminal").trace_add("write", lambda *a: self.root.after(0, self.apply_fonts))
@@ -3201,7 +3269,7 @@ class App:
         # (from the old Other tab / Timing box, Dan 12-08 settings tidy: every hang-up switch in one place)
         hx = ttk.Frame(hang)
         hx.grid(row=12, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        for i, (k, t) in enumerate((("hangup_if_naked", "Hang up if naked"),
+        for i, (k, t) in enumerate((("hangup_if_naked", "Hang up if naked (once I've seen this character wearing gear)"),
                                     ("relog_instead_of_hang", "Relog instead of hanging"),
                                     ("stop_on_danger", "After a low-HP hang-up, don't relog by myself (even with Relog "
                                                        "instead of hanging)"),
@@ -4749,6 +4817,8 @@ Good to know
         self._check(top, "remote_enabled", "Allow remote @commands").pack(side="left")
         self._check(top, "remote_warn_denied", "Reply when refused").pack(side="left", padx=10)
         self._check(top, "eightball_on", "Magic 8-Ball: answer \"(8) question\" on gossip").pack(side="left", padx=10)
+        self._check(f, "trust_my_characters", "My other characters on this PC playing the same BBS may use every @ "
+                    "(no need to list them below)").pack(anchor="w")
         ch = ttk.Frame(f)
         ch.pack(fill="x", pady=4)
         ttk.Label(ch, text="Listen on:").pack(side="left")
@@ -6383,10 +6453,9 @@ Good to know
         self.add_log(f"Importing {len(files)} path file(s) in the background…")
 
         def done(ok, res, errs):
-            msg = f"Imported {ok} path(s).\n{res} matched step-by-step to MME map/room numbers."
+            # (12-10) logged, not a box: a box waiting for OK stops the window — and the game — until it's clicked
             if errs:
-                msg += f"\n\nSkipped {len(errs)}:\n" + "\n".join(errs[:10]) + ("\n…" if len(errs) > 10 else "")
-            messagebox.showinfo("Paths imported", msg)
+                self.add_log(f"Paths import skipped {len(errs)}: " + "; ".join(errs[:10]) + (" …" if len(errs) > 10 else ""))
         self.s.import_paths(files, on_done=done)
 
     def _paths_changed(self):
@@ -8368,19 +8437,29 @@ class ConnectDialog(tk.Toplevel):
         saved = config.get_password(st.username, st.host) if st.username else None
         self.pw = tk.StringVar(value=saved or "")
         self.save = tk.BooleanVar(value=st.save_password)
+        # (Dan, 12-10) pick the BBS from the list every MudPilot here shares; only user-ID and password to type
+        from . import bbslist
+        self.bbs = tk.StringVar(value=bbslist.name_for_host(st.host) if st.host else "")
+        ttk.Label(f, text="BBS").grid(row=0, column=0, sticky="w", pady=4)
+        names = [e["name"] for e in bbslist.load()]
+        cb = ttk.Combobox(f, textvariable=self.bbs, values=names + ["(type the address below)"], width=28,
+                          state="readonly")
+        cb.grid(row=0, column=1, pady=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._pick_bbs())
         for i, (lbl, var, show) in enumerate((("BBS host", self.host, None), ("Port", self.port, None),
-                                              ("User-ID", self.user, None), ("Password", self.pw, "•"))):
+                                              ("User-ID", self.user, None), ("Password", self.pw, "•")), start=1):
             ttk.Label(f, text=lbl).grid(row=i, column=0, sticky="w", pady=4)
             e = ttk.Entry(f, textvariable=var, width=30, show=show or "")
             e.grid(row=i, column=1, pady=4)
-            if i == 0:
+            if i == (3 if st.host else 1):
                 e.focus_set()
         ttk.Checkbutton(f, text="Save password in Windows Credential Manager", variable=self.save).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Label(f, text="Login prompts are answered automatically (more triggers: data\\profiles\\<character>.json).",
-                  style="Muted.TLabel", wraplength=320).grid(row=5, column=0, columnspan=2, sticky="w", pady=6)
+            row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(f, text="Login prompts are answered automatically, and the BBS menus are learned the first time you "
+                          "answer them.", style="Muted.TLabel", wraplength=320).grid(row=6, column=0, columnspan=2,
+                                                                                     sticky="w", pady=6)
         b = ttk.Frame(f)
-        b.grid(row=6, column=0, columnspan=2, sticky="ew")
+        b.grid(row=7, column=0, columnspan=2, sticky="ew")
         ttk.Button(b, text="Import from MegaMUD…", command=self.import_megamud).pack(side="left")
         ttk.Button(b, text="Connect", style="Accent.TButton", command=self.go).pack(side="right", padx=6)
         ttk.Button(b, text="Cancel", command=self.destroy).pack(side="right")
@@ -8388,11 +8467,22 @@ class ConnectDialog(tk.Toplevel):
         self.transient(master)
         self.grab_set()
 
+    def _pick_bbs(self):
+        from . import bbslist
+        e = bbslist.find(self.bbs.get())
+        if e:
+            self.host.set(e["host"])
+            self.port.set(str(e.get("port") or 23))
+
     def go(self):
         host, port = self.host.get().strip(), self.port.get().strip() or "23"
         if not host:
             messagebox.showinfo("MudPilot", "Type your BBS host first.", parent=self)
             return
+        from . import bbslist
+        e = bbslist.find(self.bbs.get())
+        if e and e["host"].strip().lower() == host.lower():
+            bbslist.apply(self.app.s.settings, e)          # its menu answers too (the character keeps its own picks)
         if not self.save.get():
             config.set_password(self.user.get().strip(), None, self.host.get().strip())
         self.destroy()

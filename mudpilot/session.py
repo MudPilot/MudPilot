@@ -574,6 +574,10 @@ class Session:
                 self.log(f"Not sending '{(cmd or '')[:30]}' — not in the realm yet (still at the login / menu)")
             return
         if not from_bot and not self._entered:
+            try:
+                self._learn_logon(cmd)
+            except Exception as ex:                      # never in the way of what you typed
+                self.log(f"Logon step not learned ({ex})")
             # you're answering the menu yourself while 'Entering the realm on the tick' waits: that one's off. And
             # your 'e' a moment after ours went: not a second one — once in, it's a move east (Buddy 12-03 08:20 seems to
             # have walked east; 12-04 16:19 both 'e's went 18 ms apart)
@@ -1017,6 +1021,18 @@ class Session:
             if (self.settings.game_entry_cmd or "").strip():
                 self.log(f"Game entry command: {self.settings.game_entry_cmd}")
                 self.bot.send_macro(self.settings.game_entry_cmd)
+            if getattr(self.settings, "who_on_entry", True) and getattr(self, "_who_conn", None) != self._connected_at:
+                # (Dan, 12-10: "type who when it enters the realm and add every player to game data") — once a
+                # connect, not on every way back from training / the editor; the who list fills Game Data → Players
+                self._who_conn = self._connected_at
+                self._who_due = time.time() + 2.0
+        due = getattr(self, "_who_due", 0)
+        if due and time.time() >= due and self._entered and self.telnet.connected:
+            if self.state.in_combat or getattr(self.settings, "hands_off", False):
+                self._who_due = time.time() + 5.0            # not mid-fight, and nothing by itself with Hands off
+            else:
+                self._who_due = 0
+                self.send("who", from_bot=True)
         # nothing game-side (blesses, abil checks, looks, par, events…) until you're in the realm —
         # at the BBS login those words would land in the username / password prompts
         hands_off = getattr(self.settings, "hands_off", False)
@@ -1323,8 +1339,14 @@ class Session:
     def _woke_up(self, gap):
         """The PC slept (or MudPilot was frozen) for a while: whatever's on screen is old news and the
         line is probably dead. Drop it and come back in fresh rather than act on a stale room."""
-        self.log(f"MudPilot was paused for {gap / 60:.1f} min (the PC slept?) — reconnecting fresh")
         self.state.pending.clear()
+        heard = getattr(self.telnet, "last_rx", 0)
+        if self.telnet.connected and time.time() - heard < 45:
+            # (Dan, 12-10: Tommy dropped after a 'Paths imported' box sat on screen 15 min) the PC didn't sleep —
+            # the window was stuck (a box waiting for OK, a long job) while the line stayed up: catch up, keep it
+            self.log(f"The window was busy for {gap / 60:.1f} min (the line stayed up) — catching up, not reconnecting")
+            return
+        self.log(f"MudPilot was paused for {gap / 60:.1f} min (the PC slept?) — reconnecting fresh")
         if self.telnet.connected and self.settings.auto_reconnect:
             self.telnet.close()
             self._on_closed("woke up after sleep")
@@ -1752,6 +1774,68 @@ class Session:
         self.on_line(masked)
         self.web.add_line(masked)
 
+    LEARN_NEVER = re.compile(r"pass ?word|user ?-?id|user ?name|login|log ?in|e-?mail|\bnew\b|press (?:enter|return)"
+                             r"|any key|-- ?more", re.I)
+    LEARN_PER_CHAR = re.compile(r"realm|character|\bchar\b", re.I)
+
+    def _learn_logon(self, cmd):
+        """(Dan, 12-10: "auto learn the first time … capture the Please make your selection: with the input being M")
+        You typed an answer at a BBS menu (connected, not in the realm yet): the prompt it answered becomes a logon
+        step, so next time MudPilot types it. Never a user-ID / password / 'new' prompt, never your user-ID or
+        password, never over a step that's already there. Menu answers go into the BBS list too (bbslist.py), for
+        every character on this board; realm and character picks stay with this character."""
+        st = self.settings
+        if not getattr(st, "learn_logon", True) or "_was_in" in self._fired_once or getattr(self, "practice", False):
+            return                                           # (the character editor / training aren't BBS menus)
+        typed = (cmd or "").strip()
+        last = getattr(self, "_menu_last", None)
+        if not typed or len(typed) > 20 or not last or time.time() - last[1] > 120:
+            return
+        prompt = last[0]
+        line = prompt.splitlines()[-1].strip() if prompt else ""
+        if len(line) < 4 or not re.search(r"[:?>\]]\s*$", line):
+            return                                           # not a prompt (a menu line, a banner)
+        low = line.lower()
+        if self.LEARN_NEVER.search(line) or re.search(self.LOGIN_USER + "|" + self.LOGIN_PASS, line, re.I):
+            return
+        for p in ((st.user_prompt or "").strip(), (st.pass_prompt or "").strip(), (st.enter_realm_prompt or "").strip()):
+            if p and p.lower() in low:
+                return
+        secrets_ = {(st.username or "").strip().lower(), (self.password or "").strip().lower()}
+        try:
+            saved = config.get_password(st.username, st.host) if st.username and st.host else None
+        except Exception:
+            saved = None
+        if saved:
+            secrets_.add(saved.strip().lower())
+        if typed.lower() in secrets_ - {""}:
+            return
+        steps = list(st.logon_steps or [])
+        if any((s.get("match") or "").strip().lower() == low for s in steps):
+            return
+        step = {"match": line, "send": typed, "every": True}
+        st.logon_steps = steps + [step]
+        st.save()
+        self.log(f"Learned a logon step: when '{line}' appears, type '{typed}' (Settings → BBS to change it)")
+        try:
+            getattr(self, "on_logon_learned", lambda: None)()
+        except Exception:
+            pass
+        if self.LEARN_PER_CHAR.search(line):
+            return                                           # this character's realm / character pick
+        try:
+            from . import bbslist
+            host = (st.host or "").strip().lower()
+            e = next((x for x in bbslist.load() if (x.get("host") or "").strip().lower() == host), None)
+            if e is None:
+                e = bbslist.entry_from(st, bbslist.name_for_host(st.host))
+                e["logon_steps"] = [s for s in e["logon_steps"] if not self.LEARN_PER_CHAR.search(s.get("match") or "")]
+            elif not any((s.get("match") or "").strip().lower() == low for s in e.get("logon_steps") or []):
+                e["logon_steps"] = list(e.get("logon_steps") or []) + [dict(step)]
+            bbslist.put(e)
+        except Exception:
+            pass
+
     LOGIN_USER = r'type it in and press ENTER|Enter your User-?ID|^\s*User-?ID:|enter your user ?name|username or "new"|^\s*login:'
     LOGIN_PASS = r"Enter your password|^\s*Password:"
 
@@ -1798,6 +1882,8 @@ class Session:
         return out
 
     def _triggers(self, text: str, partial=False):
+        if not self._entered and (text or "").strip():
+            self._menu_last = ((text or "").strip()[-120:], time.time())   # what a typed answer answers (learn_logon)
         if self.form_held():
             return                     # (a trigger's reply would land in the train stats form's boxes)
         p = (self.settings.enter_realm_prompt or "").strip()

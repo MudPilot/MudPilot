@@ -302,7 +302,17 @@ class Safety:
         if cfg.hangup_if_naked and self.s.telnet.connected and st.inv_seq != getattr(self, "_inv_seen", st.inv_seq):
             self._inv_seen = st.inv_seq
             from .gamestate import worn_list
-            if st.carrying and not worn_list(st.carrying):
+            worn = worn_list(st.carrying) if st.carrying else []
+            if worn:
+                self._ever_worn = True
+            if st.carrying and not worn and not getattr(self, "_ever_worn", False):
+                # (Dan, 12-10: "a naked level 1 mystic shouldn't hang because he's naked") — never seen wearing
+                # anything: a new character, or one that fights bare-handed. Naked only counts once gear was lost.
+                if not getattr(self, "_never_worn_said", False):
+                    self._never_worn_said = True
+                    self.s.log("Nothing worn or wielded, but I've never seen this character in gear — not hanging up "
+                               "for being naked")
+            elif st.carrying and not worn:
                 bot = self.s.bot
                 if getattr(bot, "dead_hold", 0) or time.time() - (getattr(bot, "_death_at", 0) or 0) < 3600:
                     # naked because we died: the gear is on the corpse, and nothing walks till you start it. Hanging up

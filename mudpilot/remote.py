@@ -333,7 +333,34 @@ class RemoteControl:
             ld = None
         return bool(ld) and ld.lower() == sender.lower()
 
+    SIBLING_CACHE = 60
+
+    def my_character(self, sender: str) -> bool:
+        """(Dan, 12-10: "share @'s amongst BBS's … Dimebag give Tommy @'s and Miserable automatically allows @'s")
+        Another of your characters on this PC playing the same BBS (its profile in a sibling data folder, same host):
+        trusted like a player with every box ticked on the Talk tab. Settings → Talk to switch it off."""
+        if not sender or not getattr(self.cfg, "trust_my_characters", True):
+            return False
+        now = time.time()
+        c = getattr(self, "_sib", None)
+        host = (self.cfg.host or "").strip().lower()
+        if not c or now - c[0] > self.SIBLING_CACHE or c[1] != host:
+            names = set()
+            try:
+                from . import bbslist
+                me = (self.cfg.my_name or "").strip().lower()
+                for p in bbslist._profiles():
+                    n = (p.get("my_name") or "").strip().lower()
+                    if n and n != me and host and (p.get("host") or "").strip().lower() == host:
+                        names.add(n)
+            except Exception:
+                pass
+            c = self._sib = (now, host, names)
+        return sender.strip().lower() in c[2]
+
     def allowed(self, sender: str, need: str, cmd: str | None = None) -> bool:
+        if self.my_character(sender):
+            return True
         perms = {k.lower(): v for k, v in (self.cfg.remote_players or {}).items()}.get(sender.lower(), [])
         if need == "party":
             # (0.8.201, bug hunt F2/F3 — Dan's call: 'or bool(perms)' gave every party command, '@stash' rewriting

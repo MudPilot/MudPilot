@@ -525,6 +525,10 @@ class Settings:
     scrollback_lines: int = 20000
     delete_players_days: int = 90       # forget Unknown players not seen for this long (0 = never)
     game_entry_cmd: str = ""            # sent once you're in the game
+    learn_logon: bool = True            # learn a BBS menu answer you type before the realm as a logon step (12-10)
+    taskbar_by_bbs: bool = True         # a taskbar button per BBS (Paradigm, Omniverse…), from the next start (12-10)
+    trust_my_characters: bool = True    # my other characters on this PC, same BBS: every @ allowed (12-10)
+    who_on_entry: bool = True           # 'who' once a connect, on entering the realm: everyone online → Game Data (12-10)
     game_exit_cmd: str = ""             # sent before a normal Disconnect / relog
     meditate_cmd: str = "medi"
     rest_below_hp: int = 60

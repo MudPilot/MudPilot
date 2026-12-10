@@ -2,6 +2,35 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.80
+- **No more "woke up after sleep" drop when the PC didn't sleep.** A box left waiting for OK (here the "Paths
+  imported" box, open 15 minutes) holds the window still. Afterwards MudPilot took that as the PC having slept and
+  hung up. Now it checks whether the board kept sending the whole time; if it did, MudPilot catches up and stays
+  connected. A real sleep still reconnects fresh.
+- The paths import result goes in the log instead of a box that stops the window until you click OK.
+
+## 0.8.227.79
+- **BBS list.** Settings → BBS and File → Connect… now have a BBS dropdown. Pick a board and MudPilot fills in its
+  address, port and menu answers; you only type your user-ID and password. Every MudPilot on the same PC shares the
+  list (bbs-list.json next to your data folders). The first time, it builds itself from the characters you already
+  have. "Save this one to the list…" adds the board you're on. User-IDs and passwords stay per character.
+- **BBS menus learned.** The first time you answer a BBS menu yourself before entering the realm (e.g. "Please make
+  your selection:" → M), it becomes a logon step, so MudPilot types it next time. You can change or delete it in
+  Settings → BBS. Never learns your user-ID, password or a "new" prompt. Realm and character picks stay with that
+  character; other menu answers go into the BBS list for everyone on that board. Off: Settings → BBS → "Learn the
+  BBS menus".
+- **Your own characters may use every @.** Another character on the same PC playing the same BBS can use every @
+  command without being listed on the Talk tab. Off: Settings → Talk.
+- **A taskbar button per BBS.** Windows groups MudPilots playing the same BBS under one taskbar button (Paradigm,
+  Omniverse…) instead of all of them under one. To put them all together again, untick it in Settings → Other.
+  Takes effect from the next start.
+
+## 0.8.227.78
+
+- "Hang up if naked" only counts once MudPilot has seen the character wearing something. A brand-new character, or one that fights with nothing on, no longer hangs up for having no gear.
+- MudPilot types `who` once each time it connects and enters the realm, so everyone online goes into Game Data → Players. It waits until you're out of a fight. Turn it off under Settings → Other ("Type 'who' when I enter the realm").
+- The quieter idle `par` (every 30 s when everyone is full) waits until it has actually read everyone's health. Before, health it hadn't read yet counted as full.
+
 ## 0.8.227.77
 
 - Settings are tidier still: the grey paragraphs under a heading or a tick box now show when you hover over it (marked ⓘ), instead of taking up lines on the page. Notes that change while you play, like the spell list status, stay on screen, and Search settings still finds the hidden text.

@@ -9059,12 +9059,13 @@ class Automation:
     def _party_all_well(self) -> bool:
         st = self.st
         try:
-            if st.max_hp and st.hp is not None and st.hp < st.max_hp:
-                return False
+            if not st.max_hp or st.hp is None or st.hp < st.max_hp:
+                return False                  # (not read yet = not known to be well: par as usual)
             if st.max_ma and st.ma is not None and st.ma < st.max_ma:
                 return False
             for m in (st.party or {}).values():
-                if int(m.get("hp", 100)) < 100 or int(m.get("ma", 100)) < 100 or (m.get("flags") or "").strip():
+                if "hp" not in m or int(m.get("hp", 0)) < 100 or int(m.get("ma", 100)) < 100 \
+                        or (m.get("flags") or "").strip():
                     return False
         except Exception:
             return False

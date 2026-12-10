@@ -18,12 +18,44 @@ import threading
 APP_ID = "MudPilot.Client.2"      # new ID: Windows cached the old "MudPilot.App" with Python's icon
 
 
+_CHOSEN = None
+
+
+def process_id() -> str:
+    """(Dan, 12-10: "group them based on BBS … 3 for Paradigm and now 3 for Omni") The taskbar ID for this MudPilot:
+    one per BBS (APP_ID + '.' + the BBS name), so Windows gives each BBS its own taskbar button; APP_ID for everyone
+    when 'A taskbar button per BBS' is off. Read straight from the profile file — it's needed before the first
+    window, before the settings are loaded."""
+    global _CHOSEN
+    if _CHOSEN:
+        return _CHOSEN
+    _CHOSEN = APP_ID
+    try:
+        import json
+        import re
+        from . import config, bbslist
+        try:
+            with open(config.APP_STATE, encoding="utf-8") as f:
+                prof = json.load(f).get("profile") or "Default"
+        except (OSError, ValueError, AttributeError):
+            prof = "Default"
+        with open(config.Settings.profile_path(prof), encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("taskbar_by_bbs", True) and (d.get("host") or "").strip():
+            name = re.sub(r"[^A-Za-z0-9]+", "", bbslist.name_for_host(d["host"]))[:40]
+            if name:
+                _CHOSEN = f"{APP_ID}.{name}"
+    except Exception:
+        pass
+    return _CHOSEN
+
+
 def set_process_id():
     if os.name != "nt":
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(process_id())
     except Exception:
         pass
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import queue
 import socket
+import time
 import threading
 
 from .cp437 import decode as _decode     # bytes → text happens here, as IBM code page 437 (see cp437.py)
@@ -75,6 +76,7 @@ class TelnetClient:
                 data = sock.recv(8192)
                 if not data:
                     break
+                self.last_rx = time.time()      # (the window may be stuck; this thread still hears the board)
                 text = self._strip_iac(data)
                 if text:
                     self.events.put(("data", _decode(text)))

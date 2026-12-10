@@ -99,6 +99,8 @@ hung = []
 s.safety.hangup = lambda why: hung.append(why)
 g = s.state
 s.safety.tick()                                     # (the first tick only notes the inventory count)
+g.carrying, g.inv_seq = "skull mask (Face), vortex staff (Weapon Hand)", g.inv_seq + 1
+s.safety.tick()                                     # (12-10: seen in gear first — naked only counts after that)
 s.bot.dead_hold = time.time()
 g.carrying, g.inv_seq = "rope and grapple, 3 gold crowns", g.inv_seq + 1
 s.safety.tick()

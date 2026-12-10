@@ -29,6 +29,11 @@ inv = ["[HP=574/MA=335]:[HP=574/MA=335]:You are carrying 84 platinum pieces, 340
        "et, stone signet, 2 flaming dagger, 2 sealed", "clay flask, spiked obsidian collar",
        "You have the following keys: black star key, golden idol, green metal key,", "large iron key, black serpent key.",
        "Wealth: 874090 copper farthings", "Encumbrance: 1838/4032 - Medium [45%]"]
+# (12-10) a brand-new character that has never worn anything doesn't hang up for being naked
+feed("[HP=20/MA=5]:You are carrying 5 silver nobles, a torch", "Wealth: 50 copper farthings",
+     "Encumbrance: 10/400 - None [2%]")
+s.safety.tick()
+check("never seen in gear: no hang-up for naked", not closed)
 feed(*inv)
 s.safety.tick()
 wl = worn_list(s.state.carrying)

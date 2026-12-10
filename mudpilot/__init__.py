@@ -1,2 +1,2 @@
 """MudPilot — a MegaMUD-style automation client for MajorMUD with MME integration."""
-__version__ = "0.8.227.77"
+__version__ = "0.8.227.80"
