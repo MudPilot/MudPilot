@@ -587,6 +587,7 @@ class App:
         self.term.mark_set("partial", "end-1c")
         self.term.mark_gravity("partial", "left")
         self.term.bind("<Button-3>", self._term_menu)
+        self._restore_backscroll()
         ent_row = ttk.Frame(left)
         self.entry = tk.Entry(ent_row, background="#0f1318", foreground=TEXT, insertbackground=TEXT,
                               font=(stf.term_font or "Consolas", int(stf.term_font_size or 10) + 1),
@@ -5025,6 +5026,40 @@ Good to know
             return True
         return False
 
+    def _restore_backscroll(self):
+        """Last session's screen back (backscroll.py), under a divider, before anything new arrives."""
+        from .backscroll import BackScroll
+
+        def secrets():
+            out = [getattr(self.s, "password", "") or ""]
+            st = self.s.settings
+            try:
+                if st.username and st.host:
+                    out.append(config.get_password(st.username, st.host) or "")
+            except Exception:
+                pass
+            return out
+        self.backscroll = BackScroll(secrets)
+        try:
+            t, lines = BackScroll.load()
+        except Exception:
+            t, lines = 0, []
+        if not lines:
+            return
+        self.term.tag_configure("old_divider", foreground="#6c7a89")
+        self.term.configure(state="normal")
+        for ln in lines:
+            for seg in ln:
+                if isinstance(seg, list) and len(seg) == 2:
+                    self.term.insert("end-1c", str(seg[0]), (str(seg[1]),))
+            self.term.insert("end-1c", "\n")
+        when = time.strftime("%b %d %I:%M %p", time.localtime(t)) if t else "last time"
+        self.term.insert("end-1c", f"──── saved screen from {when} — new session below ────\n", ("old_divider",))
+        self.term.mark_set("partial", "end-1c")
+        self.term.configure(state="disabled")
+        self.term.see("end")
+        self.backscroll.lines = list(lines)
+
     def add_line(self, segs):
         segs = self._collapse_prompts(segs)
         follow = self._following()
@@ -5040,6 +5075,10 @@ Good to know
         self.term.mark_set("partial", "end-1c")
         lines = int(self.term.index("end-1c").split(".")[0])
         keep = max(int(self.s.settings.scrollback_lines or 5000), 500)
+        try:
+            self.backscroll.add(segs, keep)
+        except Exception:
+            pass
         # while you're scrolled back, don't trim under you (up to 3× the back-scroll), so the view stays put
         if lines > keep + keep // 5 and (follow or lines > keep * 3):
             self.term.delete("1.0", f"{lines - keep}.0")
@@ -7750,6 +7789,10 @@ Good to know
             pass
         self.s.settings.save()
         self.s.history.save()
+        try:
+            self.backscroll.save()            # the screen comes back after the restart / update (12-10)
+        except Exception:
+            pass
         self.s.lairclock.save(force=True)
         try:
             self.s.sync.sync_now()

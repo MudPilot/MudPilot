@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.82
+- **The game screen survives restarts, updates and reboots.** MudPilot saves its back-scroll (up to your Back-scroll
+  setting, at most 20,000 lines) when it closes, and every 30 s while new lines come in. A power cut loses half a
+  minute at most. Next start, the old screen is back in its colours above a "saved screen from …" divider. Any line
+  that holds your password is never saved.
+
 ## 0.8.227.81
 - **Followers help bash doors by themselves.** A following MudPilot that sees a party member in the room try to bash
   a door ("You see … attempt to bash the door to the east") bashes it too, about every 1.6 s, up to 20 bashes.
