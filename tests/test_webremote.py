@@ -51,10 +51,9 @@ st.web_on, st.web_bind = True, "0.0.0.0"
 s.web.tick()
 check("0.0.0.0 in Settings refused, not started", s.web.server is None and "won't listen" in s.web.state)
 
-st.web_bind = "127.0.0.1"
-s.web._next_try = 0
+st.web_bind = "127.0.0.1"                    # (no _next_try reset: a new address retries at once - 12-09)
 s.web.tick()
-check("started on loopback", s.web.server is not None and s.web.addr == "127.0.0.1")
+check("address typed after a failed start: started on loopback at once", s.web.server is not None and s.web.addr == "127.0.0.1")
 base = s.web.url
 check("key made and kept in the vault", bool(vault.get(webremote.SECRET_USER)))
 wj = json.load(open(os.path.join(config.DATA_DIR, "control", "web.json")))

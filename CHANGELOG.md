@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.72
+
+- Phone page: typing an address in Settings after it couldn't start ("no Headscale/Tailscale address on this PC yet") starts it straight away. Before, it waited up to 30 seconds, or until Settings was closed and opened again.
+
 ## 0.8.227.71
 
 - Attack last answers every time a party member engages, several times a round if need be: a cast at the monster (`moves to cast … upon`), switching to melee, re-attacking after a heal. Their swings and casts landing no longer trigger a needless re-attack every round.

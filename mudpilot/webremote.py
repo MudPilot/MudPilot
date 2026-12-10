@@ -178,7 +178,12 @@ class WebRemote:
         cfg = self.s.settings
         now = time.time()
         want = bool(getattr(cfg, "web_on", False))
+        b0 = (getattr(cfg, "web_bind", "") or "").strip()
+        if want and not self.server and b0 != getattr(self, "_tried_bind", b0):
+            self._next_try = 0                        # (a report, 12-09: an address typed after a failed start sat on
+            #  "no Headscale/Tailscale address" for up to 30 s - till Settings was closed and opened again)
         if want and not self.server and now >= self._next_try:
+            self._tried_bind = b0
             self._start()
         elif not want and self.server:
             self._stop("off")
