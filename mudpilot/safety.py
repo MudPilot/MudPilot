@@ -207,6 +207,8 @@ class Safety:
                 return self.hangup(f"player seen: {m.group(1)}")
             if cfg.hangup_on_enemy and self.s.players.relationship(m.group(1)) == "Enemy":
                 return self.hangup(f"enemy seen: {m.group(1)}")
+        if getattr(self, "_look_due", None) and re.search(r"--\s*following\s+(?:your\s+)?party\s+leader", t, re.I):
+            self._look_due = None        # the leader walked us on: a look from the next room would be the wrong one
         if cfg.look_on_sound and not self.s.state.in_combat and \
                 not any(e[0] == "move" for e in self.s.state.pending):
             m = HEAR_RE.search(t) or HEAR_ABOVE_RE.search(t)
@@ -219,8 +221,13 @@ class Safety:
                     now = time.time()
                     if now - self._heard.get(d, 0) >= max(cfg.look_ignore_secs, 0):
                         self._heard[d] = now
-                        self.s.send(f"l {d.lower()}", from_bot=True)
-                        self.s.log(f"Heard something {DIR_WORDS[d]} — looking")
+                        if self._following_leader():
+                            # (public report 12-10: a follower's 'l s' landed after the leader had walked it south —
+                            #  'There are no exits to the south!') wait a moment; moved on meanwhile = no look
+                            self._look_due = (d, now + self.FOLLOW_LOOK_WAIT, self.s.state.room)
+                        else:
+                            self.s.send(f"l {d.lower()}", from_bot=True)
+                            self.s.log(f"Heard something {DIR_WORDS[d]} — looking")
                     else:
                         self._heard[d] = self._heard[d]   # still inside the ignore window
 
@@ -295,9 +302,33 @@ class Safety:
             self._pvp_hang = None
             self.hangup(ph["reason"])
 
+    FOLLOW_LOOK_WAIT = 0.8
+
+    def _following_leader(self) -> bool:
+        st = self.s.state
+        try:
+            return bool(st.party) and len(st.party) > 1 and not self.s.bot.x.leading()
+        except Exception:
+            return False
+
+    def _look_tick(self):
+        ld = getattr(self, "_look_due", None)
+        if not ld or time.time() < ld[1]:
+            return
+        self._look_due = None
+        st = self.s.state
+        if st.room != ld[2] or st.in_combat or any(e[0] == "move" for e in st.pending):
+            return
+        v = st.view
+        if v is not None and v.exits is not None and ld[0] not in v.exits:
+            return
+        self.s.send(f"l {ld[0].lower()}", from_bot=True)
+        self.s.log(f"Heard something {DIR_WORDS[ld[0]]} — looking")
+
     def tick(self):
         """Low-HP and naked hang-ups, checked every poll."""
         self._pvp_hang_tick()
+        self._look_tick()
         st, cfg = self.s.state, self.cfg
         if cfg.hangup_if_naked and self.s.telnet.connected and st.inv_seq != getattr(self, "_inv_seen", st.inv_seq):
             self._inv_seen = st.inv_seq

@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.83
+- **Followers don't look the wrong way after a sound.** A follower that heard movement looked that way at once, but
+  by the time its look arrived the leader had often walked it into the next room. The look then pointed at a wall
+  ("There are no exits to the south!"). Following, it now waits 0.8 s and skips the look if it's been moved on (it
+  sees the new room anyway). Leading or solo, it still looks straight away. (From a player report.)
+
 ## 0.8.227.82
 - **The game screen survives restarts, updates and reboots.** MudPilot saves its back-scroll (up to your Back-scroll
   setting, at most 20,000 lines) when it closes, and every 30 s while new lines come in. A power cut loses half a

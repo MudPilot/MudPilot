@@ -26,6 +26,22 @@ sent.clear(); s.safety._heard = {}
 s.safety.feed_line("You hear movement to the northwest.")
 check(f"real exit: looks that way ({sent})", any(c.lower() in ("l nw",) for c in sent))
 
+# --- following: wait a moment; walked on by the leader meanwhile = no look (public report 12-10)
+g.party = {"Qzyphus": {}, "Miserable": {}}
+b.x.leading = lambda: False
+g.view = RoomView("Gravel Path", {"S", "NW"}, [], [], [], time.time()); g.view_seq += 1
+sent.clear(); s.safety._heard = {}
+s.safety.feed_line("You hear movement to the south.")
+check(f"follower: not straight away ({sent})", not sent and s.safety._look_due)
+s.safety.feed_line(" -- Following your Party leader south --")
+time.sleep(0.9); s.safety._look_tick()
+check(f"walked on meanwhile: no look ({sent})", not sent)
+sent.clear(); s.safety._heard = {}
+s.safety.feed_line("You hear movement to the south.")
+time.sleep(0.9); s.safety._look_tick()
+check(f"still here: looks after the wait ({sent})", sent == ["l s"])
+g.party = {}
+
 # --- unlocked gate: open, don't keep picking ---
 g.view = RoomView("Dirt Path", {"E"}, [], [], [], time.time(), closed={"W"}) if "closed" in \
     RoomView.__init__.__code__.co_varnames else RoomView("Dirt Path", {"E"}, [], [], [], time.time())
