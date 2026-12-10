@@ -59,6 +59,7 @@ MANA_RE = re.compile(r"(?:Mana|Kai):\s*\*?\s*(\d+)\s*/\s*(\d+)", re.I)   # ("Man
 DARK_RE = re.compile(r"too dark to see|very dark.*can'?t see|pitch black", re.I)
 # blind, the game answers a move (or Enter) with this instead of the room — the move still happened (Dan,
 # 2026-11-09: blind in the pyramid, 's s e e s s' left the map on the room 'pro' had just set)
+NOT_HERE_RE = re.compile(r"(?:^|\]:)\s*You don't see (.+?) here[.!]", re.I)
 BLIND_SEE_RE = re.compile(r"(?:^|\]:)\s*you are blind\.\s*$", re.I)
 GATE_REFUSE = (r"do not have enough to cover the toll|alignment prevents you from entering|"
                r"you are too (?:good|evil) to go through|you may not go through this exit|"
@@ -1073,6 +1074,13 @@ class GameState:
             # ~0.33 s — MudPilot-led steps took 2.2 s where MegaMUD's took 1.75, 2026-11-01)
             self._event("arrival", text)
         self._unseen_monster(text.strip())
+        mn = NOT_HERE_RE.search(text)
+        if mn and self.view is not None and self.view.monsters:
+            gone = mn.group(1).strip().lower()       # (an instant-respawn monster put on a dark room's list that isn't
+            keep = [(sh, r) for sh, r in self.view.monsters if sh.lower() != gone]   # there after all: off it)
+            if len(keep) != len(self.view.monsters):
+                self.view.monsters = keep
+                self.view_seq += 1
         if AWAKE_RE.search(text):
             self.need_refresh = True              # "The statue animates, and attacks!" — a monster just appeared
             self._event("arrival", text)
@@ -1192,8 +1200,35 @@ class GameState:
                 self.candidates = nxt
                 self.steps_walked += 1
                 self.view = RoomView(label, None, t=time.time())
+                self._instant_spawns(self.view)
                 self.view_seq += 1
                 self._emit_room()
+
+    def _instant_spawns(self, v):
+        """Dan, 2026-12-09 (Miserable blind on the Mummy Loop, walking s/n past it for a minute): a monster that's back
+        the moment it dies, in its own set room (MME: spawn room here, no regen time — the mummy 1/1309, the cave worm
+        1/866, the slime beast), is there every time you walk in. Blind or dark you can't see it: put it on the list
+        anyway so the fight logic attacks it by name ('You don't see…' takes it off again)."""
+        w = getattr(self, "world", None)
+        if w is None or not getattr(w, "loaded", False) or len(self.candidates) != 1:
+            return
+        key = tuple(self.candidates[0])
+        cache = self.__dict__.setdefault("_instant_cache", {})
+        if key not in cache:
+            mons = []
+            try:
+                for rec, how in w.room_spawns(key):
+                    # (evil and worth exp: the mummy, cave worm, slime beast, hydra — not the shopkeepers and quest
+                    #  NPCs that also stand in their own room for good)
+                    if key in [tuple(x) for x in (rec.get("spawn_rooms") or [])] and not (rec.get("regen_h") or 0)                             and rec.get("name") and rec.get("align") == 2 and (rec.get("exp") or 0) > 0:
+                        mons.append(rec)
+            except Exception:
+                mons = []
+            cache[key] = mons
+        for rec in cache[key]:
+            if not any(sh.lower() == rec["name"].lower() for sh, _r in v.monsters):
+                v.monsters = list(v.monsters) + [(rec["name"], rec)]
+                self._event("unseen_monster", rec["name"])
 
     def _dark_exits(self, shown):
         """Bug hunt 2026-11-29: the dark still shows the exits. Dead reckoning that doesn't fit them is wrong — dropped

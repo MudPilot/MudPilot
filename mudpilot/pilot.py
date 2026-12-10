@@ -331,6 +331,30 @@ class Pilot:
             cur = ex.to
         return out
 
+    def _open_here(self, here, now):
+        """Standing at a gate opened from other rooms and the room shows it open: go straight through, no levers
+        (Dan, 2026-12-09, Miserable at the mummy's 1/1056: 'dark passageway north' was showing and the plan still
+        turned south to pull the levers). Shut again by the time we try → 'no exit', and the re-plan does the levers."""
+        st = self.a.st
+        v = st.view
+        if not v or v.exits is None or st.room != here or now - (v.t or 0) > 30:
+            return
+        r = self.w.room(here)
+        for ex in (r.exits.values() if r else []):
+            key = (here, ex.dir)
+            if key in self.done or ex.dir not in v.exits or ex.dir in (v.closed or ()):
+                continue
+            if v.t <= getattr(self, "_shut_at", {}).get(key, 0):
+                continue                              # a look from before it shut on us
+            at = self.w.action_at(ex)
+            if at and at != here and at in self.w.rooms:
+                self.done[key] = now
+                self.prog.pop(key, None)
+                if self.pending and self.pending["key"] == key:
+                    self.pending = None
+                self.a.log(f"The {ex.dir} way out of {here[0]}/{here[1]} is open — going straight through, "
+                           f"no levers")
+
     def _build(self, here):
         """Steps from here to the target, or None (no way)."""
         now = time.time()
@@ -338,6 +362,7 @@ class Pilot:
         self.prog = {k: v for k, v in self.prog.items() if now - v[1] < DONE_SECS and k not in self.done}
         self._rush = []
         self._untourable = None
+        self._open_here(here, now)
         steps, cur, pend, assume, gate_pre = [], here, self.pending, set(), []
         if pend and pend["key"] in self.done:
             pend = self.pending = None
@@ -382,6 +407,7 @@ class Pilot:
         self.done.pop(key, None)
         self.prog.pop(key, None)
         self.redo[key] = self.redo.get(key, 0) + 1
+        self.__dict__.setdefault("_shut_at", {})[key] = time.time()
         self.a.log(f"Go to: the door {d} in {room[0]}/{room[1]} is shut — going round to open it again")
         self.need_plan = True
         self.given = None
@@ -615,6 +641,7 @@ class Pilot:
                 self.done.pop(key, None)
                 self.prog.pop(key, None)
                 self.redo[key] = self.redo.get(key, 0) + 1
+                self.__dict__.setdefault("_shut_at", {})[key] = time.time()
                 a.log(f"Go to: the way {last['step'].move} from {here[0]}/{here[1]} is still shut — "
                       "doing its action again")
                 return self._replan(here, False)

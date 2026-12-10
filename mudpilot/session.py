@@ -983,8 +983,11 @@ class Session:
             #  realm once, the login lines are done till the next connect
             self._fired_once.update(("login-user", "login-pass", "_was_in"))
             self._entered_at = time.time()
-            # every time into the realm: read the quest flags again, in the first quiet moment (Dan, 2026-11-09)
-            self.bot._abil_read = None
+            # every time into the realm: read the quest flags again, in the first quiet moment (Dan, 2026-11-09).
+            # A stock board's 'abil' has no quest flags: once a login is plenty - back from training or the editor
+            # read it again for nothing (Dan, 2026-12-09)
+            if getattr(self.world, "paradigm", True) or                     (getattr(self.state, "abil_seen_at", 0) or 0) < self._connected_at:
+                self.bot._abil_read = None
             self.bot._abil_late_said = 0
             menu = getattr(self, "_menu_realms", set())
             if menu == {"PVP"} and not self.settings.pvp_realm:

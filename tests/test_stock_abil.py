@@ -49,5 +49,28 @@ w.paradigm = True
 b._no_locate, b._locate_failed = False, 0
 s.state.locate_ok = 0; b._locate_ok_mark = 0
 check("Paradigm: pro still asked", not b.locate_off())
+
+# back in the realm (training form, editor): stock = no second read this login; Paradigm = read again (Dan, 12-09)
+import types
+from mudpilot.gamestate import RoomView
+
+
+def back_in(paradigm):
+    w.paradigm = paradigm
+    s.telnet.connected = True
+    s._connected_at = time.time() - 600
+    s.state.abil_seen_at = time.time() - 300       # answered once this login
+    b._abil_read = ("done", time.time() - 300)
+    s._entered, s._left_at = False, time.time() - 5
+    s.state.view = RoomView("Adventurer's Guild", set(), [], [], [], time.time())
+    s.poll()
+    return b._abil_read
+
+
+s.telnet = types.SimpleNamespace(connected=True, send_line=lambda *a: None, close=lambda: None)
+r = back_in(False)
+check(f"stock: back from training, no abil again ({r})", r and r[0] == "done")
+r = back_in(True)
+check(f"Paradigm: back in the realm, flags read again ({r})", r is None or r[0] == "sent")
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
