@@ -5339,8 +5339,18 @@ Good to know
         ttk.Button(fr, text="Send", style="Accent.TButton", command=go).pack(anchor="e", pady=(8, 0))
         return "break"
 
+    ENTER_REPEAT_SECS = 0.25
+
     def on_enter(self, e=None):
-        self._last_input = time.time()
+        now = time.time()
+        if not self.entry.get():
+            # a held-down (or stuck) Enter repeats ~30 times a second: the game says 'slow down' and then ignores
+            # commands for a few seconds — mid-fight (Dan, 12-09, Dimebag). An empty Enter is a look: 4 a second is
+            # plenty.
+            if now - getattr(self, "_empty_enter_at", 0) < self.ENTER_REPEAT_SECS:
+                return "break"
+            self._empty_enter_at = now
+        self._last_input = now
         if self.s.settings.afk and self.s.settings.input_cancels_afk:
             self._var("afk").set(False)
             self.add_log("Back at the keyboard")

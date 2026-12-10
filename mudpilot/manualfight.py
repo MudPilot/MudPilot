@@ -44,6 +44,7 @@ class ManualFight:
         self.resolve_until = 0.0
         self.cmd = ""
         self.takeover = None         # (name, when): the monster MudPilot takes back over after a timeout
+        self.seen_seq = -1           # the room display that last showed it
 
     # ------------------------------------------------------------ settings
     def _round(self) -> float:
@@ -80,8 +81,13 @@ class ManualFight:
             sp = None
         return (w0, parts[-1]) if sp else None
 
+    REPEAT_CMDS = {"c"}              # Dan's one-letter recast at the same monster (Omni, 12-09)
+
     def note_cmd(self, cmd: str):
         if not getattr(self.b.cfg, "manual_override", True):
+            return
+        if self.mob and (cmd or "").strip().lower() in self.REPEAT_CMDS:
+            self.last_attack = time.time()      # still your fight
             return
         hit = self.is_attack(cmd)
         if not hit:
@@ -102,6 +108,7 @@ class ManualFight:
         self.cands = cands
         self.room = st.room
         self.armed_at = self.last_attack = now
+        self.seen_seq = st.view_seq
         self.resolve_until = now + 4
         self.cmd = cmd.strip()
         self.takeover = None
@@ -142,7 +149,12 @@ class ManualFight:
         if st.room != self.room:
             return self.end("you left the room") and False
         v = st.view
-        if v and v.t > self.armed_at + 0.5 and self.mob not in [sh for sh, _r in v.monsters]:
+        if v and self.mob in [sh for sh, _r in v.monsters]:
+            self.seen_seq = st.view_seq
+        elif v and v.t > self.armed_at + 0.5 and st.view_seq != self.seen_seq:
+            # gone only when a new room display leaves it out — not when *Combat Off* emptied the old one (Dan, 12-09:
+            # every cast at a monster you're fighting prints *Combat Off* / *Engaged*; the mummy fight was 'over'
+            # after each turn undead, and MudPilot went straight back to 'aa mummy')
             return self.end("it's gone") and False
         since = now - self.last_attack
         if since >= self.max_secs():

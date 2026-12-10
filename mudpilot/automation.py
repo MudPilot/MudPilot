@@ -8706,6 +8706,9 @@ class Automation:
         urgent = cmd in (cfg.major_heal_cmd, cfg.party_major_cmd) and bool(cmd) and hp_now < 30
         if st.in_combat and not urgent and not self.early_in_round():
             return False
+        man = self.manual
+        if man.active and not urgent and hp_now >= 30 and time.time() - man.last_attack < man._round():
+            return False      # you cast at it this round: a heal now would go out instead of yours (Dan, 12-09)
         if who is None and st.in_combat and self._heal_too_small(cmd):
             return False
         sneaky = self._sneak_mode()

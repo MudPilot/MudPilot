@@ -123,5 +123,31 @@ for c in ("bles revolution", "l sc", "get sc", "dtch orc"):
 st.manual_override = False
 you("dtch sc")
 check("switched off in settings: doesn't arm", not m.active)
+st.manual_override = True
+# Dan, 12-09 (Dimebag, mummy): every cast at a monster you're fighting prints *Combat Off* / *Combat Engaged*. That
+# emptied the room list and the override read it as 'it's gone' — then MudPilot attacked over his turn undead.
+m.end("test reset"); m.takeover = None
+room("large giant scorpion")
+time.sleep(0.6)
+you("dtch sc")
+room("large giant scorpion")
+feed("*Combat Off*", "*Combat Engaged*")
+sent.clear(); ticks(4)
+check(f"*Combat Off* after your cast: still your fight ({m.mob}, {bot_attacks()})", m.active and not bot_attacks())
+you("c")
+check("'c' (recast) keeps it yours", m.active and time.time() - m.last_attack < 1)
+time.sleep(0.6); room()
+ticks(2)
+check("a fresh look without it: over", not m.active)
+# your cast this round: no heal from us over it (unless you're under 30%)
+st.auto_heal = True; st.heal_cmd = "mend"; st.heal_pct = 95; g.known_spells.append("mend")
+room("large giant scorpion"); time.sleep(0.6); you("dtch sc"); room("large giant scorpion")
+g.in_combat = True; g.hp = 250
+b.early_in_round = lambda: True
+sent.clear(); b.heal_tick()
+check(f"heal held while your cast is this round ({sent})", "mend" not in sent)
+m.last_attack -= 10; b._cool["heal"] = 0
+sent.clear(); b.heal_tick()
+check(f"…and goes once your round's passed ({sent})", "mend" in sent)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

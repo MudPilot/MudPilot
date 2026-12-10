@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.68
+
+- Fighting a monster by hand: a spell you cast at a monster you're already fighting no longer ends your manual fight. The game's *Combat Off* / *Combat Engaged* used to look like the monster had gone, so MudPilot attacked right over your next cast. `c` counts as recasting.
+- During a manual fight, auto-heal no longer goes out in the same round as your own cast (it replaced your spell), unless you're under 30% HP.
+- Holding Enter (or a stuck Enter key) on an empty command line sends at most 4 looks a second, not 30 — the game was saying "slow down" and ignoring commands mid-fight.
+
 ## 0.8.227.67
 
 - `@invite` from someone the leader's last room view didn't show (they'd just walked in) no longer gets "not inviting yet: you're not in my room" straight away: the leader looks first, then invites them or says no.
