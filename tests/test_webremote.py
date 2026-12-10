@@ -75,6 +75,39 @@ def req(path, key=None, data=None):
 
 code, body, hd = req("/")
 check("page served without a key (it holds no data)", code == 200 and b"MudPilot" in body)
+
+# (12-10) the same page on the hub port (80 for real: http://mudpilot/), only one MudPilot holds it
+check("no hub on loopback by default", s.web.hub is None)
+import socket as _so
+_x = _so.socket(); _x.bind(("127.0.0.1", 0)); hub_port = _x.getsockname()[1]; _x.close()
+webremote.HUB_PORT, webremote.HUB_LOOPBACK = hub_port, True
+s.web._hub_next = 0
+s.web.tick()
+check("hub port listening too", s.web.hub is not None)
+with urllib.request.urlopen(f"http://127.0.0.1:{hub_port}/", timeout=5) as _r:
+    check("page served on the hub port", _r.status == 200 and b"MudPilot" in _r.read())
+_r2 = urllib.request.Request(f"http://127.0.0.1:{hub_port}/api/me")
+try:
+    urllib.request.urlopen(_r2, timeout=5); _c = 200
+except urllib.error.HTTPError as e:
+    _c = e.code
+check("hub port still needs the key", _c == 403)
+s2 = Session(st); s2.telnet = T()
+s2.web.tick()
+check("a second MudPilot doesn't get the hub port", s2.web.server is not None and s2.web.hub is None)
+s.web._stop("off")
+s2.web._hub_next = 0
+for _ in range(20):
+    s2.web.tick()
+    if s2.web.hub:
+        break
+    time.sleep(0.1); s2.web._hub_next = 0
+check("hub port taken over when the first one closes", s2.web.hub is not None)
+s2.web._stop("off")
+webremote.HUB_LOOPBACK = False
+s.web._next_try = 0
+s.web.tick()
+base = s.web.url
 check("strict CSP: no inline script", "script-src 'self'" in (hd.get("Content-Security-Policy") or ""))
 code, body, hd = req("/app.js")
 check("app.js served", code == 200 and b"/api/peers" in body)

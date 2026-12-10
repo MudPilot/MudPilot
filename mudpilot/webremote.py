@@ -41,6 +41,9 @@ from . import __version__, config
 SECRET_USER = "web-remote-key"
 PORT_BASE = 8770
 PORT_SPAN = 20
+HUB_PORT = 80                            # plain http://<name>/: one MudPilot on the PC also answers here
+HUB_RETRY = 30
+HUB_LOOPBACK = False
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 SCREEN_LINES = 400
 CODE_SECS = 300
@@ -151,6 +154,9 @@ class WebRemote:
         self.partial = ""
         self.server = None
         self.thread = None
+        self.hub = None                  # the same page on port 80, if this MudPilot got it first
+        self._hub_next = 0.0
+        self._hub_said = False
         self.addr = ""
         self.port = 0
         self.state = "off"
@@ -192,6 +198,8 @@ class WebRemote:
             if b and b != self.addr:                  # address changed in Settings: listen there instead
                 self._stop("moving to " + b)
                 self._next_try = 0
+        if self.server and not self.hub and now >= self._hub_next:
+            self._start_hub(now)
         if self.server and now >= getattr(self, "_ver_at", 0):
             self._ver_at = now + VER_EVERY
             self._check_version()
@@ -318,7 +326,33 @@ class WebRemote:
         self.state = "no free port" + (f" ({fixed})" if fixed else f" ({PORT_BASE}-{PORT_BASE + PORT_SPAN - 1})")
         self._next_try = time.time() + 30
 
+    def _start_hub(self, now):
+        """(Dan, 2026-12-10: "make http://mudpilot take me to the browser controls") The page on port 80 as well, so a
+        bare name works — a Headscale DNS record for the PC (mudpilot.<suffix>) and http://mudpilot/ opens it. Only one
+        MudPilot on the PC can hold port 80 (exclusive bind); the others try again every 30 s and take over when it
+        closes. The page there switches between every character on the PC like the numbered one does. Quiet if the
+        port is taken (another MudPilot, or another program)."""
+        if HUB_PORT == self.port or (not HUB_LOOPBACK and _loopback(self.addr)):
+            return                        # (tests and loopback-only setups leave port 80 alone)
+        self._hub_next = now + HUB_RETRY
+        try:
+            srv = _Server((self.addr, HUB_PORT), _Handler)
+        except OSError:
+            return
+        srv.daemon_threads = True
+        srv.remote = self
+        self.hub = srv
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True,
+                         name="web-hub").start()
+        if not self._hub_said:
+            self._hub_said = True
+            self.s.log(f"Phone page: also at http://{self.addr}/ (port 80 — every MudPilot on this PC from one address)")
+
     def _stop(self, state="off"):
+        hub, self.hub = self.hub, None
+        if hub:
+            threading.Thread(target=lambda: (hub.shutdown(), hub.server_close()), daemon=True).start()
+        self._hub_next = 0.0
         srv, self.server = self.server, None
         self.state = state
         self._write_web(None)
@@ -969,6 +1003,13 @@ def _peer_target(folder: str):
     if web.get("off") or not port or not bind_ok(addr):
         return None
     return addr, port
+
+
+def _loopback(addr: str) -> bool:
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False
 
 
 def _read_json(p):

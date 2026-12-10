@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.74
+
+- Phone page: one MudPilot on the PC now also answers on port 80, so `http://<your PC's Headscale/Tailscale address>/` opens the phone page with no port number. It switches between every MudPilot on the PC, the same as the numbered address. Give the PC a name in your Headscale/Tailscale DNS (for example `mudpilot`), and `http://mudpilot` works from your phone. If that MudPilot closes, another one takes port 80 over within 30 seconds. A new address means pairing the phone once more there.
+
 ## 0.8.227.73
 
 - Phone page: a **Train** button in the top row (the buttons are a little narrower so it still fits on one row). It heads to the trainer now if you have a level banked, even with auto-train off, and takes party members who are ready when party training is on. A loop you were walking picks up again afterwards.
