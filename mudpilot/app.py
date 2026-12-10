@@ -6238,19 +6238,53 @@ Good to know
                     self.add_log(f"Couldn't save password to {where} (keyring missing).")
         st.save_password = save
         st.save()
-        try:
-            self.s.connect(host, port)
-        except ValueError as ex:                     # "No host set" (bug hunt 2026-11-29: it went to errors.log)
-            messagebox.showerror("MudPilot", f"Couldn't connect: {ex}. Type your BBS host in Connect.")
-        except OSError as ex:
-            if auto and st.auto_reconnect:
-                # opening by itself (a restart, auto-connect): no dialog nobody's there to click — keep trying like
-                # after a dropped line (Buddy sat on 'Couldn't connect' after a restart, 2026-10-30)
-                self.s._want_connected, self.s._closed_at = True, time.time()
-                self.s.log(f"Couldn't connect to {host}:{port} ({ex}) — trying again every "
-                           f"{self.s._retry_delay()} s")
+        if not host:                                 # "No host set" (bug hunt 2026-11-29: it went to errors.log)
+            try:
+                self.s.connect(host, port)
+            except ValueError as ex:
+                messagebox.showerror("MudPilot", f"Couldn't connect: {ex}. Type your BBS host in Connect.")
+            return
+        # (Dan, 12-10: Omniverse was down; clicking Connect froze the window 15 s on a connect that timed out) —
+        # the socket opens on a thread like auto-reconnect does; the session takes it on the window's thread
+        if getattr(self, "_connecting", None):
+            return
+        self._connecting = (host, int(port))
+        self.s.log(f"Connecting to {host}:{port}…")
+        import socket
+
+        def work():
+            try:
+                sk = socket.create_connection((host, int(port)), timeout=15)
+                self.s._bg.put(lambda: self._connect_done(host, port, auto, sk, None))
+            except OSError as e:
+                self.s._bg.put(lambda e=e: self._connect_done(host, port, auto, None, e))
+        threading.Thread(target=work, daemon=True, name="connect").start()
+
+    def _connect_done(self, host, port, auto, sk, err):
+        self._connecting = None
+        st = self.s.settings
+        if sk is not None:
+            if self.s.telnet.connected:              # connected some other way meanwhile
+                try:
+                    sk.close()
+                except OSError:
+                    pass
                 return
-            messagebox.showerror("MudPilot", f"Couldn't connect to {host}:{port}\n\n{ex}")
+            try:
+                self.s.connect(host, port, sock=sk)
+                return
+            except OSError as e:
+                err = e
+        ex = err
+        if auto and st.auto_reconnect:
+            # opening by itself (a restart, auto-connect): no dialog nobody's there to click — keep trying like
+            # after a dropped line (Buddy sat on 'Couldn't connect' after a restart, 2026-10-30)
+            self.s._want_connected, self.s._closed_at = True, time.time()
+            self.s.log(f"Couldn't connect to {host}:{port} ({ex}) — trying again every "
+                       f"{self.s._retry_delay()} s")
+            return
+        self.s.log(f"Couldn't connect to {host}:{port} ({ex})")
+        messagebox.showerror("MudPilot", f"Couldn't connect to {host}:{port}\n\n{ex}")
 
     def _load_world_status(self):
         if not self.s.world.loaded:

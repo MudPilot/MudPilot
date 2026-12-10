@@ -2,14 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.76
+
+- Clicking Connect no longer freezes the window while the board is slow or down: the connection opens in the background (it froze for up to 15 seconds when the board didn't answer). Reconnecting by itself already worked this way.
+
 ## 0.8.227.75
 
 - Coins you've set not to pick up (Loot → coin rules, e.g. silver nobles off) are no longer grabbed the moment they hit the ground and then dropped again. The instant pickup read "1 silver drops to the ground." as a coin with no rule.
 - The instant `g g` also fires for "3 gold drop to the ground." (more than one coin). Before, only a single coin ("1 gold drops…") got it, and bigger piles waited for the look.
 - "Drop coins I've stopped collecting" waits for a coin get/drop that's still on its way before dropping. On a slow connection it read the pile it had just picked up and sent `drop 7 silver nobles` with only 4 left ("You don't have 7 silver nobles to drop!").
 - ⏩ (skip the rest) now also works during "Danger ahead — resting to 100% HP first" and "resting to full" before a trap or rooms that hurt. Before, the skip was taken but the walk still waited until full HP.
-
-## 0.8.227.75
 
 - Settings → Combat (and the Basic page): **casts a fight** and **only above % mana** now sit right next to Attack spell(s). Set casts to 1 to open with the spell and finish with your weapon on monsters the party clears in two rounds; 0 = no limit, until the mana floor. The separate rows further down are gone; the mana-points box stays.
 - Settings are less cluttered: long grey hints beside a box now show when you hover (a small ⓘ marks them). Short ones like "0 = spell cap" stay on screen, and Search settings still finds the hidden text.
@@ -290,7 +292,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 ## 0.8.227.37
 
-- **New: @update.** A friend can update your MudPilot to the newest release by telepath: `/Grimor @update`. Only players on your Remote tab ticked **Update** (or already allowed to @relog you) can, never just anyone in your party. It only ever installs the newest official release, and only if it's newer than yours. It waits for a safe moment (out of fights and danger rooms), restarts, logs back in and carries on, and tells them how it went. Works on the ready-to-run build opened from its shortcut.
+- **New: @update.** A friend can update your MudPilot to the newest release by telepath: `/Bob @update`. Only players on your Remote tab ticked **Update** (or already allowed to @relog you) can, never just anyone in your party. It only ever installs the newest official release, and only if it's newer than yours. It waits for a safe moment (out of fights and danger rooms), restarts, logs back in and carries on, and tells them how it went. Works on the ready-to-run build opened from its shortcut.
 - **Fewer 'abil' reads.** The bot's own room search and a bless from your worn weapon ('use black flail') were treated as quest steps, so 'abil' went out after nearly every room. They don't count any more; quest commands like 'use lion key', 'turn stand' or 'ask ...' still re-read your quest flags.
 - **A loop you pick isn't taken over by an older Go to.** A Rego or Go to that was still being worked out (or waiting on an inventory check) could start a second after you picked a loop, and walk off somewhere else (in one case across the realm to fetch a key for a Go to you'd already stopped).
 - **Your own Go to replaces what Rego remembers.** Picking a Go to while you're already standing there left Rego aimed at the trip before it.
@@ -305,7 +307,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 - **Casting a spell breaks your sneak, and MudPilot now knows it.** It used to cast (mana flux, an area spell, stoneskin) and then step on thinking it was still hidden, which walked the party into monsters it meant to sneak past. Now it sneaks again before the next step.
 - **Sneak by followers don't carry a fight into the next room.** A swing from the last room's monster, or the leader's last target from there, no longer counts as "being attacked" or "the leader is fighting" here. Followers hold fire in the new room unless something there attacks them or the leader fights there.
-- **"You notice Miserable sneaking out…" isn't a broken sneak.** Only a member seen sneaking *in* makes the party fight the room.
+- **"You notice the mage sneaking out…" isn't a broken sneak.** Only a member seen sneaking *in* makes the party fight the room.
 
 ## 0.8.227.33
 
@@ -313,7 +315,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 ## 0.8.227.32
 
-- **Sneak by works for the whole party.** A leader in Sneak by now tells its MudPilot followers, so they don't start a fight with the monsters the party is sneaking past. A follower still fights when it's attacked or the leader starts fighting. It also fights when a party member's sneak breaks in the room ("You notice Miserable sneak into the room…"), unless the room's too stacked to win. The leader fights the room in that case too. Followers also sneak in each room with no monsters, so they move hidden with the leader. This is handy when a mage, who often breaks sneak at level 40-50, walks with the party: you can cross the realm fast without watching every room. Followers on an older MudPilot, or on MegaMUD, fight as before.
+- **Sneak by works for the whole party.** A leader in Sneak by now tells its MudPilot followers, so they don't start a fight with the monsters the party is sneaking past. A follower still fights when it's attacked or the leader starts fighting. It also fights when a party member's sneak breaks in the room ("You notice the mage sneak into the room…"), unless the room's too stacked to win. The leader fights the room in that case too. Followers also sneak in each room with no monsters, so they move hidden with the leader. This is handy when a mage, who often breaks sneak at level 40-50, walks with the party: you can cross the realm fast without watching every room. Followers on an older MudPilot, or on MegaMUD, fight as before.
 
 ## 0.8.227.31
 
@@ -383,7 +385,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 ## 0.8.227.21
 
 - **Other BBSes draw right.** The "where's your cursor?" logon check (Synchronet, Mystic…) is answered, odd escape codes no longer show as junk or hold back a login prompt, and full-screen ANSI pages (menus, train stats, Paradigm's title art) draw like a real terminal.
-- **PvP:** a player hitting you is noticed whatever verb the game uses ("Vendor whaps you" was missed), and with "Hang up on PvP" off an attack is also written to the log.
+- **PvP:** A player hitting you is noticed whatever verb the game uses ("Vendor whaps you" was missed), and with "Hang up on PvP" off an attack is also written to the log.
 - **Stock boards (no `pro`):** a Go to from a room that looks like others plans from the likeliest one instead of refusing (up to 12 look-alikes), a wrong guess is ruled out when its step times out, and Alt+R past a boss covers that boss for the rest of the walk (the Bloody Executioner stopped the walk in each of his 18 rooms).
 - **Party:** a follower that was left behind sends `@ok` once it's back with the leader (the leader stood 45 s waiting), a new invite after a party break is joined straight away, the leader's wait for the party restarts after a boat trip, and a leader held a room or two from a member asks @where after a minute.
 - **Errands:** after buying an item the Go to no longer gets stuck on a different way that needs a key you don't have, a shop trip with no money and none in the bank stops at once and says why instead of walking there broke, and choosing the nearest bank or shop no longer logs false danger warnings.
@@ -433,13 +435,13 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 - **A new install keeps your characters in a usual folder, chosen the first time you open it.** MudPilot asks where to keep your profiles, settings, maps and logs, and offers Documents\MudPilot on Windows and Mac or ~/MudPilot on Linux. You can browse to another folder or keep them next to MudPilot. It remembers your choice, and File → Data location… changes it later; "Copy my characters there" copies them and leaves the old folder as it is. Installs that already have a data folder next to them keep using it and are never asked.
 - **Leaving a boat by token or teleport ends the voyage.** It used to keep counting down 'At sea' wherever you landed and wouldn't walk a new Go to until the timer ran out. Now, once you're in a known room that isn't on the ship, it says "Off the boat" and carries on.
-- **When your Area spell can't hurt the room, the next-best one goes out.** If the game said it had no effect, MME says they're immune, or they resist it down below your efficiency floor, MudPilot casts the best other area spell you know and says so once. Before, the spell you set was the only area spell allowed, so the room got single-target casts. Revolution had to switch his Area spell from acid tempest to earthquake by hand for the water-resistant crabs. Now acid tempest can stay set: the crabs get earthquake and everything else gets acid tempest.
-- **Gear modes stop retrying gear the game won't take.** If an item still isn't on after two tries, it's left alone for 30 minutes and MudPilot says so once. Revolution's gear modes sent 'wield runed petrified staff' and an inventory check 209 times in 20 minutes, on every switch between walking, fighting and resting, and the game answered "Your command had no effect." every time. Gear that does go on is swapped exactly as before.
-- **Your Area spell goes out even if it's a low-level one.** Level-50+ mages, druids and priests skip attack spells under level 30 (no vine strike at level 55), and that rule was also dropping the Area spell you set yourself — without saying so. Revolution set earthquake (level 28) for 3+ monsters and cast inferno at one crab of four instead. The spell you choose now goes out; the floor still holds for the spells MudPilot picks on its own.
+- **When your Area spell can't hurt the room, the next-best one goes out.** If the game said it had no effect, MME says they're immune, or they resist it down below your efficiency floor, MudPilot casts the best other area spell you know and says so once. Before, the spell you set was the only area spell allowed, so the room got single-target casts. The druid had to switch his Area spell from acid tempest to earthquake by hand for the water-resistant crabs. Now acid tempest can stay set: the crabs get earthquake and everything else gets acid tempest.
+- **Gear modes stop retrying gear the game won't take.** If an item still isn't on after two tries, it's left alone for 30 minutes and MudPilot says so once. The druid's gear modes sent 'wield runed petrified staff' and an inventory check 209 times in 20 minutes, on every switch between walking, fighting and resting, and the game answered "Your command had no effect." every time. Gear that does go on is swapped exactly as before.
+- **Your Area spell goes out even if it's a low-level one.** Level-50+ mages, druids and priests skip attack spells under level 30 (no vine strike at level 55), and that rule was also dropping the Area spell you set yourself — without saying so. The druid set earthquake (level 28) for 3+ monsters and cast inferno at one crab of four instead. The spell you choose now goes out; the floor still holds for the spells MudPilot picks on its own.
 
-- **Treasure digging digs once a round.** The game does one dig per round and queues the rest, but MudPilot sent 'dig treasure' every 2.5 s, so digs piled up. Miserable's digs went every 2.6 s and the answers came out 4.0 s apart. Now the next dig waits until the last one's "You use your spade and dig up the ground…" is in, so it lands on the next round with nothing queued.
-- **@reloop: back to the last loop.** `/Phrixas @reloop` sends that MudPilot back to the last loop it ran, even after a restart. If it's off the loop, it walks to the loop's start first. If it's in a Go to or following someone, it drops that first (it leaves the party, so you don't have to uninvite them). Pair it with uninvite to send a party member off on their own. It's in the "move" permissions, with @loop and @rego.
-- **Uninvite someone and MudPilot lets them go.** When you `uninvite` a member ("Deacon has been removed from your followers."), it no longer goes looking for them. Their MudPilot's @comeback is ignored, a fetch already under way stops, and a leftover "bring them through the portal" is dropped. Before, kicking Phrixas and Deacon and sending them off to loop had Miserable walking back to fetch Deacon. Anyone who drops or gets left behind without you uninviting them is still waited for and fetched as before. It ends when they follow you again or you invite them.
+- **Treasure digging digs once a round.** The game does one dig per round and queues the rest, but MudPilot sent 'dig treasure' every 2.5 s, so digs piled up. The mage's digs went every 2.6 s and the answers came out 4.0 s apart. Now the next dig waits until the last one's "You use your spade and dig up the ground…" is in, so it lands on the next round with nothing queued.
+- **@reloop: back to the last loop.** `/Bob @reloop` sends that MudPilot back to the last loop it ran, even after a restart. If it's off the loop, it walks to the loop's start first. If it's in a Go to or following someone, it drops that first (it leaves the party, so you don't have to uninvite them). Pair it with uninvite to send a party member off on their own. It's in the "move" permissions, with @loop and @rego.
+- **Uninvite someone and MudPilot lets them go.** When you `uninvite` a member ("Bob has been removed from your followers."), it no longer goes looking for them. Their MudPilot's @comeback is ignored, a fetch already under way stops, and a leftover "bring them through the portal" is dropped. Before, kicking two members and sending them off to loop had the mage walking back to fetch another player. Anyone who drops or gets left behind without you uninviting them is still waited for and fetched as before. It ends when they follow you again or you invite them.
 - **Boss rooms you're only passing through: timed, not stopped at.** A loop or trip that goes through a boss's room on its way somewhere else (Harbinger of the Void, Shadow Master) used to stop at the door and wait for Alt+R. Now MudPilot times the round: it steps in just after a round goes off and out the other side before the next one, without attacking, the same as a run-through room. This is only for bosses that stay put. The Bloody Executioner comes after you, so it still stops for him, and any boss that turns up in the next room after you pass is remembered and stopped for from then on. It still stops when the boss's room is where the walk ends, or when there's no round timing to go by yet.
 - **Window → Quests shows where you are.** A new "Where you are" list at the top shows each quest you've started, your flag from the last abil, and the step you're on ("EvilQuest (128) = 17 — 5th Evil: 128(17) 'Ask Enigma Lord bring', requires item 1341 ('red parchment')"). In the board's questflags pages, finished steps get a ✓ and your current step a ►. A new "Only quests I've started" box hides the rest, and a button opens the Quest guide.
 - **Reading the quest pages works again.** 'Read them from the game' had stopped keeping anything new: the command that starts each page only counted after a summoning command like 'touch statue'. That also stopped MudPilot re-reading abil after you'd asked a quest NPC something. Pages now also end cleanly: an abil or par you type, or the room showing, no longer gets kept as part of a page. Abil is read after the pages, not in the middle of one.
@@ -451,20 +453,20 @@ Every release, newest first. Download the latest from [Releases](https://github.
 - **The phoenix feather stays on in the Temple of Fire.** Gear modes' Combat gear swapped it off for the rainbow stone there, and the temple's fire got you ("A blast of flame jets out and burns you!"). Gear modes now leave on whatever stops a room's harmful spell, as rest gear has since 0.8.227.8. Walk into such a room carrying it but not wearing it, and it goes on, followers included. The burn line puts it straight back on too.
 - **Loops wait at the Blackwood graveyard's weeping statues.** MME's graveyard room spell turns a weeping statue lying in the room into a Death Shrieker (150k exp, 1% a cast), so you have to stand there until it comes. On a loop, MudPilot now waits (resting meanwhile) at any room where a statue like that still stands, until the monster spawns and is killed. It walks straight past a statue that has already turned, and gives up on one after 20 minutes. The spots come from MME, so any room that works this way counts, not just the graveyard.
 - **Gear you put on yourself stays on for 10 minutes.** Type `wear`/`eq` something (the phoenix feather in a room MudPilot doesn't know burns) and rest gear, Gear modes and the fighting set coming back after a rest all leave that slot alone for 10 minutes. Taking it off yourself ends that sooner.
-- **`@friend` / `@neutral` / `@enemy <monster>` you type count for you too.** Said to the room, they set that monster for the party, but your own character didn't change. Now it does, the same way typing `@auto-combat off` does. A telepath to one character (`/Revolution @friend flaming zombie`) still only sets theirs.
+- **`@friend` / `@neutral` / `@enemy <monster>` you type count for you too.** Said to the room, they set that monster for the party, but your own character didn't change. Now it does, the same way typing `@auto-combat off` does. A telepath to one character (`/the druid @friend flaming zombie`) still only sets theirs.
 - **The Wooden Hut's two Enigma Lords.** The hostile one (2M exp) is fought, and the friendly one (3 HP) is left alone: one point of damage would turn him into another hostile one. That holds even though the hostile one hit you under the same name, and no area spell goes out while he's in the room, so he's still there for you to talk to. Both used to read as the friendly one, since the room is his. Also: an area curse in Dangerous fight: curse first now waits for the AoE safety like every other area spell.
 - **The changelog moved out of the README into CHANGELOG.md** (thanks for the feedback).
 - **Dangerous fight: curse first takes a list, one a round.** Put `mist, stnk` and MudPilot casts mist the first round and stnk the second. A room curse (MME: every monster here) goes out on its own, just `mist`, not `mist stone giant chieftain`. If the main monster (the boss, else the one you're fighting) resists, the same curse goes again next round (3 tries at most). A guard or two resisting doesn't count.
-- **A leader's deliberate disband no longer blocks another leader's invite.** After Evolution disbanded on purpose, Revolution PVE turned down Miserable's invites and @joins for 5 minutes ("automatic regrouping paused"), so every portal or vortex needed an `@do join`. That pause now only holds back regrouping with the player who disbanded. Anyone else's invite or @join goes straight through. Your own disband still holds every automatic join, as before.
+- **A leader's deliberate disband no longer blocks another leader's invite.** After another character disbanded on purpose, a PVE follower turned down the mage's invites and @joins for 5 minutes ("automatic regrouping paused"), so every portal or vortex needed an `@do join`. That pause now only holds back regrouping with the player who disbanded. Anyone else's invite or @join goes straight through. Your own disband still holds every automatic join, as before.
 - **Session statistics → Players seen…** lists who you've seen in the game, newest first. Each row shows when you saw them, where (room name and map/room) and the other places they've turned up. Pick a time span (this session, the last hour, 24 hours, 7 days, or all), and double-click a player to go to where they were last seen. Friends show green and enemies red. Your own party is left out.
 
 ## 0.8.227.9
 
-- **Asking an NPC something it has no answer for doesn't start a fight.** "old sea captain has nothing to tell you!" read as the captain going for you (it names you and ends in '!'), so MudPilot fought back. It cast magma blast, then swung at him once Revolution had left, and his flintlock killed Miserable. NPC no-answers ("has nothing to tell you", "doesn't know", "ignores you", "shakes his head"…) no longer count as an attack. One that really hits you is still fought back.
+- **Asking an NPC something it has no answer for doesn't start a fight.** "old sea captain has nothing to tell you!" read as the captain going for you (it names you and ends in '!'), so MudPilot fought back. It cast magma blast, then swung at him once the druid had left, and his flintlock killed the mage. NPC no-answers ("has nothing to tell you", "doesn't know", "ignores you", "shakes his head"…) no longer count as an attack. One that really hits you is still fought back.
 
 ## 0.8.227.8
 
-- **Regen gear keeps on what protects you from the room.** Miserable PVE rested in the Volcanic Chamber. The rest set swapped his phoenix feather for the sparkling pendant, and the flames seared him for 40-60 a tick, down to 27 HP. Now, in a room whose spell an item you're wearing stops (MME's list: the phoenix feather in the volcano, a magma amulet), that item stays on and the other slots still swap. If a room hurts you mid-rest anyway ("You are seared by the flames for 49 damage!"), your fighting set goes straight back on, and that room gets no regen swap for an hour.
+- **Regen gear keeps on what protects you from the room.** A PVE leader rested in the Volcanic Chamber. The rest set swapped his phoenix feather for the sparkling pendant, and the flames seared him for 40-60 a tick, down to 27 HP. Now, in a room whose spell an item you're wearing stops (MME's list: the phoenix feather in the volcano, a magma amulet), that item stays on and the other slots still swap. If a room hurts you mid-rest anyway ("You are seared by the flames for 49 damage!"), your fighting set goes straight back on, and that room gets no regen swap for an hour.
 - **Boss rooms on Game Data → Rooms have a Stop box.** Type `bosses` in the search (or press **Boss rooms**) to list every boss room. Each one shows ☑ (stop before walking in) or ☐ (walk straight in). Click it to flip it. As a character outgrows a boss, untick its room; tick it again any time. It's the same list as the Stop column on the Bosses tab, so the two always agree.
 
 ## 0.8.227.7
@@ -485,8 +487,8 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 ## 0.8.227.5
 
-- **No more sneaking on the spot with a raft.** A raft is a huge stealth penalty: Miserable's Stealth went to -17, every 'sn' answered "You don't think you're sneaking.", and with "don't move unless sneaking" on, the walk sent 'sn' every 2 seconds and never moved. MudPilot read Stealth only as a positive number, so it never saw the -17. Now it doesn't try to sneak when your Stealth is 0 or below, or when you carry a raft and 'st' hasn't been read yet. After 3 failed sneaks in a row, it walks on without sneaking for 5 minutes.
-- **Followers tell the leader what they carry right after logging in.** Party sync's kit (the raft, the golden idol) only goes out once the follower has read its pack, and a follower that just logged in might not read it for an hour. The leader then planned the party as raftless, and Miserable waited at Shadow Lord's door. It reads its pack now.
+- **No more sneaking on the spot with a raft.** A raft is a huge stealth penalty: The mage's Stealth went to -17, every 'sn' answered "You don't think you're sneaking.", and with "don't move unless sneaking" on, the walk sent 'sn' every 2 seconds and never moved. MudPilot read Stealth only as a positive number, so it never saw the -17. Now it doesn't try to sneak when your Stealth is 0 or below, or when you carry a raft and 'st' hasn't been read yet. After 3 failed sneaks in a row, it walks on without sneaking for 5 minutes.
+- **Followers tell the leader what they carry right after logging in.** Party sync's kit (the raft, the golden idol) only goes out once the follower has read its pack, and a follower that just logged in might not read it for an hour. The leader then planned the party as raftless, and the mage waited at Shadow Lord's door. It reads its pack now.
 
 ## 0.8.227.4
 
@@ -508,7 +510,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 ## 0.8.227
 
 - **Attack order for each monster.** Game Data → Monsters: pick a monster and press **First** or **Last** (or right-click it). Set non-hostile bosses like the storm giant king or storm commander to Last, and the little ones in the room get cleared first. A monster set First is fought before the others. The leader's target still wins when "Attack what the leader attacks" is on.
-- **Resting no longer waits on a mana tick that isn't coming.** "Take one more tick when it fills you right up" timed its wait on the HP tick (every ~5 s meditating), but mana only comes back every ~15–30 s. Miserable PVE sat at 100% HP and 86% mana for 7 s and got nothing. It now waits for the stat that's short, and only when that tick is due within 10 s. Otherwise it gets up and walks.
+- **Resting no longer waits on a mana tick that isn't coming.** "Take one more tick when it fills you right up" timed its wait on the HP tick (every ~5 s meditating), but mana only comes back every ~15–30 s. A PVE leader sat at 100% HP and 86% mana for 7 s and got nothing. It now waits for the stat that's short, and only when that tick is due within 10 s. Otherwise it gets up and walks.
 - **Edit loop: No attack / Don't rest on one pass through a room.** A room your loop walks through more than once now has a line for each time through ("1st time through — in from E, out W", "2nd time through — in from W, out E"), each with its own No attack and Don't rest boxes. The boxes above them still set every pass at once. Pick a pass and the map shows cyan arrows for the way it comes in and goes out, so there's no guessing whether a mark is before or after a move. The map label reads `NA 2/2` when only the 2nd pass is marked, and the list on the right has a row per pass. The .mp file is unchanged, so MegaMUD still reads it.
 - **The map's hover label wraps instead of running off the edge.** One fact per line (room, regen room and what spawns there, traps) on a dark box that stays inside the map. A regen room also says when it respawns: your own timing if you've camped it, else MME's delay.
 
@@ -522,7 +524,7 @@ Every release, newest first. Download the latest from [Releases](https://github.
 
 ## 0.8.226
 
-- **A boss you stop for is a wall for routing.** A Go to takes any way round it, however long, unless the boss's room is where you're going. Miserable PVE's Go to the Great Pyramid went through the Crazed Inquisitor's Command Room (and a pool dive, a portal and an imp teleport) because the Khazarad → Dusty Village way was 160 rooms longer than the old "about as short" rule allowed. The every-key fallback (doors to pick) now goes round bosses too. A boss you'd simply fight keeps the old rule.
+- **A boss you stop for is a wall for routing.** A Go to takes any way round it, however long, unless the boss's room is where you're going. A PVE leader's Go to the Great Pyramid went through the Crazed Inquisitor's Command Room (and a pool dive, a portal and an imp teleport) because the Khazarad → Dusty Village way was 160 rooms longer than the old "about as short" rule allowed. The every-key fallback (doors to pick) now goes round bosses too. A boss you'd simply fight keeps the old rule.
 - **Look-alike rooms that all lead the same way don't need 'pro'.** Every Dark Pit's 'climb out' lands in 13/211, so after a dig drops you in, MudPilot doesn't ask which pit it is (26 'pro's in 10 minutes of digging). Look-alikes with different ways out (mazes, the Great Pyramid) are still checked.
 - **The MUD screen's back-scroll stops fighting you.** Scrolling up while fight text poured in could snap you straight back down. Tk reports a scroll only when it's idle, and a line arriving before that queued a jump to the bottom.
 - **Clicking the yellow back-scroll bar** jumps to the bottom and puts you in the command line.
@@ -538,17 +540,17 @@ From the 2026-11-22 hunt: about 12,000 Go tos on 0.8.224.2, loop and party walks
 
 
 
-Dan's picks from the hunt (HUNT_1123)
+The author's picks from the hunt (HUNT_1123)
 - **The Negative Power Plane by level:** under level 50 (the party's lowest) it's avoided unless it's the only way, and then it goes instead of refusing. From level 50 it isn't avoided at all, since it's much less dangerous there. So a level-50+ Go to to Tidepool goes through NPP to Port Blackwater and takes the ship to Terra Fuego, which needs level 50 and 2,000,000 copper. (From Silvermere the only way to Blackwater that keeps out of NPP needs quest flag 204.)
 - **Two characters each running their own loop stay on their own loops.** No join and no more invites back and forth. Before, a "name that sorts first leads" join was decided, then refused by another check, and they kept inviting each other.
 - **Drawing a loop on the map works wherever the keyboard focus is.** Clicking on the map first let its number-pad look-ahead take the keys: the view moved, but nothing was drawn.
 - **Route searches are quicker and repeatable:** equal-length ways are broken by room number, so the same Go to gives the same route every time.
-- **Leading a party, the items followers carry against room spells count** (a phoenix feather or magma amulet against magma heat). Followers' party sync only listed idols and passes, so the leader counted every lava room at full damage: "up to 3,060" for Evolution, who takes none. Followers on older versions still under-report until they update.
+- **Leading a party, the items followers carry against room spells count** (a phoenix feather or magma amulet against magma heat). Followers' party sync only listed idols and passes, so the leader counted every lava room at full damage: "up to 3,060" for another character, who takes none. Followers on older versions still under-report until they update.
 - **An errand finds the shop behind a door you said "try anyway" to.** The item search treated that door as a wall, so an L8 was told "the crowbar drops off Giovanni, too strong" with 8 shops selling one. If you said no, it names the door.
 - **MudPilot's own Go tos are worked out in the background too**, as yours already were: back to the loop, comeback trips, errand and stash walks, event walks, boss-hunt returns, shop and bank trips, scroll and training trips. These froze the window for 2-13 s (about 45% of freezes). Rego, going round a failed exit and loop rotation still plan in place.
 - **Leftover code from the old rooms-that-hurt wall is gone** (no change in behaviour).
-- **Loop advice is realistic.** "A loop built around here could do …" is scaled by how this loop's own estimate compares with what it really pays (rests, waits, exp split, other players), skips a candidate that is the loop you're on, and is said once, not every 10 laps (Revolution got "~4,412k/hr" 33 times).
-- **"Upgrade here" is said once per item per session** (as documented), and never for an item your own rule stashes, sells or drops (Revolution's runed stone cudgel: 18 alerts, then stashed).
+- **Loop advice is realistic.** "A loop built around here could do …" is scaled by how this loop's own estimate compares with what it really pays (rests, waits, exp split, other players), skips a candidate that is the loop you're on, and is said once, not every 10 laps (the druid got "~4,412k/hr" 33 times).
+- **"Upgrade here" is said once per item per session** (as documented), and never for an item your own rule stashes, sells or drops (the druid's runed stone cudgel: 18 alerts, then stashed).
 - **The route question's answer is remembered for 3 hours** instead of being asked again on every re-plan.
 - **Back in after a party low-HP hang-up:** monsters on your ignore list don't count as "still there".
 - "What you really do a round" counts rounds you missed in, so a dropper doesn't look weaker than it is.
@@ -558,7 +560,7 @@ Dan's picks from the hunt (HUNT_1123)
 - Fewer log lines: "up on the tick" (the rest summary says it) and the knockdown "held … walking on" note (once every 10 minutes). Pre/post-rest commands show "; " instead of "^M".
 
 Resting
-- **Your own heal mid-rest no longer ends the rest early.** With heal at 85%, rest below 80 and rest until 89, the heal stood Buddy up at 81% and he walked on (178 of 188 rests). Once that took him into three manticores and a hang-up. It sits back down to 'rest until' now.
+- **Your own heal mid-rest no longer ends the rest early.** With heal at 85%, rest below 80 and rest until 89, the heal stood a paladin up at 81% and he walked on (178 of 188 rests). Once that took him into three manticores and a hang-up. It sits back down to 'rest until' now.
 - **"Up on the tick" waits until mana is over the rest line too.** It stood up at 59% mana with the line at 60 and sat straight back down, with a full gear swap each way (186 times on PVE in a day).
 
 Safety
@@ -601,10 +603,10 @@ Smaller fixes
 
 ## 0.8.224.2
 
-- **Rooms that hurt never stop a Go to any more** (Dan: "being the only option, it should just go"). The 0.8.223/0.8.224 "N rooms that hurt in a row" wall is gone, with its "go anyway?" question and its "no route" messages: the only way there is walked. Revolution's Go to to the Choira Pyromancer was stopped by the Lava Tube: 52 rooms of magma heat, counted at the most each room can do (60), came to ~3,100, and the real damage is far less.
+- **Rooms that hurt never stop a Go to any more** (the author: "being the only option, it should just go"). The 0.8.223/0.8.224 "N rooms that hurt in a row" wall is gone, with its "go anyway?" question and its "no route" messages: the only way there is walked. The druid's Go to to the Choira Pyromancer was stopped by the Lava Tube: 52 rooms of magma heat, counted at the most each room can do (60), came to ~3,100, and the real damage is far less.
 - **A safe way round is offered when there's a real one.** If the short way has a run of rooms that could do more than half your max HP (and past your hang-up line), and a way round hurts no more than a quarter as much, is at most twice as long and no more than 120 rooms longer: "Yes = the short way through them / No = the safe way round". No answer, or nobody to ask, takes the safe way round. Room damage still weighs which way is planned, as before.
 - A rest you type yourself gets your pre-rest / regen gear swap too, then sits back down.
-- **A quest step you just did opens the way straight away, wherever you're standing.** Evolution asked the Grey Lord 'box' (NeutralQuest 4 → 5), then a Go to to Chancellor Annora said "No walkable route … next step: talk to The Grey Lord about 'box'". MudPilot did read `abil` again and the game said 5, but the answer was only taken in from a room with no monsters and no items, and Town Square has its two signs, so it was never saved. The Go to also tried again 3 s after asking, before the answer counted. Now the answer counts wherever you are, and the Go to waits for it (10 s at most).
+- **A quest step you just did opens the way straight away, wherever you're standing.** Another character asked the Grey Lord 'box' (NeutralQuest 4 → 5), then a Go to to Chancellor Annora said "No walkable route … next step: talk to The Grey Lord about 'box'". MudPilot did read `abil` again and the game said 5, but the answer was only taken in from a room with no monsters and no items, and Town Square has its two signs, so it was never saved. The Go to also tried again 3 s after asking, before the answer counted. Now the answer counts wherever you are, and the Go to waits for it (10 s at most).
 - Goto → Add a room… adds any room by number (e.g. 2 873 for a gear stash), not just the one you're in. Right-click any room in the list → Add to my list as…
 - **Mac: Update fetches the Mac build.** Anything that wasn't Linux was treated as Windows, so a Mac would have downloaded the Windows zip. It now takes MudPilot-x.y.z-mac-arm64.zip (Apple Silicon) or -mac-x64.zip (Intel).
 
@@ -619,7 +621,7 @@ Found by re-walking 0.8.223 against 0.8.222 and by going through a week of the s
 New setting
 - **Heal only above a mana %** (Spells tab): one line for in a fight, one for out of a fight (resting, walking). In a fight you might heal down to 15%; out of one, keep 60% for moving on and blessing. Below the line no heal goes out (yours or the party's) unless someone is under 30% HP. 0 = any mana, as before.
 
-Rooms that hurt in a row (Dan's answers)
+Rooms that hurt in a row (the author's answers)
 - **A question, not a wall.** A run of rooms that hurts past your limit asks "this way does up to N damage (your limit is M) — go anyway?". Yes walks it, and the same Go to isn't asked again for 3 hours. No, no answer, or nobody to ask (an errand, a member's @goto) refuses it, as before.
 - **The limit is your hang-up line, not your whole max HP.** With 500 HP and a 30% hang-up, a run may do up to 350.
 - **A cheap item that stops them is offered.** If a shop sells something that stops every room in the run (swamp boots in the bog, a fur cape on the icy path), you're asked whether to fetch one first. Yes buys it on the way and walks.
@@ -646,7 +648,7 @@ Party
 - **"You are engulfed!"** reads as being held, not as a wall that stops the walk.
 - Joining someone sends 'disband party', not the gang command 'disband'.
 
-Dan's answers: fighting and party
+The author's answers: fighting and party
 - **Attack last no longer throws away your opening cast** (PVEREV: 5,781 combat toggles a week). The re-attack went out before your first cast had landed, so *Combat Off* / *Engaged* cancelled it (1,867 of 2,093 in one trace). It now waits until the cast has had time to land (1.5 s).
 - **A low-HP hang-up in a party comes back in after a minute** to see whether the party cleared the room. Monsters still there means it hangs up again at once. It tries twice at most, then stays offline. After a PvP hang-up it never comes back in by itself, whatever Relog / Stay offline say.
 - **Heals much smaller than the damage coming in are skipped in heavy fights.** 'mihe' healed 5-14 a round while three nightshades did 100-420, and each cast is a round with no attack. A self-heal whose last casts averaged under a quarter of a round's damage (when rounds take 10%+ of your max HP) gives way to attacking.
@@ -655,7 +657,7 @@ Dan's answers: fighting and party
 - **A disband you meant: no automatic regrouping for 5 minutes,** no invites and no joins (it was 60 s, invites only). Someone who takes an invite from before the disband is disbanded again. Invites and joins you type still go.
 - "The 'par' timer event fired" and "X not allowed @comeback" are logged once, then every 30 / 10 minutes (12,432 lines in one log).
 
-Dan's answers: resting and walking
+The author's answers: resting and walking
 - **A short rest while waiting on the party doesn't swap gear.**
 - **A self-mend mid-rest no longer swaps the regen ring off and back on** (11 swaps in one 60 s rest).
 - **A room that keeps breaking rests up** (three times in 2 minutes) means resting a few rooms on, as in a lair.
@@ -671,7 +673,7 @@ Smaller fixes
 
 ## 0.8.223
 
-Dan's answers to the 2026-11-21 bug hunt's "for Dan" list (everything but the start-room rule for rooms that hurt):
+The author's answers to the 2026-11-21 bug hunt's "for the author" list (everything but the start-room rule for rooms that hurt):
 
 Routing
 - **Go to counts rooms that hurt.** A bog, magma or a river without a raft now costs a route according to how much of your HP it would take. An L30 thief (390 HP) was walked 181 steps through 20+ Quagmire rooms (1,840 damage) when a 219-step dry way existed. Now it takes the dry way. A strong character still takes the short way through rooms that only scratch it.
@@ -685,7 +687,7 @@ Routing
 Party
 - **Errands ask the party too.** When a Go to first sends you on an errand (a key, a drop, your own raft), the walk there now asks the party `@have` for the rafts, waterskins, rope or idol it needs, and buys theirs first. It used to walk raftless followers down the Silver River on the leader's raft run. The golden idol is asked about before any errand.
 - **A door only a follower can open: they're asked, and given time.** When a member's picklocks or strength will do and yours won't, MudPilot asks them (`@do pick south` / `@do bash south`, again every 20 s) and tries the door while they work. It waits a minute before going round or fetching the key, and up to 3 minutes when it's the only way. It used to give up within a second. A key that turns up at its door gets used.
-- **Refusals say who.** "Buddy's whole max HP (90)" when it's a follower's. Class and alignment gates say who can't pass: "Druids only — Revolution (Mage) can't go through".
+- **Refusals say who.** "A paladin's whole max HP (90)" when it's a follower's. Class and alignment gates say who can't pass: "Druids only — the mage (Mage) can't go through".
 
 Fighting and resting
 - **Ran from the same monster twice in a few minutes? It's too strong for 30 minutes.** MudPilot goes round that room and leaves that monster alone unless it attacks. It no longer runs, rests and walks straight back. A Go to you start yourself tries again.
@@ -711,11 +713,11 @@ Smaller fixes
 
 ## 0.8.222
 
-(includes the 0.8.221.1-0.8.221.3 hotfixes: the item-spell crash fix; a parked character no longer walks off to a leader it stopped following hours ago (Evolution walked 481 steps to the zombie pen); commands use the monster's / item's full name — 'smash large stitched zombie', 'use large iron key')
+(includes the 0.8.221.1-0.8.221.3 hotfixes: the item-spell crash fix; a parked character no longer walks off to a leader it stopped following hours ago (another character walked 481 steps to the zombie pen); commands use the monster's / item's full name — 'smash large stitched zombie', 'use large iron key')
 
 **MudPilot is open source now**, under the GNU General Public License v3.0 (`LICENSE`, in the zip too), with the blessing of Phrixas and syntax53. The source is at github.com/MudPilot/MudPilot. pMUD is credited next to MME in the README, the About box and the help book's Credits.
 
-Dan's picks from the 2026-11-20 bug hunt's "for Dan" list:
+The author's picks from the 2026-11-20 bug hunt's "for the author" list:
 - **Go to won't walk into a dead end.** Before it sets off, it checks that there's a way back out of where it's going that this character can use. A door nobody in the party can pick or bash counts as a wall when nobody's there to ask about trying it, and a '1000' door always does. If there's no way out it doesn't go, and says which doors are in the way (Stone Barracks 14/6217 and 14/6229, Manor Stables, Ruined Manor). It only refuses when doors (or a trap bigger than your max HP) are what shut you in: a spell-trap way out, random drops, sea rooms or a room MME shows no way out of (Ozrinom's Grand Chamber, the Tomb of the Pharaoh) walk as before, and so does a Go to inside a pocket you're already in. When the plain way has a '1000' door and a key or your picklocks open another, it takes that one (the Dark-Elf Castle by the moat) — re-plans on the way included.
 - **A '1000' door as the only way stops before setting off.** It was tried over and over (a level-30 warrior at 15/731 NE on the way to the Throne Room). The pyramid's timed doors and Morukai's lair door, which do open, are left as they were.
 - **A trap or room that can do your whole max HP (the weakest member's, leading) is never planned.** Go to goes another way, or says which trap or room is in the way (an L12 with 156 HP walked onto 8/1835's 200-damage trap from full and hung up at 1 HP).
@@ -774,7 +776,7 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 
 ## 0.8.220
 
-- **Keys whose short name matches something else you carry are used by their whole name.** At Thrag's door Revolution had the large iron key and the iron keyring, so 'use iron key east' got "Please be more specific" and the bot went on to bash. Now it sends 'use large iron key east'. Before, only another key ending in the same words counted as a clash.
+- **Keys whose short name matches something else you carry are used by their whole name.** At Thrag's door the druid had the large iron key and the iron keyring, so 'use iron key east' got "Please be more specific" and the bot went on to bash. Now it sends 'use large iron key east'. Before, only another key ending in the same words counted as a clash.
 
 ## 0.8.220
 
@@ -786,12 +788,12 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 
 ## 0.8.218
 
-- **Quest gates have to let the whole party through.** Before leading the party by a quest-flag gate, MudPilot asks everyone `@flags`; a member who has never had the flag answers `{ability 127 = not set …}`, and that form wasn't read, so after 12 s the party went anyway. Now both forms are read, the answers count for routing (30 min), and when someone's flag differs the Go to is worked out again by a way everyone gets through. Evolution (NeutralQuest 13) took Revolution, Miserable and Buddy (none) to Jorah to 'ask Jorah transport' on the way to the Pier.
-- **Goto goes to the right room for Rooms.md entries with a wrong, squeezed or missing number.** 'Choira Pyromancer-15 1168' is the Temple of Fire inside the Crimson Fortress (behind the ancient obsidian key), so Goto detoured for the key; the hash is 15/1165, the Lava Pool where Choira stands. 'Stone Giant Chieftain-1601095' (no space) went to 2/10 Top of Mountain Stair near Annora, which shares the hash with 16/1095, the Chieftain's Tent (Revolution, 2026-11-20). An audit of the shared Rooms.md (Dan, 2026-11-21) found ~45 more: map typos ('Outside Master Assassin-8 1262' is 7/1262), one digit off ('Crystal Lake, Southern Dock-17 569' is 17/1569), names that nearly match the hash room, two spaces or a dash in the number, and unnumbered entries sent to the wrong area ('Blue Tower, Weapons (sharp)' went to a forest trail). When the hash and the room's name don't back the number: a hash room the named monster lives in, then a map or one-digit typo, then the hash room whose name fits best. Ties go to the map the entry's area mostly uses, then the room nearest the number, and an entry never moves onto a room another entry names by number.
+- **Quest gates have to let the whole party through.** Before leading the party by a quest-flag gate, MudPilot asks everyone `@flags`; a member who has never had the flag answers `{ability 127 = not set …}`, and that form wasn't read, so after 12 s the party went anyway. Now both forms are read, the answers count for routing (30 min), and when someone's flag differs the Go to is worked out again by a way everyone gets through. Another character (NeutralQuest 13) took the druid, the mage and a paladin (none) to Jorah to 'ask Jorah transport' on the way to the Pier.
+- **Goto goes to the right room for Rooms.md entries with a wrong, squeezed or missing number.** 'Choira Pyromancer-15 1168' is the Temple of Fire inside the Crimson Fortress (behind the ancient obsidian key), so Goto detoured for the key; the hash is 15/1165, the Lava Pool where Choira stands. 'Stone Giant Chieftain-1601095' (no space) went to 2/10 Top of Mountain Stair near Annora, which shares the hash with 16/1095, the Chieftain's Tent (the druid, 2026-11-20). An audit of the shared Rooms.md (the author, 2026-11-21) found ~45 more: map typos ('Outside Master Assassin-8 1262' is 7/1262), one digit off ('Crystal Lake, Southern Dock-17 569' is 17/1569), names that nearly match the hash room, two spaces or a dash in the number, and unnumbered entries sent to the wrong area ('Blue Tower, Weapons (sharp)' went to a forest trail). When the hash and the room's name don't back the number: a hash room the named monster lives in, then a map or one-digit typo, then the hash room whose name fits best. Ties go to the map the entry's area mostly uses, then the room nearest the number, and an entry never moves onto a room another entry names by number.
 
 ## 0.8.217
 
-- **No-attack rooms are for running through, not for being pinned.** Knocked down, held or stunned, it fights back at once (hit yet or not); being hit with the path's move 2 s gone and still here, or 4 s in the room, the same. Miserable PVE was knocked down in the zombie pen's no-attack room and went 920 → 88 HP in 33 s without a swing or a spell, then died a room later. (Run-through rooms work the same way.)
+- **No-attack rooms are for running through, not for being pinned.** Knocked down, held or stunned, it fights back at once (hit yet or not); being hit with the path's move 2 s gone and still here, or 4 s in the room, the same. A PVE leader was knocked down in the zombie pen's no-attack room and went 920 → 88 HP in 33 s without a swing or a spell, then died a room later. (Run-through rooms work the same way.)
 - **Don't-rest rooms rest as long as the room's refill allows.** From the lair clock's refill time (or the soonest it's been seen stocked), counted from when the room was cleared, less 12 s: a 90 s room rests ~75 s and moves on; an 8 s room, or one not learned yet, still moves straight on.
 
 ## 0.8.216
@@ -800,7 +802,7 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 
 ## 0.8.215
 
-- **Go to's own lever tours never go through their gate either**, and the Darkened Tunnels' 15/477 N is a timed gate (run from the first lever, no fighting). Buddy stopped at 15/335: "the N exit of 15/477 is opened from 15/604, and there's no way there from here". Walked on the practice server: both levers, then the Throne Room.
+- **Go to's own lever tours never go through their gate either**, and the Darkened Tunnels' 15/477 N is a timed gate (run from the first lever, no fighting). A paladin stopped at 15/335: "the N exit of 15/477 is opened from 15/604, and there's no way there from here". Walked on the practice server: both levers, then the Throne Room.
 
 ## 0.8.214
 
@@ -808,14 +810,14 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 
 ## 0.8.213
 
-- **One-way '1000' gates are a last resort.** A '1000 picklocks/strength' door nothing we know opens now costs the router 2000 steps (was 60), and when the only other way is through spell traps, Go to takes the spell traps (disarming them) instead. The Darkened Tunnels Throne Room (15/416): Buddy sat at 15/401 NE and 15/546 NW, which never open from that side; now it walks to the levers at 15/604 and 15/730 and rushes back to 15/477 N, like the FMASDRKT path.
+- **One-way '1000' gates are a last resort.** A '1000 picklocks/strength' door nothing we know opens now costs the router 2000 steps (was 60), and when the only other way is through spell traps, Go to takes the spell traps (disarming them) instead. The Darkened Tunnels Throne Room (15/416): A paladin sat at 15/401 NE and 15/546 NW, which never open from that side; now it walks to the levers at 15/604 and 15/730 and rushes back to 15/477 N, like the FMASDRKT path.
 - **Lever tours never go through their own gate** to reach a lever (15/477 N's tour came out empty).
 - **A '1000' door is tried 6 times (~12 s), not 40,** before going round it when there's a way round.
 - **Loop / Goto picker: type a letter to jump.** Click in the list and press R to jump to the first folder starting with R, R again for the next one, or type 'rug' quickly to narrow it down.
 
 ## 0.8.212
 
-- **The leader stays the leader when a party breaks.** A follower that isn't running a loop of its own no longer auto-invites (Game Data *invite if seen*, comeback, regroup) the member it followed in the last half hour: it joins them. And a leader walking its loop that has just invited a member back no longer leaves to join that member on their `@join`. (The PvP party broke at 23:39, Miserable invited Revolution, Revolution joined Miserable, and both stood there until morning.)
+- **The leader stays the leader when a party breaks.** A follower that isn't running a loop of its own no longer auto-invites (Game Data *invite if seen*, comeback, regroup) the member it followed in the last half hour: it joins them. And a leader walking its loop that has just invited a member back no longer leaves to join that member on their `@join`. (The PvP party broke at 23:39, the mage invited the druid, the druid joined the mage, and both stood there until morning.)
 
 ## 0.8.211
 
@@ -834,35 +836,35 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 - **Monster attitude: Enemy / Neutral / Friend** (Game Data → Monsters: right-click, or the Attitude buttons, as on MegaMUD; new Attitude column). Enemy attacks a monster MME calls non-hostile, like the amazon shamans for nature tap. Neutral and Friend leave it alone unless it attacks. Remotely: `@enemy amazon shaman`, `@neutral …`, `@friend …`, `@enemy off <name>` for default (needs the settings permission).
 - **Help → My quests.** Opens the Quest guide (also under Window), which now has a **Next step** column, so every quest's next step shows at once. For example, GoodQuest 16: "talk to Chancellor Annora about 'success' — Large Office". The dark phoenix is the step after (17 → 18). Click a quest for every step, and click a room to walk there.
 - **Route preview** (Goto → pick a room → **Preview route…**). Lists the places the Go to passes, with a run of rooms of one name shown once and tolls, keys, items, doors and teleports noted. Pick a place you'd rather not go through and **Avoid** it (or double-click). It finds another way, and you can keep striking places off: Seher, then the Negative Power Plane, then round by Arlysia and the lake. **Go this way** walks it. The struck-off rooms count for that Go to only, including its re-plans on the way.
-- **Party heals every round again between fights.** Each heal on a member waits for a fresh `par`, which should go out 2 s after the heal. While walking out of combat, the 60 s "don't slow the moves" backstop held it back: Revolution healed Miserable once every 15 s, and 40% of heals waited over 10 s for the next `par`. For 20 s after a party heal, a member knocked down, or a member hit hard, `par` runs at the normal 5 s pace.
-- **Freedom waits until the party is ready to move.** A knocked-down member was freed at once because the last `par` was from before the hit (Miserable read 97%), and the healer was under the mana rest line and about to sit anyway. Freedom now also waits for a `par` taken after the @held report (10 s at most), and while you are under "Rest below MA". Most knockdowns wear off on their own while the party heals.
-- **Invites after a disband work when a member asks.** `@invite` and `@do invite …` from a member always go out. Before, Revolution's own blocked auto-invite filled the 8 s repeat filter, so Miserable's `@invite` was dropped without a word, and `@do invite` hit the 60 s disband pause.
-- **A join refused with "You must be invited first!" no longer counts as joined.** The invite that arrives a second later joins. Before, Buddy's early `join` made the invite and the `@join` look like repeats.
-- **Followers stash too.** Following through one of your loops' stash rooms stashes there, once a visit as before. Miserable's Stonecaps stash only applied while he led.
+- **Party heals every round again between fights.** Each heal on a member waits for a fresh `par`, which should go out 2 s after the heal. While walking out of combat, the 60 s "don't slow the moves" backstop held it back: The druid healed the mage once every 15 s, and 40% of heals waited over 10 s for the next `par`. For 20 s after a party heal, a member knocked down, or a member hit hard, `par` runs at the normal 5 s pace.
+- **Freedom waits until the party is ready to move.** A knocked-down member was freed at once because the last `par` was from before the hit (the mage read 97%), and the healer was under the mana rest line and about to sit anyway. Freedom now also waits for a `par` taken after the @held report (10 s at most), and while you are under "Rest below MA". Most knockdowns wear off on their own while the party heals.
+- **Invites after a disband work when a member asks.** `@invite` and `@do invite …` from a member always go out. Before, the druid's own blocked auto-invite filled the 8 s repeat filter, so the mage's `@invite` was dropped without a word, and `@do invite` hit the 60 s disband pause.
+- **A join refused with "You must be invited first!" no longer counts as joined.** The invite that arrives a second later joins. Before, a paladin's early `join` made the invite and the `@join` look like repeats.
+- **Followers stash too.** Following through one of your loops' stash rooms stashes there, once a visit as before. The mage's Stonecaps stash only applied while he led.
 - **`@stash here`** sets a character's real stash room remotely, coins included. It goes to the loop it is walking (Paths tab), or to its default stash room (Loot tab) when it isn't looping. Needs the settings permission. Plain `@stash` is unchanged: a room for Auto-stash items only.
 - **Spell traps get disarmed.** Exits MME marks "(Spell Trap: …)", like the Vine Bridge east of 16/1206 that drops you into the mists, now get `disarm trap <dir>` first, as plain traps do (with "Disarm traps" on, or the party's best disarmer). Before, only "(Trap" exits were disarmed.
-- **The party quest-flag check no longer reads like a refusal.** It now says "a step on the way goes by quest flag (NeutralQuest) — asking Revolution theirs first (a few seconds), then walking".
-- **No waiting on mana a member doesn't need.** Each MudPilot tells the leader its own "Rest below MA" line. A member with it at 0, like Buddy, a melee Paladin whose mana is a bonus, isn't waited on for mana. HP waits still apply, and its own MudPilot still rests mana if it wants to.
-- **No rest-gear flapping while you wait.** Waiting for the party already over your "rest until" line, MudPilot rested in its regen gear, called it rested at once, swapped back, and did it again 6 s later (Miserable PVE swapped 4 items each way, over and over). It now rests in what's on when you're already rested.
+- **The party quest-flag check no longer reads like a refusal.** It now says "a step on the way goes by quest flag (NeutralQuest) — asking the druid theirs first (a few seconds), then walking".
+- **No waiting on mana a member doesn't need.** Each MudPilot tells the leader its own "Rest below MA" line. A member with it at 0, like a paladin, a melee Paladin whose mana is a bonus, isn't waited on for mana. HP waits still apply, and its own MudPilot still rests mana if it wants to.
+- **No rest-gear flapping while you wait.** Waiting for the party already over your "rest until" line, MudPilot rested in its regen gear, called it rested at once, swapped back, and did it again 6 s later (a PVE leader swapped 4 items each way, over and over). It now rests in what's on when you're already rested.
 - **Goto: a wrong room number in Rooms.md no longer sends you the wrong way.** MegaMUD's list has "Ship Captains Quarters-16 1617", but its checksum is 16/1517. 16/1617 is in the Undermountain Caverns, behind a raft, rope and grapple, and a golden idol for everyone. When the number in a name doesn't fit the checksum and the checksum fits a room with that exact name, the checksum wins.
 
 ## 0.8.207
 
-- **The stash room hides once a visit.** Following a leader, standing in the stash room hid whatever you carried every few seconds — Miserable searched it, picked up the 10,800 gold to use his coin bag on it, and it was hidden again behind him. Now it stashes at most once each time you come into the room, and not at all while you've typed something in the last minute. Worst case a lap goes by before the next stash.
+- **The stash room hides once a visit.** Following a leader, standing in the stash room hid whatever you carried every few seconds — the mage searched it, picked up the 10,800 gold to use his coin bag on it, and it was hidden again behind him. Now it stashes at most once each time you come into the room, and not at all while you've typed something in the last minute. Worst case a lap goes by before the next stash.
 
-- **Smart resting (switch, off by default — Health tab → Smarter resting).** Picks the quickest way back to 'rest until': rest, meditate + your Heal command, HP regen spell (rgen) + meditate, or a few heals then rgen + meditate. It works it out from this character's own numbers: rest / meditate HP and mana per second, learned from finished rests, and the heal's real size from "healing N damage". On Revolution's logs: meditating gives ~3.8 mana/s and greater mend turns 9 mana into ~35 HP, so from 40% HP meditate + heals gets back in about half the time of resting; from 78% HP with low mana, one rgen then meditate is quickest. Each cast stands you up, so heals mid-rest go right after a regen tick. Under the safety line (50% HP by default) the heal goes straight out whatever the plan, and out of a fight a self-heal over that line only goes out when it's the quicker way back. Until it has learned enough it changes nothing.
+- **Smart resting (switch, off by default — Health tab → Smarter resting).** Picks the quickest way back to 'rest until': rest, meditate + your Heal command, HP regen spell (rgen) + meditate, or a few heals then rgen + meditate. It works it out from this character's own numbers: rest / meditate HP and mana per second, learned from finished rests, and the heal's real size from "healing N damage". On the druid's logs: meditating gives ~3.8 mana/s and greater mend turns 9 mana into ~35 HP, so from 40% HP meditate + heals gets back in about half the time of resting; from 78% HP with low mana, one rgen then meditate is quickest. Each cast stands you up, so heals mid-rest go right after a regen tick. Under the safety line (50% HP by default) the heal goes straight out whatever the plan, and out of a fight a self-heal over that line only goes out when it's the quicker way back. Until it has learned enough it changes nothing.
 
-- **Rest below MA % means what it says.** The mana throttle (Health tab → Smarter resting) also let a character walk on below the mana rest line, down to half of it, on cheap spells — Revolution, set to rest at 70%, walked on at 44%. It now only switches to cheaper spells as mana nears the line (renamed "Stretch mana"); at the line it stops to rest/meditate.
+- **Rest below MA % means what it says.** The mana throttle (Health tab → Smarter resting) also let a character walk on below the mana rest line, down to half of it, on cheap spells — the druid, set to rest at 70%, walked on at 44%. It now only switches to cheaper spells as mana nears the line (renamed "Stretch mana"); at the line it stops to rest/meditate.
 
-- **Single-target the moment someone walks in (PvP realm).** Anyone outside the party walking in — including a party member logging back in where they hung up ("walks into the room from nowhere"), who isn't in the party yet — stops area spells at once, before the room list catches up, and if the game is repeating your area spell MudPilot breaks off straight away. Miserable logged back in 8 minutes after hanging up, straight into Revolution's repeating tempest.
+- **Single-target the moment someone walks in (PvP realm).** Anyone outside the party walking in — including a party member logging back in where they hung up ("walks into the room from nowhere"), who isn't in the party yet — stops area spells at once, before the room list catches up, and if the game is repeating your area spell MudPilot breaks off straight away. The mage logged back in 8 minutes after hanging up, straight into the druid's repeating tempest.
 
 - **Keep mana regen up… picks your class's spell.** The Health tab button made a mage's flux rule for everyone; a druid gets nature tap (ntap) and a priest serenity (nity) now.
 
-- **A spell rule the game won't take is left alone.** Three "Your command had no effect." in a row for a bless / regen rule (Revolution's druid sending flux) and MudPilot skips it for 10 minutes and says why, instead of sending it again and again.
+- **A spell rule the game won't take is left alone.** Three "Your command had no effect." in a row for a bless / regen rule (the druid sending flux) and MudPilot skips it for 10 minutes and says why, instead of sending it again and again.
 
 ## 0.8.206
 
-- **Says when Combat is off.** With the Combat button off and monsters in the room, the status line says "Combat is off — not attacking N mob(s)" (and the log says so every 10 minutes), and @status starts with "Combat OFF - not attacking" instead of just "idle". Buddy followed his party for three hours with it off and nothing showed it.
+- **Says when Combat is off.** With the Combat button off and monsters in the room, the status line says "Combat is off — not attacking N mob(s)" (and the log says so every 10 minutes), and @status starts with "Combat OFF - not attacking" instead of just "idle". A paladin followed his party for three hours with it off and nothing showed it.
 
 - **Edit loop: No attack / Don't rest rooms.** Paths tab → right-click a loop (or More) → Edit loop… lists each room on the loop with tick boxes. No attack walks through without starting a fight; Don't rest never stops to rest there. They're MegaMUD's own step marks, so only those step lines change in the .mp file and MegaMUD still reads it. A room the loop passes twice is one row. Find my room jumps to where you're standing.
 
@@ -870,14 +872,14 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 
 ## 0.8.205
 
-- **A follower says who it's following.** Back in its leader's party after a restart, it still showed "Stopped (before the restart) — Rego carries on…" until something else changed the status, which looked like a stuck character. It now shows "Following Evolution" (or whoever).
+- **A follower says who it's following.** Back in its leader's party after a restart, it still showed "Stopped (before the restart) — Rego carries on…" until something else changed the status, which looked like a stuck character. It now shows "Following another character" (or whoever).
 - **No river detour round a boss.** Stonecaps → Rodolfo's Salvage Yard is dry over the Dale Road, but going round Shadow Lord's spawn room took the River Lorian instead, so MudPilot went off for a wooden skiff (202 rooms, down the river itself) and later swapped a dry way back for the river. Going round a boss never trades a dry way for water you'd need a raft for now (a party is planned as carrying none); when water is the only way round, it keeps the dry road and the usual stop-before-a-boss rules apply. The dry way also holds through the later route checks, and counts as worth it up to the length of the trip by way of the raft shop.
-- **Your own stashed raft before a shop.** A Go to that needs a boat picks up the raft stashed at the loop instead of buying another kind (Miserable's log raft sat at the Stonecaps while MudPilot went for a wooden skiff). Party members short of one still get one bought.
-- **No paying a toll to regroup.** Going back for a party member (their `@comeback`, or finding them after the party breaks) whose room is past a toll now stops outside the toll and sends them `@summon` to come out. Revolution walked into Rodolfo's Training Hall four times at 80,000 copper a go while Miserable trained. If they haven't come out after 2 minutes, it waits there rather than paying.
+- **Your own stashed raft before a shop.** A Go to that needs a boat picks up the raft stashed at the loop instead of buying another kind (the mage's log raft sat at the Stonecaps while MudPilot went for a wooden skiff). Party members short of one still get one bought.
+- **No paying a toll to regroup.** Going back for a party member (their `@comeback`, or finding them after the party breaks) whose room is past a toll now stops outside the toll and sends them `@summon` to come out. The druid walked into Rodolfo's Training Hall four times at 80,000 copper a go while the mage trained. If they haven't come out after 2 minutes, it waits there rather than paying.
 
 ## 0.8.204
 
-- **The party stays together through an update.** A follower whose leader logged off a moment before its own restart (the PVE party: Evolution leads in the game and closed first) came back thinking it led, invited everyone, and the party re-formed under it without its loop, leaving Revolution behind. It now rejoins the leader it was following, a leader regrouping after a restart invites people back instead of joining them, and the rollout closes followers one at a time, the in-game leader last.
+- **The party stays together through an update.** A follower whose leader logged off a moment before its own restart (the PVE party: Another character leads in the game and closed first) came back thinking it led, invited everyone, and the party re-formed under it without its loop, leaving the druid behind. It now rejoins the leader it was following, a leader regrouping after a restart invites people back instead of joining them, and the rollout closes followers one at a time, the in-game leader last.
 - **Fewer location checks after a knockdown.** The game's 'no effect' can arrive a moment after the knockdown wears off — that's covered too now (it was still asking `pro` now and then in Stonecaps).
 
 ## 0.8.203
@@ -890,7 +892,7 @@ From a simulated bug hunt on the practice server (live loop walks, the first liv
 Text the game sends that MudPilot misread (found by checking against another MajorMUD client):
 - **Yells can't fake a telepath any more.** A yell ("From Bob (Yelling): …"), "You exclaim" and "You ask" now count
   as chat, and a quote that isn't closed yet means the next line is still their words. A yell padded so its second
-  line reads "Revolution telepaths: @do drop all" is no longer taken as a real telepath, and a prompt quoted in a
+  line reads "The druid telepaths: @do drop all" is no longer taken as a real telepath, and a prompt quoted in a
   yell isn't read as your HP.
 - **Nobody can kill you by talking.** "You have been killed!" yelled, exclaimed or said inside quotes is never your
   death, and the spells that wear off with "The flames enveloping you die down!" or "The insects biting and stinging
@@ -913,7 +915,7 @@ Text the game sends that MudPilot misread (found by checking against another Maj
 
 ## 0.8.201
 
-- **Switches to a weapon that can hit.** A monster your weapon can't hurt (it needs a more magical one: Buddy's holy
+- **Switches to a weapon that can hit.** A monster your weapon can't hurt (it needs a more magical one: A paladin's holy
   avenger, magic 3, against the Hidden Copse copsewights, magic 4) — if you carry one that can, MudPilot wields it and
   attacks again, then puts your own weapon back once the room's clear. It swaps before the first swing when MME says
   the monster needs more magic, never flips back and forth, and skips a weapon the game won't let you wield. Settings →
@@ -995,7 +997,7 @@ Text the game sends that MudPilot misread (found by checking against another Maj
   held while one is in the room, as they already were for a stranger on a PvP board; single-target spells still go out.
 - **Heals and cures between PvP rounds.** While an enemy player was in the room nothing but the PvP attack ran — a
   priest never healed itself or the party. Heals and cures now go out between rounds.
-- **Attack last ignores a party member's heal.** "Evolution casts cure poison on Buddy!" counted as starting a fight,
+- **Attack last ignores a party member's heal.** "Another character casts cure poison on a paladin!" counted as starting a fight,
   and the re-attack cost a round. Only a cast at a monster in the room counts now.
 - **A solo caster doesn't cast what it can't afford.** The "cast it anyway to share the party's kill" fallback also ran
   alone, sending a spell the game refused every round. It's party-only now.
@@ -1112,7 +1114,7 @@ Text the game sends that MudPilot misread (found by checking against another Maj
   count now, and never a room or path command.
 - **Room-command exits that need an item are checked.** 'dig grave' needs a shovel: Go to walked to the graveyard and
   sent it 8 times. The shovel is now fetched (or you're told), and tolls, traps and quest flags on room commands count too.
-- **Comeback: a member's @stop ends the fetch, and two drops at once are both fetched.** After Revolution's @stop the
+- **Comeback: a member's @stop ends the fetch, and two drops at once are both fetched.** After the druid's @stop the
   loop restarted by itself 30 s later; a second member who dropped mid-fetch was forgotten.
 - **Room names padded with spaces in MME match.** The Mausoleum Labyrinth rooms (17/2245-2256) never matched, so the
   tracker picked a look-alike and the Go to to Ozrinom stopped.
@@ -1133,8 +1135,8 @@ Text the game sends that MudPilot misread (found by checking against another Maj
 
 ## 0.8.200
 
-- **Switching weapons lets it melee again.** Buddy's holy avenger had no effect on the copsewights (magic 4), so
-  MudPilot stopped swinging at them. He switched to the ice crystal falchion, which can hurt them, and Buddy still
+- **Switching weapons lets it melee again.** A paladin's holy avenger had no effect on the copsewights (magic 4), so
+  MudPilot stopped swinging at them. He switched to the ice crystal falchion, which can hurt them, and a paladin still
   wouldn't attack. "Your weapon has no effect" is now remembered for the weapon in hand only, and the game's "You are
   now holding …" clears it straight away.
 - **Update check.** When MudPilot opens it asks GitHub whether there's a newer version (nothing about you is sent;
@@ -1197,7 +1199,7 @@ behaves. Checked against MudPilot, these were wrong:
 - Also: a monster's hit that names "your feet" counts in a dark room; "rises from the ground" and "moves into the"
   count as arrivals; `lo` and `loo` count as looks.
 
-- **Stash rooms typed with a backslash work, and a room it can't read is caught.** Miserable set Stonecaps' stash
+- **Stash rooms typed with a backslash work, and a room it can't read is caught.** The mage set Stonecaps' stash
   room as "14\6534"; only "14/6534" was read, so the loop had no stash room and kept its cash. "14\6534",
   "14 6534" and "14,6534" are all read now. The stash dialog won't save text it can't read or a room that isn't in
   the map data, and says so, and the Loot tab's stash box says the same under it.
@@ -1207,24 +1209,24 @@ behaves. Checked against MudPilot, these were wrong:
   rares) stays in your pack for good, and only the ticked ones (the sellables) are hidden, so you don't walk round
   heavy or make trips to sell. Loot tab → "Also stash everything the Get button picks up" is gone for that reason;
   "Stash these items" and the coin ticks still work.
-- **`@stash` gives a party member your stash room.** Stand in the stash room and telepath `/Revolution @stash`: he
+- **`@stash` gives a party member your stash room.** Stand in the stash room and telepath `/the druid @stash`: he
   remembers it and hides *his* Auto-stash items there every time the party passes, with no loop or stash room of
   his own. Only Auto-stash items, never his coins or anything else. The raft hand-off the leader sends is now
   `@stash raft`.
-- **`@collect <item>` and `@stash <item>`: set them from across the realm.** `/Revolution @collect silver dagger`
-  sets it to auto-get; `/Revolution @stash runed stone cudgel` sets it to auto-get and hide in the stash room. Part of
+- **`@collect <item>` and `@stash <item>`: set them from across the realm.** `/the druid @collect silver dagger`
+  sets it to auto-get; `/the druid @stash runed stone cudgel` sets it to auto-get and hide in the stash room. Part of
   a name is enough when only one item matches ("which one? …" when several do). `@collect off <item>` and
   `@stash off <item>` undo them; `@collect` on its own lists what it auto-gets, `@stash list` what it stashes.
   They change what the character picks up, so they need the Settings permission on its Remote tab.
-- **Things a member picks up for you get stashed too.** Too heavy for Miserable, the runed stone cudgels went to
-  Revolution and never reached the stash. Now, in the stash room, Miserable asks him to hide the Auto-stash items he
-  picked up on Miserable's behalf (`/Revolution @do hide runed stone cudgel`).
+- **Things a member picks up for you get stashed too.** Too heavy for the mage, the runed stone cudgels went to
+  The druid and never reached the stash. Now, in the stash room, the mage asks him to hide the Auto-stash items he
+  picked up on the mage's behalf (`/the druid @do hide runed stone cudgel`).
 
 ## 0.8.199
 
 - **Party heals while resting check the party straight away.** After healing a member MudPilot sends 'par' a
   couple of seconds later, so it can heal again as soon as needed. A follower sitting still could have that 'par'
-  held back 12 seconds, so healers healed once every 12-15 s and rests ran longer than they needed to (Revolution).
+  held back 12 seconds, so healers healed once every 12-15 s and rests ran longer than they needed to (the druid).
 
 ## 0.8.198
 
@@ -1236,13 +1238,13 @@ behaves. Checked against MudPilot, these were wrong:
 
 - **A comeback no longer forgets the loop.** When the party broke and the leader was already walking back for a
   member, that member's own @comeback replaced "back to the loop afterwards" with "go to this room". The leader
-  found them, stood there, and never picked the loop up again (Miserable and Revolution, Stonecaps loop, overnight).
+  found them, stood there, and never picked the loop up again (the mage and the druid, Stonecaps loop, overnight).
   The second @comeback now keeps the loop.
 
 ## 0.8.196
 
 - **A spell's short name means the spell you know.** 'fury' is elemental fury for a druid and divine fury for a
-  priest; 0.8.195 sent Evolution's attack spell 'fury' out as the Priest's divine fury. MudPilot now looks in your
+  priest; 0.8.195 sent another character's attack spell 'fury' out as the Priest's divine fury. MudPilot now looks in your
   own spell list first.
 
 ## 0.8.195
@@ -1255,13 +1257,13 @@ behaves. Checked against MudPilot, these were wrong:
 - **"Magical" no longer limits spells.** MME's Magical rating is the weapon needed to hit a monster; spells are
   limited only by its spell immunity. The adult red dragon needs a +4 weapon, but any level-20+ spell hits it
   (spell immunity 20). A gorgimera (Magical 5, no immunity) takes magma blast or sphere of implosion, so
-  Miserable no longer storms a single one.
+  The mage no longer storms a single one.
 - **A level-50+ caster's floor is now level 30** (was 20).
 
 ## 0.8.194
 
 - **A mage no longer swings when a monster in the room can't be hurt.** A large nightmare and a small gorehoof
-  walked in on Miserable in Albion. Magma blast hurts the nightmare, but MudPilot dropped any spell that couldn't
+  walked in on the mage in Albion. Magma blast hurts the nightmare, but MudPilot dropped any spell that couldn't
   hurt every monster in the room, and the gorehoof is Magical 5. The storm was held because only 2 monsters were
   there, so the mage meleed. A single-target spell is now judged on the monster it's cast at, and an area spell
   counts if it can hurt any of them.
@@ -1274,10 +1276,10 @@ behaves. Checked against MudPilot, these were wrong:
   the next spell instead of punching.
 - **Drain healing (death touch) goes up to your rest max or 90%, whichever is lower,** then switches to a real
   spell. It used to stop at the rest line + 20 (80% at the usual 60).
-  The game repeats a spell every round by itself, and MudPilot didn't interrupt its own drain, so Miserable PVE
+  The game repeats a spell every round by itself, and MudPilot didn't interrupt its own drain, so a PVE leader
   drained from 75% to 99%. Now it switches to the real spell as soon as the drain is done.
 - **Your spell for a monster (Game Data) goes out unless the game says "no effect".** MME's Magical rule no
-  longer overrules it: Evolution set elemental fury for copsewights and got an earthquake on a single one
+  longer overrules it: Another character set elemental fury for copsewights and got an earthquake on a single one
   after logging back in.
 - **Spells seen hurting a monster are remembered across restarts** (spell_memory.json in the board folder), so a
   relog doesn't forget that fury hurts copsewights.
@@ -1285,12 +1287,12 @@ behaves. Checked against MudPilot, these were wrong:
 ## 0.8.193
 
 - **@have finds keys too.** The game lists some carried items on their own line ("You have the following keys:
-  golden idol."), and @have only searched "You are carrying". Miserable had the golden idol but answered Revolution
-  "{no golden idol}", so Revolution wouldn't take the party to the Stone Chief (the idol teleport needs everyone to
+  golden idol."), and @have only searched "You are carrying". The mage had the golden idol but answered the druid
+  "{no golden idol}", so the druid wouldn't take the party to the Stone Chief (the idol teleport needs everyone to
   carry one). @have now searches both lines.
 - Groundwork for a Linux version (no Linux download yet): files and folders open with the system's own program,
   sounds play through the Linux sound player, and the Windows fonts map to the Linux system fonts.
-- **Magical monsters: what you've seen hit beats the game data.** Paradigm's copsewight is "Magical 4" in MME, which reads as single-target spells of level 40+ only, so Evolution's elemental fury (level 35, his spell for copsewights) was ruled out and MudPilot cast vine strike at them saying nothing he had could hurt them, while that vine strike (level 1) was hitting them for 13. Once a spell has done damage to a monster, any single-target spell of that level or higher counts as able to hurt it, so your spell for that monster and the automatic pick go back to working. A "no effect" from the game still rules a spell out.
+- **Magical monsters: what you've seen hit beats the game data.** Paradigm's copsewight is "Magical 4" in MME, which reads as single-target spells of level 40+ only, so another character's elemental fury (level 35, his spell for copsewights) was ruled out and MudPilot cast vine strike at them saying nothing he had could hurt them, while that vine strike (level 1) was hitting them for 13. Once a spell has done damage to a monster, any single-target spell of that level or higher counts as able to hurt it, so your spell for that monster and the automatic pick go back to working. A "no effect" from the game still rules a spell out.
 
 ## 0.8.192
 
@@ -1308,25 +1310,25 @@ behaves. Checked against MudPilot, these were wrong:
 
 ## 0.8.191
 
-- **A character on its own loop follows nobody.** Miserable PVE was still in Evolution's party from a relog and was
-  looping Tidepool alone. On a restart it treated Evolution as its leader: it @stopped Evolution (the whole PVE party
+- **A character on its own loop follows nobody.** A PVE leader was still in another character's party from a relog and was
+  looping Tidepool alone. On a restart it treated another character as its leader: it @stopped another character (the whole PVE party
   stood still) and walked off to Rotting Glade to rejoin them. Walking a loop of its own, a character now sends no
   @stop before a restart, asks nobody to @comeback when the party breaks, and comes back on its own loop.
 
 ## 0.8.190
 
-- **Settings come back on the right character after a power cut.** Revolution's PC lost power and PVEREV came back
-  on its old 'PVEREV' profile (last saved Oct 30) instead of 'Revolution', the profile it had run on for two weeks:
+- **Settings come back on the right character after a power cut.** The druid's PC lost power and PVEREV came back
+  on its old 'PVEREV' profile (last saved Oct 30) instead of 'the druid', the profile it had run on for two weeks:
   no blesses, no @ players. Nothing was lost, it had opened the wrong one. Now the status file (written every 30 s)
   remembers which profile is running, and the next start opens that one if app.json disagrees; the log says which
   settings opened and when they were last saved. Game Data's player list is now flushed to the disk before it's
   swapped in, like the profiles always were.
-- **A stuck window gets going again by itself.** Miserable PVE's window stopped at 07:59 with none of MudPilot's
+- **A stuck window gets going again by itself.** A PVE leader's window stopped at 07:59 with none of MudPilot's
   own code running (Windows / Tk holding it), and the character stood in a crab fight until it died; nothing moved
   until the window was clicked 2 h 45 min later. Now, stuck 15 s in the game, MudPilot cancels any menu or window
   move holding it; still stuck after 45 s (5 min if its own code is busy), it notes the loop and closes for the
   launcher, which reopens it: it logs back in and carries on, about a minute offline instead of hours.
-- **New look.** A new loading screen (the moonlit keep, with "Another Miserable Gift" on the book) and a new
+- **New look.** A new loading screen (the moonlit keep, with "Another the mage Gift" on the book) and a new
   MudPilot emblem for the window, the taskbar and MudPilot.exe.
 - **Traps weighed against your HP.** A trap used to cost a route at most 21 rooms whatever it did, so a level 55 with
   715 HP was walked through the Hedge Maze's 400-700 damage traps. Now a trap counts by what it does against your max
@@ -1418,7 +1420,7 @@ behaves. Checked against MudPilot, these were wrong:
   2-handed weapon with your golden chalice worn!"), so divine intervention never went up. Any unlimited-use item
   spell works the same way; a ring or amulet is swapped in and the old one put back.
 - **Party lines are never learned as a bless's start or wear-off.** The crozier had learned "You are no longer
-  following Evolution." as its wear-off; lines like that are ignored now, and ones already learned are forgotten.
+  following another character." as its wear-off; lines like that are ignored now, and ones already learned are forgotten.
 
 ## 0.8.186
 
@@ -1443,7 +1445,7 @@ behaves. Checked against MudPilot, these were wrong:
 
 ## 0.8.184
 
-- **A mage never melees while a spell can hurt the monster.** Miserable PVE swung at the hanging tree: no spell
+- **A mage never melees while a spell can hurt the monster.** A PVE leader swung at the hanging tree: no spell
   rated over the minimum (the tree resists comet, chain lightning was blocked by strangers in the room), and the
   fallback was melee. A Mage now casts the strongest spell that can hurt it (comet; when it's immune to that, the
   next one that can), and only swings when no spell hurts it or there's no mana for one. Spells that can't hit it
@@ -1478,24 +1480,24 @@ behaves. Checked against MudPilot, these were wrong:
 - **File → Open character…** lists every character on this PC, shows which one this window is and which are
   open already (those can't be opened twice), and opens the one you pick in its own window.
 - **Fixed: reopening a character could open a second copy of one already running.** If nobody clicked in the
-  "Which character?" box within 20 seconds, it opened `data\` (PvP Miserable) even when that one was open, and
+  "Which character?" box within 20 seconds, it opened `data\` (PvP the mage) even when that one was open, and
   the two logged each other off. It now never opens a character that's already open, and the launcher refuses
   to run a second copy on the same folder.
-- **Fixed: a long Go to could freeze the window.** Miserable PVE froze on a 784-step Go to: every lair on the
+- **Fixed: a long Go to could freeze the window.** A PVE leader froze on a 784-step Go to: every lair on the
   way was fight-simulated again because a buff had just changed AC. The result for a monster is now reused when
   AC is within 10 and DR within 3.
 
 ## 0.8.179
 
-- **Fixed: the PVE party stood still after a restart.** Evolution was walking the Rotting Glade loop when Buddy
-  invited it; it joined Buddy's party and dropped its loop, and Buddy runs no loop. A character walking its own
+- **Fixed: the PVE party stood still after a restart.** Another character was walking the Rotting Glade loop when a paladin
+  invited it; it joined a paladin's party and dropped its loop, and a paladin runs no loop. A character walking its own
   loop no longer joins on an invite (join if invited, or an invite from someone with @ commands). It invites
   them to follow it instead. An explicit `@join` is still obeyed, and on a one-off Go to or standing still it
   joins as before, and it always rejoins its own leader (after a restart). If both are walking loops, the
   name that sorts first leads so they don't hunt apart.
-- **Fixed: the leader stood 'waiting for Buddy (regrouping)' with everyone grouped up at 100%.** Buddy dropped,
-  came back 22 s later and the party re-formed, but Evolution's 'Buddy dropped' note was only cleared when
-  Evolution was leading, so it waited out the full 5 minutes. A member who's back in the party (seen in a
+- **Fixed: the leader stood 'waiting for a paladin (regrouping)' with everyone grouped up at 100%.** A paladin dropped,
+  came back 22 s later and the party re-formed, but another character's 'a paladin dropped' note was only cleared when
+  Another character was leading, so it waited out the full 5 minutes. A member who's back in the party (seen in a
   `par`) or standing in the room now ends the wait straight away.
 
 ## 0.8.178
@@ -1519,7 +1521,7 @@ Fixes from a full bug sweep of the code:
 
 - **Security:**
   - A long chat line the game wraps onto a second line is never read as game text. Someone padding a gossip or
-    telepath could otherwise make the second line look like `Evolution telepaths: @do …`, a hit on you, your death
+    telepath could otherwise make the second line look like `another character telepaths: @do …`, a hit on you, your death
     or a fake HP prompt.
   - Chat no longer gives you ailments. Someone gossiping "you are poisoned" or "you can't move" made MudPilot cure,
     say `@held`, or stop walking.
@@ -1575,7 +1577,7 @@ Fixes from a full bug sweep of the code:
   - **Cast** (new, on by default): single-target attack spells: your Attack spell(s), or the automatic pick.
   - **Nuke**: area spells only, cast from the "Use area spells when there are at least N monsters" count on
     Settings → Combat. Unticking that box now means *no area spells at all*. Before, it meant "area spells with no
-    minimum", which is how Evolution came to quake one nightshade.
+    minimum", which is how another character came to quake one nightshade.
   - Both buttons are in the Manual-mode and Auto-mode defaults (Settings → General). Over Talk: `@auto-cast on/off`
     as well as `@auto-nuke`.
   - Characters with Nuke on behave as before: Cast is on for everyone.
@@ -1609,29 +1611,29 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.171
 
-- **A loop you start yourself carries on after a restart.** MudPilot remembered the last party it was in, even after you went off on your own. Buddy left Evolution's party to loop Crimson Fort; after a restart he stood still, waiting for an invite from Evolution that never came. Now, if a character was walking a loop of its own (or a Go to on the way to one) when it closed, it isn't following anyone and carries straight on with that loop. A real follower, one its leader was walking, still goes back to its leader.
+- **A loop you start yourself carries on after a restart.** MudPilot remembered the last party it was in, even after you went off on your own. A paladin left another character's party to loop Crimson Fort; after a restart he stood still, waiting for an invite from another character that never came. Now, if a character was walking a loop of its own (or a Go to on the way to one) when it closed, it isn't following anyone and carries straight on with that loop. A real follower, one its leader was walking, still goes back to its leader.
 
 ## 0.8.170
 
-- **Go to looks first instead of giving up.** Straight after coming back in, MudPilot doesn't know which room you're in until it sees one, even when the map still shows where you were. A Go to then logged "Can't route: current room unknown. Press Enter to look first." and did nothing else. Buddy, going from the Rocky Trail to the Iron House entrance, needed three tries. Now Go to sends `pro` (or a look, on boards without it) and starts walking as soon as the room is known, like Rego already did. If it still can't tell after 15 seconds, it says so.
+- **Go to looks first instead of giving up.** Straight after coming back in, MudPilot doesn't know which room you're in until it sees one, even when the map still shows where you were. A Go to then logged "Can't route: current room unknown. Press Enter to look first." and did nothing else. A paladin, going from the Rocky Trail to the Iron House entrance, needed three tries. Now Go to sends `pro` (or a look, on boards without it) and starts walking as soon as the room is known, like Rego already did. If it still can't tell after 15 seconds, it says so.
 
 ## 0.8.169
 
-- **A follower's @ok goes out as soon as their confusion or blindness clears, even if the party is split.** Revolution, confused by a terror beast in the Black Wasteland, told Miserable `@wait (confused)`. The fear also split the party, and the confusion wore off while he was out of it, so his MudPilot never said `@ok`. Miserable then held a Go to to the Pharaoh for 2 minutes until the @wait ran out. The @ok now goes to whoever was told to wait, the moment the condition clears, in a party or not.
-- **Poison no longer stops the run on the timed pyramid levels.** On level 2, a bee's poison landed with Miserable at 65% HP, under his 70% rest line. The walk stood still with "Poisoned — waiting for it to wear off before resting" while the clock ran. The timed levels allow no resting, so now there's no waiting for poison either. The same goes for anything else that switches resting off, such as a Messages rule like desert heat, or a room that drowns you. Elsewhere it still waits the poison out before resting, as before.
-- **A Go to you start says when a member's @wait is holding it.** For example: "Your Go to waits on Revolution @wait: confused — it goes when they send @ok (at most 74 s more). NoWait, or '.@ok', to go now". Before, the Go to just sat there with nothing on screen.
+- **A follower's @ok goes out as soon as their confusion or blindness clears, even if the party is split.** The druid, confused by a terror beast in the Black Wasteland, told the mage `@wait (confused)`. The fear also split the party, and the confusion wore off while he was out of it, so his MudPilot never said `@ok`. The mage then held a Go to to the Pharaoh for 2 minutes until the @wait ran out. The @ok now goes to whoever was told to wait, the moment the condition clears, in a party or not.
+- **Poison no longer stops the run on the timed pyramid levels.** On level 2, a bee's poison landed with the mage at 65% HP, under his 70% rest line. The walk stood still with "Poisoned — waiting for it to wear off before resting" while the clock ran. The timed levels allow no resting, so now there's no waiting for poison either. The same goes for anything else that switches resting off, such as a Messages rule like desert heat, or a room that drowns you. Elsewhere it still waits the poison out before resting, as before.
+- **A Go to you start says when a member's @wait is holding it.** For example: "Your Go to waits on the druid @wait: confused — it goes when they send @ok (at most 74 s more). NoWait, or '.@ok', to go now". Before, the Go to just sat there with nothing on screen.
 
 ## 0.8.168
 
-- **Fetching an item works when you start inside an area you avoid.** In the Negative Power Plane, which is on Miserable's avoid list, a Go to the Pharaoh said there was "no known place to get" the golden lion key. The search for where to get an item stayed out of the avoided area even though he was standing in it, so nothing was in reach. Now it walks out the short way, as a Go to does, and goes to kill the floating key on level 3 for the key.
-- **Followers leave the golden lion key to the leader.** When Miserable, leading on PvP, killed the floating key, Revolution, who was following and standing in 12/2005, @'d him to hand the key over. Followers now stay out of the floating-key job. If a follower picks the key up, the leader asks them for it.
+- **Fetching an item works when you start inside an area you avoid.** In the Negative Power Plane, which is on the mage's avoid list, a Go to the Pharaoh said there was "no known place to get" the golden lion key. The search for where to get an item stayed out of the avoided area even though he was standing in it, so nothing was in reach. Now it walks out the short way, as a Go to does, and goes to kill the floating key on level 3 for the key.
+- **Followers leave the golden lion key to the leader.** When the mage, leading on PvP, killed the floating key, the druid, who was following and standing in 12/2005, @'d him to hand the key over. Followers now stay out of the floating-key job. If a follower picks the key up, the leader asks them for it.
 - **The map keeps up when you're blind or in the dark.** Blind, the game answers each step with "You are blind." instead of the room. Those steps weren't counted, so after your `pro` put the map on 12/1993, `s s e e s s` left it six rooms behind. Now they're counted. In pitch-black rooms (level 2 of the pyramid), steps typed ahead each started from where you were when you typed them, and pressing Enter could use up a step's answer. That is how the map ended up a couple of rooms off in the northwest corner. Each answer now goes with its own command, and each step starts from where the last one landed.
-- **The party's MudPilots share quest flags.** Each one tells the others its quest flags once a session, and then every time one changes. The other MudPilots log it, for example "Party sync: Revolution's quest flag: DaoLordQuest 12 → 13", and can send a phone alert (new alert type "A teammate's quest flag went up", off unless you turn it on). When the leader types something that might finish a quest step (say, ask, give, push…), the others check their flags every 30 seconds for the next 10 minutes. A MegaMUD leader still gets the old `{Quest flag: …}` telepath.
+- **The party's MudPilots share quest flags.** Each one tells the others its quest flags once a session, and then every time one changes. The other MudPilots log it, for example "Party sync: The druid's quest flag: DaoLordQuest 12 → 13", and can send a phone alert (new alert type "A teammate's quest flag went up", off unless you turn it on). When the leader types something that might finish a quest step (say, ask, give, push…), the others check their flags every 30 seconds for the next 10 minutes. A MegaMUD leader still gets the old `{Quest flag: …}` telepath.
 - **Quest flags are read every time you enter the realm, but only in a quiet moment.** It waits at least 20 seconds after you get in, and then for a moment with nothing to fight, no strangers in the room, HP at 80% or more, and no resting or running. So it won't type `abil` straight after you hang up on PvP or come in hurt. If no quiet moment comes in 5 minutes, it says what it's waiting for.
 
 ## 0.8.167
 
-- **Handing boats to the party now checks what the game says back.** Evolution logged "Gave a wooden skiff to Revolution" when the game had actually said "You cannot afford wooden skiff" and "You don't have wooden skiff to give!". Now, if it can't afford the boat, it goes to the bank if one is near, and otherwise doesn't set off. If the buy didn't happen, it buys again, up to three tries. "You give log raft to Buddy." counts as handed over. "<name> cannot accept your offer" means the member is too heavy, so they make room (`@makeroom`) and it gives again. That now works even when the prompt is on the same line.
+- **Handing boats to the party now checks what the game says back.** Another character logged "Gave a wooden skiff to the druid" when the game had actually said "You cannot afford wooden skiff" and "You don't have wooden skiff to give!". Now, if it can't afford the boat, it goes to the bank if one is near, and otherwise doesn't set off. If the buy didn't happen, it buys again, up to three tries. "You give log raft to a paladin." counts as handed over. "<name> cannot accept your offer" means the member is too heavy, so they make room (`@makeroom`) and it gives again. That now works even when the prompt is on the same line.
 - **A walk that can't get what it needs doesn't go, and says why.** Before, it said "asked twice already — walking on" and took the party across the river without boats, and after the crimson mist it stood idle at "no shop sells it". Now, if it's a boss hunt, the hunt is given up and the party goes back to its loop. If it's a Go to with a loop to return to, it goes back to the loop. Otherwise it stops and logs the reason. The same applies when an errand fails: it couldn't buy, had no cash, couldn't reach the place, or the drop never came.
 - **Items with only a few uses are never spent automatically.** The token of Silvermere (5 uses a day) had been learned as a way from the Overgrown Shrine to the Pier after you used it by hand, and Go to then used it by itself. Now a command that spends an item with a few uses is never learned as a way, never planned, and never added as a teleport. Any such way already learned is dropped when the map loads. One-shot items the party's carry check buys, like the potion of levitation up to the catacombs, still plan as before.
 - **A Go to you start switches Hands off off.** This covers the Goto button and dialog, a path's or loop's start, and `@goto`. It works the same way Rego does, and the log says so.
@@ -1642,17 +1644,17 @@ Fixes from a full bug sweep of the code:
 
 - **The Search switch searches every room once, for hidden gold and items.** Before, it only searched rooms where the map data shows a hidden exit, and its description said so. Now it does one `search` in each room you walk into (Settings → "Search each room" sets how many), then looks again so the Get button picks up whatever turned up. Hidden exits on your way were never tied to this switch: a Go to or a loop searches for them (`search north` until it's found, with the party helping) whether it's on or off.
 - **New Loot option: "Don't pick up coins once I'm Heavy (at 66% encumbrance)".** It's off unless you tick it. When ticked, coins are left on the floor once you're at that percentage or the game says Heavy. Swapping cheaper coins for a better pile still goes ahead, because that doesn't add weight. The game turns Heavy somewhere between 59% and 70% (traces show Medium at 58% and Heavy at 70%), so 66 is a guess you can adjust.
-- **Trailing a scripter no longer stands about.** Evolution stood at 17/1631 saying "lost sight" while Osiris was a room away. Now, once it's lost them, or they've left the area, the loop just carries on as normal. The next time you're in a room together, it picks the trail up again. In the room with them, it waits up to 15 seconds to see which way they go, then loops on if they stay put. If they run out while you're fighting, the fight comes first. It goes after them once the fight is over, as long as that's within 30 seconds.
+- **Trailing a scripter no longer stands about.** Another character stood at 17/1631 saying "lost sight" while Osiris was a room away. Now, once it's lost them, or they've left the area, the loop just carries on as normal. The next time you're in a room together, it picks the trail up again. In the room with them, it waits up to 15 seconds to see which way they go, then loops on if they stay put. If they run out while you're fighting, the fight comes first. It goes after them once the fight is over, as long as that's within 30 seconds.
 
 ## 0.8.165
 
-- **The party picks up what you can't carry.** When something is too heavy for you, MudPilot asks the strongest party member standing with you (one running MudPilot) to pick it up for you: `/Evolution @do get platinum bracers`. If that one can't take it either, the next one is asked 20 seconds later. Each member is asked once per pile. The same goes for coins once you're full.
+- **The party picks up what you can't carry.** When something is too heavy for you, MudPilot asks the strongest party member standing with you (one running MudPilot) to pick it up for you: `/another character @do get platinum bracers`. If that one can't take it either, the next one is asked 20 seconds later. Each member is asked once per pile. The same goes for coins once you're full.
 - **A `get` that didn't work isn't sent again on every look.** If the item is still lying there after the `get` (too heavy, its weight unknown, or your encumbrance out of date), MudPilot leaves it alone for 5 minutes and hands it to the party instead.
 - **Trail someone who scripts on top of you (Settings → Health → On a loop, off unless you tick it).** Once someone is caught clearing the lairs just ahead of you, the leader leaves the loop and goes wherever they go. With your attack going in first, the kills are yours. It only follows them inside your loop's rooms. If they leave the area, it goes back to the loop, and it picks up the trail again if they come back within the hour. If you lose sight of them for 45 seconds, it goes back to the loop. The aim is to cut their exp until they go elsewhere. Meant for PVE; on PvP you'd just kill them.
 
 ## 0.8.164
 
-- **Gear modes no longer take off your second ring, wristband or Worn item.** Finger, Wrist and Worn each hold two items, but a captured mode kept one item per slot. With a second item on, MudPilot decided the slot held the wrong thing: on Revolution it took off the sunstone wristband and the sash of the arch-mage, then tried to `wear diamond emblem`, which was already on, and left both places empty. Two-item slots are now treated as two places. A worn item comes off only when another mode put it on, or when an item this mode wants needs its place. It never comes off just to leave the slot empty. Capturing a mode now saves both items in those slots. Modes captured before this keep working as they are.
+- **Gear modes no longer take off your second ring, wristband or Worn item.** Finger, Wrist and Worn each hold two items, but a captured mode kept one item per slot. With a second item on, MudPilot decided the slot held the wrong thing: on the druid it took off the sunstone wristband and the sash of the arch-mage, then tried to `wear diamond emblem`, which was already on, and left both places empty. Two-item slots are now treated as two places. A worn item comes off only when another mode put it on, or when an item this mode wants needs its place. It never comes off just to leave the slot empty. Capturing a mode now saves both items in those slots. Modes captured before this keep working as they are.
 
 ## 0.8.163
 
@@ -1661,79 +1663,79 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.162
 
-- **Parting ways means parting ways.** After the party split up with Skittles on purpose, Skittles relogged and MudPilot treated them as Miserable PVE's leader coming back. It sent `@where Skittles` for 10 minutes, then walked off to 17/1773 to fetch them right after your Go to Chancellor Annora. Now it stops trying to rejoin an old leader once you start your own Go to, or once you've led your own party without them for over a minute. It says "Not rejoining Skittles — you've gone your own way" and cancels any walk it started to fetch them. A follower coming back from a restart still rejoins its leader as before.
+- **Parting ways means parting ways.** After the party split up with another player on purpose, they relogged and MudPilot treated them as a PVE leader's leader coming back. It sent `@where another player` for 10 minutes, then walked off to 17/1773 to fetch them right after your Go to Chancellor Annora. Now it stops trying to rejoin an old leader once you start your own Go to, or once you've led your own party without them for over a minute. It says "Not rejoining Bob — you've gone your own way" and cancels any walk it started to fetch them. A follower coming back from a restart still rejoins its leader as before.
 
-- **"He bites into Skittles" isn't PvP.** In the Mausoleum, the vampire magus's follow-up line hung Revolution PVE up as "PvP: He attacked Skittles", because "He" was read as a player's name. Pronouns (He, She, They…) are never player names now. Also, on a **PVE realm** (players can't hurt each other) a line that only *looks* like PvP no longer hangs up; it logs and alerts your phone instead. A real "Server PvP Message" still hangs up anywhere, and marks the realm PvP from then on. Your PvP characters (realm marked PvP) behave exactly as before.
+- **"He bites into another player" isn't PvP.** In the Mausoleum, the vampire magus's follow-up line hung a PVE follower up as "PvP: He attacked another player", because "He" was read as a player's name. Pronouns (He, She, They…) are never player names now. Also, on a **PVE realm** (players can't hurt each other) a line that only *looks* like PvP no longer hangs up; it logs and alerts your phone instead. A real "Server PvP Message" still hangs up anywhere, and marks the realm PvP from then on. Your PvP characters (realm marked PvP) behave exactly as before.
 - **Room actions only in their own room.** In the Mausoleum's Family Tomb (17/2094), MudPilot typed `twist hand` and then `twist sword` straight after it. The sword is in the north tomb (17/2076), so it had no effect, and in a specific-order lock a wrong action can reset it. On a Go to, an action that MME says is done in another room is now skipped and logged.
 - **Sick: one gear swap, then sit tight.** After the rotting beholder's stench ("You feel nauseous!"), every "You retch uncontrollably!" broke the rest. MudPilot swapped the fighting gear back on, then the regen gear again, minute after minute. While you're sick (nausea, or confusion eating commands), the regen gear now goes on once and stays on through broken rests and rest/meditate switches, until "You feel less sick" or a fight.
 
-- **A follower's stashed raft is remembered even when the party walks on.** Buddy and Revolution hid their log rafts at 17/1631 ("You hid log raft."), but Evolution walked on before their 2-second inventory check, and moving off threw away the record. Next time they'd have bought new rafts and left the old ones on the floor. Once the `hide` has gone out, the raft is now recorded as stashed straight away; the pick-up still checks, and buys a new one if it has gone.
-- **Rego waits until it knows where you are.** Just back in after a restart, Miserable PVE's Rego of his Go to 13/785 said "Can't route: current room unknown". The room was confirmed 2 s later, but nothing carried on. Rego now looks first and carries on once the room is known. A walk you start in the meantime wins.
-- **Go to plans much faster when there's an alignment gate.** Miserable PVE's 87-room walk to Chancellor Annora took 70 s to plan, and the window lagged while it did. MudPilot didn't know his alignment, so the route through the alignment gate failed. It then tried a room with the same name and planned again as if it held every key, each a whole-map search, before checking `who`. Now:
+- **A follower's stashed raft is remembered even when the party walks on.** A paladin and the druid hid their log rafts at 17/1631 ("You hid log raft."), but another character walked on before their 2-second inventory check, and moving off threw away the record. Next time they'd have bought new rafts and left the old ones on the floor. Once the `hide` has gone out, the raft is now recorded as stashed straight away; the pick-up still checks, and buys a new one if it has gone.
+- **Rego waits until it knows where you are.** Just back in after a restart, a PVE leader's Rego of his Go to 13/785 said "Can't route: current room unknown". The room was confirmed 2 s later, but nothing carried on. Rego now looks first and carries on once the room is known. A walk you start in the meantime wins.
+- **Go to plans much faster when there's an alignment gate.** A PVE leader's 87-room walk to Chancellor Annora took 70 s to plan, and the window lagged while it did. MudPilot didn't know his alignment, so the route through the alignment gate failed. It then tried a room with the same name and planned again as if it held every key, each a whole-map search, before checking `who`. Now:
   - It sends `who` as soon as an alignment gate is what stops the way.
   - A failed search stops after 2 whole-map passes instead of 8.
   - Your own alignment is saved in the player list, so after a restart it's already known and there's no `who` round at all.
 
   On this PC that Go to went from 10.7 s to under 3 s before the `who`.
-- **Quest NPCs talking to you aren't monsters attacking you.** Turning in the Pastor's message, "The ghost gives you a stern look, "Be wary of these monsters…"" made MudPilot think a monster called *ghost* (an evil one in MME) had attacked you in the dark. It added one to the room, and Miserable PVE cast magic missile at Justice Darkbane twice ("You are overcome with a feeling of guilt"). That check, meant for being hit by something you can't see, now ignores speech and gestures. It also no longer counts "the ghost" as a new monster when the Ghost of Justice Darkbane is already in the room.
-- **Dark rooms aren't "left behind".** In the Frozen Cavern's Dark Hole, Revolution said "Miserable isn't here — left behind" and sent `@wait`, with Miserable right there. A pitch-black room shows nobody. A follower no longer takes an empty dark room to mean the leader has gone.
+- **Quest NPCs talking to you aren't monsters attacking you.** Turning in the Pastor's message, "The ghost gives you a stern look, "Be wary of these monsters…"" made MudPilot think a monster called *ghost* (an evil one in MME) had attacked you in the dark. It added one to the room, and a PVE leader cast magic missile at Justice Darkbane twice ("You are overcome with a feeling of guilt"). That check, meant for being hit by something you can't see, now ignores speech and gestures. It also no longer counts "the ghost" as a new monster when the Ghost of Justice Darkbane is already in the room.
+- **Dark rooms aren't "left behind".** In the Frozen Cavern's Dark Hole, the druid said "The mage isn't here — left behind" and sent `@wait`, with the mage right there. A pitch-black room shows nobody. A follower no longer takes an empty dark room to mean the leader has gone.
 
 ## 0.8.161
 
-- **The party's rafts get stashed even when the leader has none.** Evolution leads the PVE party without a raft; Buddy and Revolution carry them. Followers only stash when the leader sends `@stash`, and the leader only sent it when it hid a raft of its own, so theirs were never stashed. The leader now also sends `@stash` when it starts a new loop (just back in, it can't know what anyone carries) and when the party's `@have` round has just shown they carry rafts. A follower whose pack isn't read yet types `i` first, then stashes.
+- **The party's rafts get stashed even when the leader has none.** Another character leads the PVE party without a raft; a paladin and the druid carry them. Followers only stash when the leader sends `@stash`, and the leader only sent it when it hid a raft of its own, so theirs were never stashed. The leader now also sends `@stash` when it starts a new loop (just back in, it can't know what anyone carries) and when the party's `@have` round has just shown they carry rafts. A follower whose pack isn't read yet types `i` first, then stashes.
 
 ## 0.8.160
 
-- **Rafts stashed after a restart too.** After 0.8.159 went out, Evolution logged back in and reached Rotting Glade Full 2 minutes later, still carrying his raft. His pack hadn't been read since the relog, so the stash saw nothing to hide. It now types `i` first and stashes once the pack has been read.
+- **Rafts stashed after a restart too.** After 0.8.159 went out, another character logged back in and reached Rotting Glade Full 2 minutes later, still carrying his raft. His pack hadn't been read since the relog, so the stash saw nothing to hide. It now types `i` first and stashes once the pack has been read.
 
 ## 0.8.159
 
-- **Checks its own pack before asking the party.** Buddy handed Evolution the glowing red amulet. Evolution's Go to the Massive Chest then asked Revolution and Buddy for one, heard nobody had one and stopped: its pack list was from before the hand-over. When a walk is missing something and the last inventory read is more than 10 s old, MudPilot now types `i` first. It only asks the party, or goes to get the item, if it's still missing.
-- **Friendly NPCs aren't attacked for smiling at you.** Turning in the chalice, "The bishop smiles at you hopefully" counted as the bishop going for Buddy. Buddy fights back against anything that attacks it, whatever its alignment, so it went to `smash bishop`. Speech (anything in quotes) and friendly gestures (smiles, nods, gives you, bows…) no longer count as an attack. A real lunge or hit still does.
-- **Boss hunts find their way back to the loop.** Evolution stood at 17/183 from 00:51 to 03:10. It came from a chain of three bugs:
+- **Checks its own pack before asking the party.** A paladin handed another character the glowing red amulet. Another character's Go to the Massive Chest then asked the druid and a paladin for one, heard nobody had one and stopped: its pack list was from before the hand-over. When a walk is missing something and the last inventory read is more than 10 s old, MudPilot now types `i` first. It only asks the party, or goes to get the item, if it's still missing.
+- **Friendly NPCs aren't attacked for smiling at you.** Turning in the chalice, "The bishop smiles at you hopefully" counted as the bishop going for a paladin. A paladin fights back against anything that attacks it, whatever its alignment, so it went to `smash bishop`. Speech (anything in quotes) and friendly gestures (smiles, nods, gives you, bows…) no longer count as an attack. A real lunge or hit still does.
+- **Boss hunts find their way back to the loop.** Another character stood at 17/183 from 00:51 to 03:10. It came from a chain of three bugs:
   - 3 minutes into the crimson mist walk, he paused for a second to ask the party about rafts. That counted as "the walk there stopped", so the hunt gave up. Now waiting on the party's answer, or on a raft errand, doesn't count, and "stopped" means standing still for 20 s.
   - The guardian golem came due on the walk back to the loop's start, and that hunt saved the walk, not the loop, as its way home. It now goes back to the loop.
   - The dropped walk's raft check answered late, in the golem's room, and started the crimson walk again ("lost and no route back to the path"). A new Go to now drops the old one's question.
 - **Rafts get stashed after an errand or a hunt too.** The stash only ran when a new loop started. A raft bought for a Go to (a shop, a boss hunt) came back to the same loop and was carried all day, slowing every step. Rafts are now stashed whenever you go back on a loop that doesn't cross water.
-- **A monster's lightning isn't PvP.** In the manscorpion king fight, "Lightning strikes you for 2 damage!" hung Miserable PVE up as "PvP: attacked by Lightning". A line that starts with the first word of a monster or room spell (lightning, shards, poison, acid…) no longer counts as a player attacking. Three things still count: a player MudPilot has already seen by that name, someone standing in the room, and anyone who backstabs or sneaks up on you.
+- **A monster's lightning isn't PvP.** In the manscorpion king fight, "Lightning strikes you for 2 damage!" hung a PVE leader up as "PvP: attacked by Lightning". A line that starts with the first word of a monster or room spell (lightning, shards, poison, acid…) no longer counts as a player attacking. Three things still count: a player MudPilot has already seen by that name, someone standing in the room, and anyone who backstabs or sneaks up on you.
 
 ## 0.8.158
 
-- **Rests no longer knock the loop off its path.** Miserable PVE kept stopping on Tidepool with "knocked off the path 7 times in 5 min". After each rest or meditate the gear swap goes back on (`eq shawl^Meq pho^M…`), and when one of those lines does nothing the game says "Your command had no effect." That reply was taken as the path's own room command failing, so every rest meant a resync and a drift, and seven of those stopped the walk. For a few seconds after MudPilot sends its own swap lines, that reply is now ignored.
+- **Rests no longer knock the loop off its path.** A PVE leader kept stopping on Tidepool with "knocked off the path 7 times in 5 min". After each rest or meditate the gear swap goes back on (`eq shawl^Meq pho^M…`), and when one of those lines does nothing the game says "Your command had no effect." That reply was taken as the path's own room command failing, so every rest meant a resync and a drift, and seven of those stopped the walk. For a few seconds after MudPilot sends its own swap lines, that reply is now ignored.
 
 ## 0.8.157
 
-- **No more errand loop for your own items.** In the desert with no waterskin, "Go to 6/1335 General Store needs waterskin (sold: … 6/1335) — getting it first" repeated every 5 s and Buddy never moved: the errand's walk to the shop counted the waterskin it was going for as missing and planned a new errand. The errand's own walk no longer counts what it's fetching.
+- **No more errand loop for your own items.** In the desert with no waterskin, "Go to 6/1335 General Store needs waterskin (sold: … 6/1335) — getting it first" repeated every 5 s and a paladin never moved: the errand's walk to the shop counted the waterskin it was going for as missing and planned a new errand. The errand's own walk no longer counts what it's fetching.
 - **Already in the desert: no waterskin trip just to walk out of it.** The desert you're standing in doesn't count towards what a walk needs: only desert the way goes back into later does (walking out can't be helped by fetching a waterskin — that's more desert too). From 12/142, Go to Khazarad just walks. And when one is needed while you're in the desert, it's the nearest shop (Nekojin's Village Store, 12/49), not one on the way.
 - **Rafts stashed at the loop, not rebought.** Arriving on a loop that doesn't cross water, the leader (or a solo character) hides its raft (canoe, skiff, punt) in the loop's room and tells the party `@stash`; each character remembers where its own is. When a walk needs one again, the stash comes before any shop: it goes there, `search`es, picks it up and tells the party `@unstash`, giving them a few seconds before asking who has one. A raft that's gone missing is bought, as before. Off with Settings `stash_rafts`.
-- **Dark temple key: the three keys first.** Going to the Champion of Blood, Evolution walked to the Room of Change, put in keys it didn't have and stopped ("put the  in at Room Of Change"). The device takes the cross, runed and skull keys (MME `takeitem`, which MudPilot didn't read as a need). Now it gets each from its boss first, nearest first: the dark wizard (7/1258), the dark bishop (7/1227) and the master assassin (7/1283). Then it puts the keys in. Parts dropped by one boss or sold in a shop are fetched directly; parts with many droppers (the dragon key's fangs) are still farmed.
-- **A blank Area spell works with your per-monster spells again.** A spell you chose for a monster (Game Data → Monsters) gives way to the area spell in a crowded room. That only worked when the Area spell box was filled in. Left blank ("best area spell I know") the per-monster pick won every time: Revolution cast `fire` at full rooms of geists and nightshades. Blank now picks the best area spell you know there, as the box says.
-- **No more 'dtch' from non-mages.** Right after a relog (before the game's `spells` list is read) the drain-heal assumed you knew deathtouch — Buddy, a Paladin, sent `dtch serpent` every round. It now goes by last session's spell list, else what your class can learn; and a spell the game just echoes back as `You say "dtch …"` counts as one you don't have, so it isn't tried again.
-- **@rego waits for everyone stopped for a restart.** Revolution came back first and sent @rego; Buddy set off while Evolution was still logging in. Now an @rego holds ("waiting for Evolution to get back first") and the walk carries on by itself once they're following again.
+- **Dark temple key: the three keys first.** Going to the Champion of Blood, another character walked to the Room of Change, put in keys it didn't have and stopped ("put the  in at Room Of Change"). The device takes the cross, runed and skull keys (MME `takeitem`, which MudPilot didn't read as a need). Now it gets each from its boss first, nearest first: the dark wizard (7/1258), the dark bishop (7/1227) and the master assassin (7/1283). Then it puts the keys in. Parts dropped by one boss or sold in a shop are fetched directly; parts with many droppers (the dragon key's fangs) are still farmed.
+- **A blank Area spell works with your per-monster spells again.** A spell you chose for a monster (Game Data → Monsters) gives way to the area spell in a crowded room. That only worked when the Area spell box was filled in. Left blank ("best area spell I know") the per-monster pick won every time: The druid cast `fire` at full rooms of geists and nightshades. Blank now picks the best area spell you know there, as the box says.
+- **No more 'dtch' from non-mages.** Right after a relog (before the game's `spells` list is read) the drain-heal assumed you knew deathtouch — a paladin, a Paladin, sent `dtch serpent` every round. It now goes by last session's spell list, else what your class can learn; and a spell the game just echoes back as `You say "dtch …"` counts as one you don't have, so it isn't tried again.
+- **@rego waits for everyone stopped for a restart.** The druid came back first and sent @rego; a paladin set off while another character was still logging in. Now an @rego holds ("waiting for another character to get back first") and the walk carries on by itself once they're following again.
 - **Followers heal and bless in the timed pyramid.** Bless upkeep and 'par' checks were off for everyone there, so party heals had no HP to go on. Followers keep both; the leader still skips blesses and checks 'par' every 15 s instead of never.
-- **@mpsync stays off the game screen.** MudPilot-to-MudPilot sync (rests, levels, spell tuning — "Revolution telepaths: @mpsync sk 3|90|…") is still read and kept in Conversations, just not shown in the game window.
+- **@mpsync stays off the game screen.** MudPilot-to-MudPilot sync (rests, levels, spell tuning — "The druid telepaths: @mpsync sk 3|90|…") is still read and kept in Conversations, just not shown in the game window.
 - **The Dao Lord quest's next steps are right.** At DaoLordQuest 9 it said "talk to Orfeo" (who wants 11): the pharaoh and the Dao Lord move it on by dying, which MME keeps as death spells. Now: 9 → kill Pharaoh Rastep (12/2250), 10 → kill the Dao Lord (12/2251), 11 → Orfeo, 12 → done (no next step).
 - **AFK doesn't answer bots.** Three AFK characters bounced `{AFK}` between each other: the AFK note no longer answers a `{…}` reply. And an `@flags` answer fits one telepath line (its tail went out alone as `{= 11}`).
 
 ## 0.8.156
 
-- **A Go to that a quest flag blocks checks before it gives up.** Buddy wouldn't go to the pharaoh: he'd done the withered old man (DaoLordQuest 9 in the game) but MudPilot still had 8, and at 8 the Great Pyramid's level 4 arches throw you to a random room. Now, with no way there, it reads `abil` again once and plans again. The route memory also remembered routes by PhoenixQuest only, so a new DaoLordQuest value went unnoticed for 10 minutes; it now goes by every quest flag.
+- **A Go to that a quest flag blocks checks before it gives up.** A paladin wouldn't go to the pharaoh: he'd done the withered old man (DaoLordQuest 9 in the game) but MudPilot still had 8, and at 8 the Great Pyramid's level 4 arches throw you to a random room. Now, with no way there, it reads `abil` again once and plans again. The route memory also remembered routes by PhoenixQuest only, so a new DaoLordQuest value went unnoticed for 10 minutes; it now goes by every quest flag.
 - **It says why, in words.** "blocked by … (Cast: pre-0, post-702)" now reads "it casts 'pyramid 4 arch fail' on you, which takes you somewhere else (your quest flags: DaoLordQuest (134) = 8 (next step: talk to withered old man about 'ale' at Small Pyramid, Storeroom (12/1182)))".
-- **Leading: the party's quest flags are checked too.** Before leading the party down a way that a quest flag decides, it asks everyone `@flags <n>`. If someone's value wouldn't get through, it doesn't go: "Can't go to 12/2085 Great Pyramid: Revolution is on DaoLordQuest 8 (you're on 9) — that doesn't get through." Members who don't answer (MegaMUD) are left to it.
+- **Leading: the party's quest flags are checked too.** Before leading the party down a way that a quest flag decides, it asks everyone `@flags <n>`. If someone's value wouldn't get through, it doesn't go: "Can't go to 12/2085 Great Pyramid: The druid is on DaoLordQuest 8 (you're on 9) — that doesn't get through." Members who don't answer (MegaMUD) are left to it.
 - **No 25 s freeze** when a Go to tries again by itself (after `who` or `abil`): that's worked out in the background now, like one you start.
 - **Followers fight in the timed pyramid.** Everyone gets "time is running out", so everyone ran past monsters and nobody attacked. Only the leader runs past them now; followers fight what's on them as they go.
 - **Num Lock isn't Alt.** With Num Lock on, the activity log recorded every key as "pressed Alt+…" (on Windows Tk reports Num Lock with the bit read as Alt). Only the log was wrong; shortcuts weren't affected.
 
 ## 0.8.155
 
-- **The round clock times rounds itself and keeps doing it.** Buddy's clock said rounds were 8.2 s while Revolution's said 5. Replaying Buddy's own trace (1,946 rounds, nearly all 5 s apart) through the old clock left it at 8.23 s. Once it had a length it only refined itself against its own guess, and the saved one came back after every restart. Now the length is always measured from the last 40 gaps between rounds: the shortest gap that keeps coming back is one round, a longer gap counts as a whole number of rounds (rounds nothing happened in), and the length is total time over total rounds. Starting from Buddy's 8.25 s it's back to 5.05 s within a dozen rounds. Manual fight uses the timed round too, rather than a fixed 5 s.
+- **The round clock times rounds itself and keeps doing it.** A paladin's clock said rounds were 8.2 s while the druid's said 5. Replaying a paladin's own trace (1,946 rounds, nearly all 5 s apart) through the old clock left it at 8.23 s. Once it had a length it only refined itself against its own guess, and the saved one came back after every restart. Now the length is always measured from the last 40 gaps between rounds: the shortest gap that keeps coming back is one round, a longer gap counts as a whole number of rounds (rounds nothing happened in), and the length is total time over total rounds. Starting from a paladin's 8.25 s it's back to 5.05 s within a dozen rounds. Manual fight uses the timed round too, rather than a fixed 5 s.
 
 ## 0.8.154
 
-- **The desert waterskin actually gets used.** Buddy's log said "using the waterskin" but the game got `use Windblade` ("You don't have Windblade."), so nobody drank and Dan had to by hand. The item-spell shortcut for the waterskin is `#w`, which is Windblade's. A bot `use <item>` now only becomes a shortcut when that shortcut really is the item's.
-- **The party is asked about everything that would do.** Into the Scorching Desert it asks `@have waterskin` *and* `@have sunstone wristband`, and someone with either is fine. Revolution, who wears the wristband, got a waterskin bought for him.
+- **The desert waterskin actually gets used.** A paladin's log said "using the waterskin" but the game got `use Windblade` ("You don't have Windblade."), so nobody drank and the author had to by hand. The item-spell shortcut for the waterskin is `#w`, which is Windblade's. A bot `use <item>` now only becomes a shortcut when that shortcut really is the item's.
+- **The party is asked about everything that would do.** Into the Scorching Desert it asks `@have waterskin` *and* `@have sunstone wristband`, and someone with either is fine. The druid, who wears the wristband, got a waterskin bought for him.
 - **No more stopping dead at the shop.** Walking to the Village Store to buy that waterskin asked the party again, which replaced the errand: "then on to 12/49 Village Store". It handed the waterskin over and stopped there. The errand's own walk no longer asks again, so it carries on to where you were going.
-- **Auto-join on an invite from someone with @ commands.** "Buddy has invited you to follow him." is joined straight away when Buddy has any @ permissions on this character, without waiting for the `@join` telepath (a player without MudPilot never sends one). It doesn't join twice when the `@join` follows.
+- **Auto-join on an invite from someone with @ commands.** "A paladin has invited you to follow him." is joined straight away when a paladin has any @ permissions on this character, without waiting for the `@join` telepath (a player without MudPilot never sends one). It doesn't join twice when the `@join` follows.
 - **Peruse books says `.Books have been properly perused!`** (the leading `.` works with talk set slow), not `say …`.
 - **The Loops list mirrors the toolbar's Loop picker.** Both now list the same loops, grouped by the same area folders, with Peruse books under Golden Spire in each. Folders open while you search.
 
@@ -1742,103 +1744,103 @@ Fixes from a full bug sweep of the code:
 - **Peruse books is in the Loops list.** Search "book" or "peruse" on the Loops tab and it's there: Run (or double-click) starts it, the same as `@loop peruse books`. 0.8.152 only had it under Window and `@loop`. Up to 100 goes at the red book now, and it won't start if quest flag 134 is already 7.
 
 ## 0.8.152
-- **Spell efficiency counts the mana to kill, not the mana per round.** "Spell efficiency" steps down to a weaker spell only if it kills that monster (by its HP in MME) for at least 15% less mana. A quick spell like magma blast (5 mana, 6 casts a round) stops once the monster is dead, so on a 500 HP monster it's 30 mana in one round, against 50 mana over two rounds for sphere of implosion. Miserable PVE was flipping between magma blast, sphere of implosion and forked lightning on the same monsters for no real saving and less damage; now he keeps magma blast.
-- **A boss whose death line makes it vanish is counted as killed.** Evolution's party killed the crimson mist twice ("The crimson mist suddenly solidifies and vanishes in a shower of blood!", then 100,000 exp), but the death line took it off the room list before the exp line came in, so it never counted as a kill. The Bosses tab still said "seen alive", and the hunt swept on through the other lairs and booked another check 7 h later. The kill now goes to the monster the death line named.
+- **Spell efficiency counts the mana to kill, not the mana per round.** "Spell efficiency" steps down to a weaker spell only if it kills that monster (by its HP in MME) for at least 15% less mana. A quick spell like magma blast (5 mana, 6 casts a round) stops once the monster is dead, so on a 500 HP monster it's 30 mana in one round, against 50 mana over two rounds for sphere of implosion. A PVE leader was flipping between magma blast, sphere of implosion and forked lightning on the same monsters for no real saving and less damage; now he keeps magma blast.
+- **A boss whose death line makes it vanish is counted as killed.** Another character's party killed the crimson mist twice ("The crimson mist suddenly solidifies and vanishes in a shower of blood!", then 100,000 exp), but the death line took it off the room list before the exp line came in, so it never counted as a kill. The Bosses tab still said "seen alive", and the hunt swept on through the other lairs and booked another check 7 h later. The kill now goes to the monster the death line named.
 - **The Scorching Desert needs a waterskin (or the sunstone wristband).** The desert's rooms leave alone whoever has drunk from a waterskin, and the wristband covers you too, but MudPilot didn't know that: a Go to into the desert set off without asking the party or fetching anything. Now a walk through the desert counts like a river: each walker needs a waterskin or the wristband, the party is asked, and a waterskin is bought (25 copper) if someone has neither. In the desert each character uses their waterskin (`use waterskin`) when they come in (unless the last one, good for 600 seconds, is still working), and again only when "You suffer in the desert heat..." shows: a waterskin has 3 uses, so none are spent on a timer. Anyone wearing the wristband doesn't drink.
 - **`@status` says what it's waiting on.** Besides the walk and the room, it now says why it's resting ("meditating (mana below 60% (20%))"), any condition it has (disease, poison, held…), a message rule it's waiting to wear off, and which party member it's waiting for and how far along they are.
 - **`@hunt` on its own lists the bosses being hunted:** the one it's after now (and how many lairs it has checked), then each boss ticked for hunting with its clock, or when it looks again for one it has never caught. `@hunt off` stops hunting altogether, for when you take over leading: a hunt under way ends where it is, with no walk back to the loop, and nothing due starts. `@hunt on` turns it back on. `@hunt <name>` still starts a hunt.
-- **`@flags`: ask a character for its quest flags.** Telepath `@flags` for the quest flags it holds, from its last `abil` read ("read 12m ago", or "from last session"). Asking also makes it read them again, so asking a second time gives fresh ones. `@flags <name or number>` gives that one flag and MME's next step for it, e.g. `/Evolution @flags 134`.
+- **`@flags`: ask a character for its quest flags.** Telepath `@flags` for the quest flags it holds, from its last `abil` read ("read 12m ago", or "from last session"). Asking also makes it read them again, so asking a second time gives fresh ones. `@flags <name or number>` gives that one flag and MME's next step for it, e.g. `/another character @flags 134`.
 - **Peruse books (Golden Spire Secret Library, 12/2248).** `@loop peruse books`, or Window → Peruse books. It walks there (turning the stand to open the door), peruses the blue book once, then the red book over and over: a failed roll ("Despite countless minutes of painstaking translation…") goes straight again, otherwise every 15 s. When the pharaoh story comes, it says `Books have been properly perused!` in the room and stops, so you can see when an AFK character is done. It stops instead if the red book "makes no sense" 3 times running (quest flag 134 not at 6, blue book not done), after 100 goes, or on `@stop`. If quest flag 134 is already 7, it says so and doesn't go.
 
 ## 0.8.151
-- **`@loop` still loops after picking up a straggler.** Buddy sent `@loop rotting glade full`; Evolution set off for the loop's start, stopped on the way to collect Buddy and Revolution, then carried on to 17/183 — and stood there, because the "then loop" part was dropped when the walk was picked up again. All three sat resting at full for 18 minutes. The walk after a pickup now keeps what it was for.
-- **A trap isn't a player.** "Spikes shoot out and stab Revolution viciously!" (the trap below the docks) hung Evolution up as "PvP: attacked by Spikes". A trap line ("… shoot out", "… fly out", "… spring up") no longer counts as anyone attacking.
-- **A hunt keeps going while it fetches what the way needs.** On the crimson mist hunt, Evolution reached the Pier for a log raft and stood still a moment to buy it. The hunt took that as "the walk there stopped", gave up, and walked him 96 rooms back, then the raft errand walked him to the Pier again. The hunt now waits while an item errand or bank trip is running, then carries on to the lairs.
+- **`@loop` still loops after picking up a straggler.** A paladin sent `@loop rotting glade full`; another character set off for the loop's start, stopped on the way to collect a paladin and the druid, then carried on to 17/183 — and stood there, because the "then loop" part was dropped when the walk was picked up again. All three sat resting at full for 18 minutes. The walk after a pickup now keeps what it was for.
+- **A trap isn't a player.** "Spikes shoot out and stab the druid viciously!" (the trap below the docks) hung another character up as "PvP: attacked by Spikes". A trap line ("… shoot out", "… fly out", "… spring up") no longer counts as anyone attacking.
+- **A hunt keeps going while it fetches what the way needs.** On the crimson mist hunt, another character reached the Pier for a log raft and stood still a moment to buy it. The hunt took that as "the walk there stopped", gave up, and walked him 96 rooms back, then the raft errand walked him to the Pier again. The hunt now waits while an item errand or bank trip is running, then carries on to the lairs.
 - **A hunt goes back to your loop.** `@hunt` or Hunt now while you're not looping (stopped, or on a Go to) goes back to your last loop afterwards, the way a hunt started from the loop does, rather than to the room it started from. A restart's resume note can also say `"hunt": <monster number>` with a loop: the character logs back in, regroups, hunts, then loops.
-- **A restart request is always cleared when it closes.** On Revolution's PC the request file, just written over the network, could still be locked when MudPilot closed for an update. The delete failed silently and the leftover file made updates wait 7 minutes for Evolution. It now retries for a couple of seconds and logs it if the delete still fails.
+- **A restart request is always cleared when it closes.** On the druid's PC the request file, just written over the network, could still be locked when MudPilot closed for an update. The delete failed silently and the leftover file made updates wait 7 minutes for another character. It now retries for a couple of seconds and logs it if the delete still fails.
 
 ## 0.8.150
 - **Finds the log raft from behind locked doors.** From the guardian golem's rooms, `@hunt crimson mist` stopped with "you need a log raft… no known place to get one". The search for where to get an item only counted places reachable with the keys you carry. Now, if nothing is in reach, it looks again through doors you can pick or bash, the same as a Go to, and finds the boatman at the Pier.
 - **No cash for it? The bank first.** If buying an item keeps failing, MudPilot goes to the nearest bank (the Bank of Godfrey, next to the Pier), withdraws plenty, then plans the trip again so it buys the item on the way. Shops mark prices up, so the raft is 3 gold in MME but 15 at the boatman. Before, it stopped with "couldn't buy the log raft (enough cash?)".
 
 ## 0.8.149
-- **After a hunt, the way back to the loop gets through locked doors too.** Evolution reached the guardian golem's room (behind doors he picks), found it wasn't up, and stopped with "lost and no route back to the path". The loop's own way back couldn't get through the locked doors. Now he takes a Go to back to the loop's start, picking the doors, and starts the loop when he arrives, the same as Rego.
+- **After a hunt, the way back to the loop gets through locked doors too.** Another character reached the guardian golem's room (behind doors he picks), found it wasn't up, and stopped with "lost and no route back to the path". The loop's own way back couldn't get through the locked doors. Now he takes a Go to back to the loop's start, picking the doors, and starts the loop when he arrives, the same as Rego.
 
 ## 0.8.148
-- **Hunts get through locked doors.** `@hunt` and Hunt now plan the way the same as a Go to does: through doors you can pick or bash, and with keys fetched on the way. `@hunt guardian golem` said "no route" because the golem (1/1797) is behind the green metal and large iron key doors. Evolution picks them.
+- **Hunts get through locked doors.** `@hunt` and Hunt now plan the way the same as a Go to does: through doors you can pick or bash, and with keys fetched on the way. `@hunt guardian golem` said "no route" because the golem (1/1797) is behind the green metal and large iron key doors. Another character picks them.
 
 ## 0.8.147
-- **A leader back from a restart waits for members who aren't in yet.** If the invite on logging back in finds nobody ("You don't see buddy here"), the loop waits for that member the same way it waits for one who dropped (up to the Party tab's wait minutes). When they enter the Realm, the leader asks where they are, goes to get them and invites them. Before, Evolution got back from an update ahead of Buddy, invited him once, walked his loop, and left Buddy behind.
-- **Hunt now.** On the Bosses tab, pick a boss and click **Hunt now**, or telepath `@hunt <boss>` (for example `/Evolution @hunt crimson mist`). It goes for the boss straight away, without waiting for its respawn clock. A boss that can be in several lairs (the crimson mist has 16 round the Ancient Ruin) gets the full sweep: nearest lair next, fighting it wherever it turns up. Afterwards it goes back to its loop, or to the room it started from. A long walk to the first lair counts towards the time before the hunt gives up. If the boss isn't in any lair, it looks again one respawn later (7 hours for the mist), and keeps doing that, from the loop, until it catches the boss. From then on the boss's own respawn clock takes over. This also applies to a boss you'd ticked Hunt on that wasn't there when it was due.
+- **A leader back from a restart waits for members who aren't in yet.** If the invite on logging back in finds nobody ("You don't see bob here"), the loop waits for that member the same way it waits for one who dropped (up to the Party tab's wait minutes). When they enter the Realm, the leader asks where they are, goes to get them and invites them. Before, another character got back from an update ahead of a paladin, invited him once, walked his loop, and left a paladin behind.
+- **Hunt now.** On the Bosses tab, pick a boss and click **Hunt now**, or telepath `@hunt <boss>` (for example `/another character @hunt crimson mist`). It goes for the boss straight away, without waiting for its respawn clock. A boss that can be in several lairs (the crimson mist has 16 round the Ancient Ruin) gets the full sweep: nearest lair next, fighting it wherever it turns up. Afterwards it goes back to its loop, or to the room it started from. A long walk to the first lair counts towards the time before the hunt gives up. If the boss isn't in any lair, it looks again one respawn later (7 hours for the mist), and keeps doing that, from the loop, until it catches the boss. From then on the boss's own respawn clock takes over. This also applies to a boss you'd ticked Hunt on that wasn't there when it was due.
 - **A boss's drops get picked up, chests left.** After a boss dies where you are (on a hunt, on a loop, or Alt+R'd in), MudPilot looks at the floor and picks up the items on that boss's drop list (MME's list plus what it has seen it drop). Chests are left behind because they're heavy, and so is anything else lying there. The "after a kill send" box still sends whatever you put in it, so clear it if it says `get all`.
 - **Adding the crimson mist adds the right one.** MME has two crimson mists: the 300k boss with a 7-hour regen and an 11k one with none. Track and `@hunt` now take the one with the respawn time and don't ask for minutes for the other.
-- **The Bosses tab fits any window.** On a short or narrow screen (Revolution's), the buttons and the Track box were pushed out of sight. The buttons now wrap onto more lines, they and the Track box stay at the bottom, the boss list takes whatever height is left, and the long settings lines are shorter (hover a checkbox for the full explanation).
+- **The Bosses tab fits any window.** On a short or narrow screen (the druid's), the buttons and the Track box were pushed out of sight. The buttons now wrap onto more lines, they and the Track box stay at the bottom, the boss list takes whatever height is left, and the long settings lines are shorter (hover a checkbox for the full explanation).
 
 ## 0.8.146
-- **No more 300-room detours round one lair.** A Go to still walks round a lair that would maul you, but only when the way round is at most twice as long and no more than 30 rooms extra. Buddy's Go to from Eastern Road to the Frozen Cavern is back to 28 rooms (it planned 338), and his Pier trip is 157 rooms (it planned 261).
-- **A lair's danger is measured on your own HP.** It used to be the weakest member's, against the damage *you* take, so Buddy's worst visit to the Dirt Path acid beasts (17/4) flagged it against Evolution's HP. A healer in the party now counts against the damage you've actually taken there, too. With Revolution along, the Dirt Path isn't flagged; Buddy alone still would be.
-- **A Go to no longer "arrives" on a chat line.** When it asked the board where it was (`pro`), any line with a room number counted as the answer, including the echo of its own telepath. Evolution's "/Buddy {walking to Dragon's Teeth Hills (2/873)}" made him think he'd arrived, and he stopped 134 rooms short without saying why. Says, telepaths, gossips and your own sent lines are now ignored.
+- **No more 300-room detours round one lair.** A Go to still walks round a lair that would maul you, but only when the way round is at most twice as long and no more than 30 rooms extra. A paladin's Go to from Eastern Road to the Frozen Cavern is back to 28 rooms (it planned 338), and his Pier trip is 157 rooms (it planned 261).
+- **A lair's danger is measured on your own HP.** It used to be the weakest member's, against the damage *you* take, so a paladin's worst visit to the Dirt Path acid beasts (17/4) flagged it against another character's HP. A healer in the party now counts against the damage you've actually taken there, too. With the druid along, the Dirt Path isn't flagged; a paladin alone still would be.
+- **A Go to no longer "arrives" on a chat line.** When it asked the board where it was (`pro`), any line with a room number counted as the answer, including the echo of its own telepath. Another character's "/a paladin {walking to Dragon's Teeth Hills (2/873)}" made him think he'd arrived, and he stopped 134 rooms short without saying why. Says, telepaths, gossips and your own sent lines are now ignored.
 - **Party members' stats are remembered.** Each MudPilot keeps the last level, HP, AC and damage each teammate sent, across restarts, and uses them until a newer update arrives. A teammate who restarts and says hi gets your stats again. Before, a restarted member forgot the party and judged every fight as if it were alone.
 
 ## 0.8.145
 - **Meditating stops at your mana target.** It no longer also waits for HP to reach rest-until (meditating barely heals), unless HP is under your rest-below line.
 - **Below your mana rest %, it rests where it is.** The "don't rest in a lair, walk up to 3 rooms on" rule no longer walks you into the next fight short of mana.
-- **Rafts for a member who's too heavy.** If the hand-over comes back "Evolution cannot accept your offer", the leader asks them to `@makeroom log raft` and gives it again (up to 2 more tries, then stops and tells you). `@makeroom` buys 0 at the shop first, which swaps coins for bigger ones; only if that isn't enough does it drop copper, then silver, then gold. It never drops platinum or runic coins.
+- **Rafts for a member who's too heavy.** If the hand-over comes back "Another character cannot accept your offer", the leader asks them to `@makeroom log raft` and gives it again (up to 2 more tries, then stops and tells you). `@makeroom` buys 0 at the shop first, which swaps coins for bigger ones; only if that isn't enough does it drop copper, then silver, then gold. It never drops platinum or runic coins.
 - **The Stop button says "Stopped" when he isn't going anywhere.** It reads Stop only while he's walking, and Rego when there's something to resume.
-- **Reads max mana when it's marked with a `*`.** The stat sheet shows `Mana: * 336/346` when gear changes your max. MudPilot couldn't read that, so after Miserable PVE died and came back without his mana gear it still thought his max was 579 and rested forever before a Go to.
-- **No more swarm when you have a multi spell set.** With chaos storm as the multi spell, it's the only area spell the automatic picks use: the normal pick, the "magical, can't hurt it" fallback and the "nothing hurts it, cast something to join in" cast. Low mana was what kept tipping Evolution onto swarm.
-- **Switches back to the big spell when mana returns.** Out of mana it falls back to magic missile, and the game repeats that every round. Before, MudPilot let it keep repeating even after the mana was back, and that killed Miserable PVE on the crabs. Now it switches to the spell it wants once that does at least twice the damage.
+- **Reads max mana when it's marked with a `*`.** The stat sheet shows `Mana: * 336/346` when gear changes your max. MudPilot couldn't read that, so after a PVE leader died and came back without his mana gear it still thought his max was 579 and rested forever before a Go to.
+- **No more swarm when you have a multi spell set.** With chaos storm as the multi spell, it's the only area spell the automatic picks use: the normal pick, the "magical, can't hurt it" fallback and the "nothing hurts it, cast something to join in" cast. Low mana was what kept tipping another character onto swarm.
+- **Switches back to the big spell when mana returns.** Out of mana it falls back to magic missile, and the game repeats that every round. Before, MudPilot let it keep repeating even after the mana was back, and that killed a PVE leader on the crabs. Now it switches to the spell it wants once that does at least twice the damage.
 
 - **@comeback without a room works.** MegaMUD sends it bare, so MudPilot now asks @where. If there's no answer, it walks back along its own trail, room by room, until it sees them. A bare `/Name @comeback` you type yourself has your room added, so a MudPilot leader knows straight away.
 - **@comeback and @summon invite when they get there**, if the one who called isn't still in the party.
-- **A follower whose leader logged off first still rejoins that leader after a restart.** In the 0.8.144 rollout, Evolution closed a few seconds before Buddy, so Buddy came back thinking he had no leader and was left behind.
+- **A follower whose leader logged off first still rejoins that leader after a restart.** In the 0.8.144 rollout, another character closed a few seconds before a paladin, so a paladin came back thinking he had no leader and was left behind.
 - **Boss hunt sweeps roaming bosses.** A boss that can spawn in more than one lair (the crimson mist, any of 16 round the Ancient Ruin) is hunted by checking all of its lairs: where it was last killed first, then nearest next. MudPilot takes a quick look in each and fights it wherever it shows. It only gives up for that spawn after the whole round. Bosses with a single room work as before.
-- **Nuke stays off; Combat and Heal come back on.** Arriving at a Go to used to switch Nuke back on along with Combat, Rest and Heal, so Evolution's Nuke came back after every Go to. Now Nuke is never switched on by itself. Combat, Heal and Rest still come on when a Go to arrives, and now also whenever a loop starts, even if you had them off on the way there.
+- **Nuke stays off; Combat and Heal come back on.** Arriving at a Go to used to switch Nuke back on along with Combat, Rest and Heal, so another character's Nuke came back after every Go to. Now Nuke is never switched on by itself. Combat, Heal and Rest still come on when a Go to arrives, and now also whenever a loop starts, even if you had them off on the way there.
 - **Best spots doesn't bog MudPilot down.** The search (and Best case) runs at low priority and takes short pauses, so the game, the walk and the window keep getting their turn. Opening Best spots again within 30 minutes, with the same party, shows the last search straight away; "Search again" refreshes it.
 - **Magical monsters: your multi spell first.** When single-target spells can't hit a monster and your multi spell can, it's used (chaos storm) rather than whatever rates highest (swarm).
 
 ## 0.8.144
 
-- **Curses and boss spells stay out of normal fights.** Spells that sit on a monster for rounds (acid rain, burning aura) are curses, so MudPilot no longer picks them as attacks; Evolution had been casting acid rain on blood skeletons and missing the kills. Acid tempest is only picked when a boss is in the room. If you set one of these as your own spell for a monster, MudPilot still casts it.
+- **Curses and boss spells stay out of normal fights.** Spells that sit on a monster for rounds (acid rain, burning aura) are curses, so MudPilot no longer picks them as attacks; another character had been casting acid rain on blood skeletons and missing the kills. Acid tempest is only picked when a boss is in the room. If you set one of these as your own spell for a monster, MudPilot still casts it.
 
 ## 0.8.143
 
 - **Goto: your last 5 at the top.** The Goto window opens with a "Recent" folder: the last five places you went to (from Goto or the map) and loops you ran, newest first.
-- **Rego with Hands off on now goes.** Buddy had Hands off switched on during the wheel trap, so Rego started the walk but nothing could go out and he stood there. Clicking Rego now switches Hands off off and says so in the log. A walk started any other way while Hands off is on says on the bottom bar that nothing will move until you switch it off.
+- **Rego with Hands off on now goes.** A paladin had Hands off switched on during the wheel trap, so Rego started the walk but nothing could go out and he stood there. Clicking Rego now switches Hands off off and says so in the log. A walk started any other way while Hands off is on says on the bottom bar that nothing will move until you switch it off.
 
 ## 0.8.142
 
-- **The party searches too, and up to 20 tries.** Buddy (a half-ogre) searched for 10/275's hidden exit north 8 times, found nothing, and walked all the way back round through the Blackwood Forest, though the exit is there. Now, after 3 misses, the party's MudPilots in the room are asked to search with him (`@do search north` ×4 each, again every 20 s). MudPilot looks every few seconds, and as soon as anyone has found it, he walks through. He keeps searching himself up to **20** times (was 8).
+- **The party searches too, and up to 20 tries.** A paladin (a half-ogre) searched for 10/275's hidden exit north 8 times, found nothing, and walked all the way back round through the Blackwood Forest, though the exit is there. Now, after 3 misses, the party's MudPilots in the room are asked to search with him (`@do search north` ×4 each, again every 20 s). MudPilot looks every few seconds, and as soon as anyone has found it, he walks through. He keeps searching himself up to **20** times (was 8).
 - **Only then does it go round, and say why.** If the whole party has searched and nobody found it, the exit counts as a wall for 24 hours, saved to disk, so the next Go to doesn't climb up to it again. Searching alone, it's only avoided for 30 minutes as before. The bottom bar shows "Went round: searched north 20 times and found nothing…" in orange while it walks the long way.
-- **@wait says why.** A follower's MudPilot now sends `@wait (confused)`, `@wait (meditating)`, `@wait (blind)` and so on, and says it again every minute while the reason lasts. The leader keeps the reason and shows it on the bottom bar, in `@status` and in the rest reason ("Revolution @wait: confused"). A bare `@wait` from MegaMUD shows "no reason given" with that member's HP and mana from `par`.
+- **@wait says why.** A follower's MudPilot now sends `@wait (confused)`, `@wait (meditating)`, `@wait (blind)` and so on, and says it again every minute while the reason lasts. The leader keeps the reason and shows it on the bottom bar, in `@status` and in the rest reason ("The druid @wait: confused"). A bare `@wait` from MegaMUD shows "no reason given" with that member's HP and mana from `par`.
 - **Letting go of a stuck @wait.** Typing `@ok` in any form on the leader (`.@ok`, `.@do .@ok`, `.@party .@ok`, `/name @ok`) lets every @wait go. Followers now do `@do .@ok` and `@party .@ok`; `@ok` is the one @command an @do may pass on, and any party member may ask for it. A @wait that isn't said again within 2 minutes (was 5) is dropped. A real one comes back within a minute, so nothing is lost. A topped-up HP bar no longer ends a "confused" or "blind" wait.
-- **A locked door that's the only way: bash it.** Buddy went to the Darkwood tree house (1/2305). The door west of 1/2304 (`[6 picklocks/strength]`) was locked. His strength hadn't been read yet, so he counted himself too weak and sent `open west` about 20 times while waiting for Revolution and Evolution to bash it. They were never asked. Then he "went round" into a false "MME's map has no way into that area". Now unknown strength isn't "too weak", and he bashes it himself unless a stronger MudPilot was actually asked. When the door is the only way there, it isn't skipped; he keeps bashing (up to 40 more tries) instead of stopping.
+- **A locked door that's the only way: bash it.** A paladin went to the Darkwood tree house (1/2305). The door west of 1/2304 (`[6 picklocks/strength]`) was locked. His strength hadn't been read yet, so he counted himself too weak and sent `open west` about 20 times while waiting for the druid and another character to bash it. They were never asked. Then he "went round" into a false "MME's map has no way into that area". Now unknown strength isn't "too weak", and he bashes it himself unless a stronger MudPilot was actually asked. When the door is the only way there, it isn't skipped; he keeps bashing (up to 40 more tries) instead of stopping.
 - **Doors nobody can bash.** At the prismatic dragon's door (3/592 down, `[201 picklocks/strength]`), MudPilot no longer asks party members to bash a door their strength can't open. If your own strength isn't known yet it sends `st` first, and it doesn't bash a door that's beyond you and the whole party.
 
 ## 0.8.141
 
-- **Someone clearing the loop just ahead: catch them up, never wait for them.** When two lairs in a few minutes are empty and the same other player was just in them, MudPilot used to stop and rest for up to 4 minutes to let them come round, then go on ahead of them. Evolution did that for Plusone on the Overgrown Trail: Plusone never came round, and that lap took 5.8 minutes at 163k/hr. Now it always keeps going and skips refill waits until it has caught them up (up to the same 240 s), then shares their rooms. On a small loop that's a lap or two, and with your area spell taking most of each room, they're left with a quarter of the exp. The option is the same checkbox (Paths → lair pacing, "Someone clearing the lairs just ahead of me"), so no setting changed; only what it does.
+- **Someone clearing the loop just ahead: catch them up, never wait for them.** When two lairs in a few minutes are empty and the same other player was just in them, MudPilot used to stop and rest for up to 4 minutes to let them come round, then go on ahead of them. Another character did that for Plusone on the Overgrown Trail: Plusone never came round, and that lap took 5.8 minutes at 163k/hr. Now it always keeps going and skips refill waits until it has caught them up (up to the same 240 s), then shares their rooms. On a small loop that's a lap or two, and with your area spell taking most of each room, they're left with a quarter of the exp. The option is the same checkbox (Paths → lair pacing, "Someone clearing the lairs just ahead of me"), so no setting changed; only what it does.
 
 ## 0.8.140
 
-- **Walking, `par` waits for a fight.** A `par` sent just before a move held the next room back: Evolution's moves took 1.87 s with one and 1.74 s without, on 43% of steps. That was the whole difference from MegaMUD's step time (1.82 s against 1.75 s, about 12k exp/hr for the Overgrown Trail party). Nobody gets hurt between fights, so while walking with a party MudPilot now checks `par` once combat is engaged, then every 5 s (your setting) during a long fight. Out of combat it only sends one a minute, to catch poison and the like. Standing still, resting or waiting, it checks every 5 s as before. No setting changed.
-- **A restart can't pick up an old Go to.** Starting any walk now drops a reconnect plan left over from an earlier relog. Evolution came back from a restart and sent the party to 8/493, then on a key errand through the Dark-elf Prison, instead of carrying on with the loop it had been started on.
+- **Walking, `par` waits for a fight.** A `par` sent just before a move held the next room back: Another character's moves took 1.87 s with one and 1.74 s without, on 43% of steps. That was the whole difference from MegaMUD's step time (1.82 s against 1.75 s, about 12k exp/hr for the Overgrown Trail party). Nobody gets hurt between fights, so while walking with a party MudPilot now checks `par` once combat is engaged, then every 5 s (your setting) during a long fight. Out of combat it only sends one a minute, to catch poison and the like. Standing still, resting or waiting, it checks every 5 s as before. No setting changed.
+- **A restart can't pick up an old Go to.** Starting any walk now drops a reconnect plan left over from an earlier relog. Another character came back from a restart and sent the party to 8/493, then on a key errand through the Dark-elf Prison, instead of carrying on with the loop it had been started on.
 
 ## 0.8.139
 
-- **Coming back in after a low-HP hang-up doesn't hang up again.** Reconnecting, the hang-up check judged the HP it still had from before the hang-up (full), armed itself, and the first real prompt (38/208) hung up straight away — Evolution, back in an empty room and taking no damage, hung up again in a second. Now nothing's decided until the first HP prompt after logging in: back in under the line, it stays (and re-arms once HP is back over it); falling another 10% still hangs up.
-- **The spell tuner stops costing kills.** It tries a party caster on a weaker spell to save mana, then judges it — after 6 kills of that monster, however long that took. Revolution's trial on blood skeletons ran 28 minutes with kills at 3.5 s against 1.3 s. Now a trial that's clearly slower after 2 kills is called off there; a weaker spell is kept only if kills are within 15% (+0.3 s, was +1 s — at 1.3 s kills that let 2.5 s through); and one that lost isn't tried again for 6 hours (was 30 minutes).
+- **Coming back in after a low-HP hang-up doesn't hang up again.** Reconnecting, the hang-up check judged the HP it still had from before the hang-up (full), armed itself, and the first real prompt (38/208) hung up straight away — another character, back in an empty room and taking no damage, hung up again in a second. Now nothing's decided until the first HP prompt after logging in: back in under the line, it stays (and re-arms once HP is back over it); falling another 10% still hangs up.
+- **The spell tuner stops costing kills.** It tries a party caster on a weaker spell to save mana, then judges it — after 6 kills of that monster, however long that took. The druid's trial on blood skeletons ran 28 minutes with kills at 3.5 s against 1.3 s. Now a trial that's clearly slower after 2 kills is called off there; a weaker spell is kept only if kills are within 15% (+0.3 s, was +1 s — at 1.3 s kills that let 2.5 s through); and one that lost isn't tried again for 6 hours (was 30 minutes).
 
 ## 0.8.138
 
-- **Leading, the party walks as fast as MegaMUD's.** Every time our own followers walked in behind us ("Buddy walks into the room…"), MudPilot looked at the room again and waited for it before the next step — about a third of a second, every step. Evolution leading the Overgrown Trail on MudPilot took 2.2 s a step against MegaMUD's 1.75 s: 698 rooms an hour against 1,177, and 284k/hr against 426k for the party. Party members arriving no longer cause a look; monsters and other players still do.
+- **Leading, the party walks as fast as MegaMUD's.** Every time our own followers walked in behind us ("A paladin walks into the room…"), MudPilot looked at the room again and waited for it before the next step — about a third of a second, every step. Another character leading the Overgrown Trail on MudPilot took 2.2 s a step against MegaMUD's 1.75 s: 698 rooms an hour against 1,177, and 284k/hr against 426k for the party. Party members arriving no longer cause a look; monsters and other players still do.
 
-- **No more attack-spell loop.** Re-sending an attack spell (attack last re-attacks when someone joins the fight) makes the game print *Combat Off* then *Combat Engaged*. MudPilot took that *Combat Off* for the end of the fight and sent the spell again — which toggled it again: Evolution sent `swar` 5 times for one bat. A *Combat Off* right after our own attack went out is now just the toggle; the fight carries on.
-- **No casting into an empty room after a kill.** Right after something dies the monster list is from before the kill; MudPilot cast the area spell off it ("Your spell has no effect in this room!", 192 times in one of Evolution's runs). It now waits for the room to be shown again first.
+- **No more attack-spell loop.** Re-sending an attack spell (attack last re-attacks when someone joins the fight) makes the game print *Combat Off* then *Combat Engaged*. MudPilot took that *Combat Off* for the end of the fight and sent the spell again — which toggled it again: Another character sent `swar` 5 times for one bat. A *Combat Off* right after our own attack went out is now just the toggle; the fight carries on.
+- **No casting into an empty room after a kill.** Right after something dies the monster list is from before the kill; MudPilot cast the area spell off it ("Your spell has no effect in this room!", 192 times in one of another character's runs). It now waits for the room to be shown again first.
 
 - **Disband means disband for a minute.** Breaking a party up so someone else can lead used to be a race against auto-invite: the old leader invited everyone straight back. Now, after a disband you meant (typed by you, or a friend's `@do disband`), that character sends no automatic invites for 60 seconds, so the party can re-form under someone else. That covers invite-if-seen, re-invite after a reconnect, and comeback and rejoin invites. Invites you type, and an `@invite` someone asks for, still go. MudPilot's own disbands (to join someone) don't start the pause. MegaMUD's `@do disband party` works for this, and so does the new **`@disband`**.
 - **Send a path or loop to another MudPilot.** Paths tab → right-click a path → **Send to a party member…**. It goes by telepath (the game is the only link between your PCs): the name, start room, every step, and the commands on the way (search, dig, levers). It's split into short pieces numbered "2/5" and so on, each short enough not to wrap. The other MudPilot builds the loop only when the last piece is in, checks it against its own map, saves it in a "Shared" folder, and answers `{got loop 'name' - 42 steps}`. It's only taken from someone in their party or allowed to move them. The pieces are party-sync traffic, so they stay out of the conversation box.
-- **Conversation box: your answers, not the chatter.** 0.8.137 showed every @command and bot answer, including the MudPilots' own traffic: spell-tuning reports every fight (`@mpsync sk …`), the handshake (`@mpsync hi/me`, `{mpsync ok}`), `@rego`, `@invite`, `{AFK}`. That's hidden again by default. What you ask always shows, along with the answers: `/revolution @exp` by telepath, and now `.@level` said to the room too, with everyone's "(to you)" answers. View → "@ commands / bot answers" still shows everything.
+- **Conversation box: your answers, not the chatter.** 0.8.137 showed every @command and bot answer, including the MudPilots' own traffic: spell-tuning reports every fight (`@mpsync sk …`), the handshake (`@mpsync hi/me`, `{mpsync ok}`), `@rego`, `@invite`, `{AFK}`. That's hidden again by default. What you ask always shows, along with the answers: `/Name @exp` by telepath, and now `.@level` said to the room too, with everyone's "(to you)" answers. View → "@ commands / bot answers" still shows everything.
 
 ## 0.8.137
 
@@ -1848,12 +1850,12 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.136
 
-- **Lair pacing is off.** Waiting for the next lair to refill was costing far more than it gained: Revolution PVE spent about 4½ hours of Oct 31 standing at sentry lairs that would have been full by the next lap. It's switched off in the code, whatever each profile's setting says, until we come back to it.
-- **A party member is never "another scripter".** Right after a restart Miserable said "Letting Revolution come round" and waited for his own partner: the party list was empty for a moment, so Revolution counted as a stranger clearing the lairs ahead. Friends are skipped now: anyone in the party now or in the last half hour, MudPilot partners, and your friends and remote-control list.
+- **Lair pacing is off.** Waiting for the next lair to refill was costing far more than it gained: A PVE follower spent about 4½ hours of Oct 31 standing at sentry lairs that would have been full by the next lap. It's switched off in the code, whatever each profile's setting says, until we come back to it.
+- **A party member is never "another scripter".** Right after a restart the mage said "Letting the druid come round" and waited for his own partner: the party list was empty for a moment, so the druid counted as a stranger clearing the lairs ahead. Friends are skipped now: anyone in the party now or in the last half hour, MudPilot partners, and your friends and remote-control list.
 
 ## 0.8.135
 
-- **In the fight even when you can't hurt it.** Blood skeletons are magical and have spell immunity 20, so nothing Evolution has (swarm is level 12) can damage them. Now:
+- **In the fight even when you can't hurt it.** Blood skeletons are magical and have spell immunity 20, so nothing another character has (swarm is level 12) can damage them. Now:
   - If a spell would hurt the monster but you lack the mana, MudPilot casts it anyway.
   - If nothing would hurt it and you're in a party, it casts a spell anyway so you're in the fight and get your share of the kill: the spell you set to 0 mana first, then an area spell, then the cheapest. Alone, it doesn't waste the round.
   - Your own mana cost (Game Data → Spells) no longer gets lost when the game's spell list names the real cost.
@@ -1862,10 +1864,10 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.134
 
-- **No more lost rounds after a bless.** A bless cast mid-fight (skin, star…) stops the attack spell the game was repeating, but MudPilot thought it was still going. Evolution stood there being hit, "No attack of ours for 8–15 s while being hit", 188 times in one day. The attack now goes straight back in after the bless, as it already does after a heal.
-- **Lair pacing uses your real lap time.** The sentries fix judged a lap at about 5 s a room. Evolution's real laps took 0.8–1.5 min with the fights, so he still stopped at every sentry lair, and his rate fell from 332k/hr to 163k/hr. Pacing now goes by how long your recent laps actually took.
+- **No more lost rounds after a bless.** A bless cast mid-fight (skin, star…) stops the attack spell the game was repeating, but MudPilot thought it was still going. Another character stood there being hit, "No attack of ours for 8–15 s while being hit", 188 times in one day. The attack now goes straight back in after the bless, as it already does after a heal.
+- **Lair pacing uses your real lap time.** The sentries fix judged a lap at about 5 s a room. Another character's real laps took 0.8–1.5 min with the fights, so he still stopped at every sentry lair, and his rate fell from 332k/hr to 163k/hr. Pacing now goes by how long your recent laps actually took.
 - **@goto by name, no room numbers.** `@goto bank of godfrey`, `@goto tree house`: the Goto list's names (your Rooms.md places, path ends, MME's shops and NPCs) are checked first, then room names and monsters as before. One place goes there, and the same name in several rooms goes to the nearest. Several different places get a reply listing them so you can say which. The Goto window still shows the numbers.
-- **Alignment gates know your alignment.** Buddy (Good) got "No walkable route — blocked by the Temple Foyer (Alignment: Saint to Seedy)". MudPilot learns alignments from `who`, but it skipped your own line, so it never knew yours and every alignment gate looked shut. It now reads your own line (a blank one is Neutral). When a route is blocked only by an alignment gate and your alignment isn't known, it sends `who` and tries the route again.
+- **Alignment gates know your alignment.** A paladin (Good) got "No walkable route — blocked by the Temple Foyer (Alignment: Saint to Seedy)". MudPilot learns alignments from `who`, but it skipped your own line, so it never knew yours and every alignment gate looked shut. It now reads your own line (a blank one is Neutral). When a route is blocked only by an alignment gate and your alignment isn't known, it sends `who` and tries the route again.
 - **The dragon key, made automatically.** The Iceforge needs a dragon key, and it isn't a quest item: you put a white, black, green, blue and red fang in the slot at the Unholy Temple (3/606) with the room clear. MudPilot now reads recipes like this from MME. When a walk needs the key it:
   1. Asks the party for the key, then for each fang. Anyone who has one hands it over.
   2. Farms the rest by looping the dragon serpent lairs and the prismatic dragon's room (3/560, 586, 588, 591, 593, 594, 595), fighting everything and picking the fangs up.
@@ -1873,25 +1875,25 @@ Fixes from a full bug sweep of the code:
   4. Carries on to where you were going.
   If the key turns up along the way, the farming stops. After 45 minutes without a fang, it stops and says so.
 - **The bottom bar says why it isn't going.** When MudPilot won't do what you asked ("Not walking … you need a dragon key"), the full reason now shows in orange on the bottom bar until you ask for something else. Before, it was cut off after 26 characters.
-- **A key nobody knows where to get: ask the party first.** Buddy's Go to the Iceforge stopped at "can't fetch dragon key automatically", because MME lists nowhere to get one, without asking anyone. Now MudPilot asks the party with @have. Whoever has one is asked to hand it over and the walk carries on. If nobody has one, it stops and says so.
-- **"Waiting for Evolution" doesn't linger.** The status bar kept showing the leader's old wait for a member to rest up long after the walk had stopped. Stopping clears it, and it only shows while walking.
-- **@status says what it's waiting for.** Buddy sat waiting for Evolution to rest up, and @status didn't say so. It now names the wait: a member resting up (with their HP and mana), someone joining, a lair refilling, another scripter, a door, or a trap being disarmed.
-- **Whose party window is it?** Several MudPilots' party windows can be open on one screen, and Miserable's sat over Buddy's looking like Buddy's party. The window's title and footer now name the character ("Party (Buddy)", "Buddy's party · 3 in party").
+- **A key nobody knows where to get: ask the party first.** A paladin's Go to the Iceforge stopped at "can't fetch dragon key automatically", because MME lists nowhere to get one, without asking anyone. Now MudPilot asks the party with @have. Whoever has one is asked to hand it over and the walk carries on. If nobody has one, it stops and says so.
+- **"Waiting for another character" doesn't linger.** The status bar kept showing the leader's old wait for a member to rest up long after the walk had stopped. Stopping clears it, and it only shows while walking.
+- **@status says what it's waiting for.** A paladin sat waiting for another character to rest up, and @status didn't say so. It now names the wait: a member resting up (with their HP and mana), someone joining, a lair refilling, another scripter, a door, or a trap being disarmed.
+- **Whose party window is it?** Several MudPilots' party windows can be open on one screen, and the mage's sat over a paladin's looking like a paladin's party. The window's title and footer now name the character ("Party (a paladin)", "A paladin's party · 3 in party").
 - **The party's trap-disarmer does the traps.** Each MudPilot now reads its Traps skill from 'st' and shares it over party sync. At a trapped exit, if a party member standing in the room is better at traps than the leader, the leader sends them "@do disarm trap <dir>". They disarm it and report back ("{trap north disarmed}" or "not disarmed"), and the leader waits for that before walking on. A failure gets another try, then the party goes through, the same rule as disarming it yourself. MME doesn't list how hard each trap is, so "better" means the higher Traps skill.
-- **@have checks the pack first when it may have changed.** Buddy gave Revolution a log raft, asked "@have log raft", and got "no": Revolution answered from the inventory he'd read before the raft arrived. So Buddy bought and handed out another, twice for each of them. Now, if anything has come or gone since the last inventory look (handed over, picked up, bought, given, dropped), MudPilot reads it again before answering.
-- **@have answers the same everywhere.** Evolution said "{yes: 2}" where Revolution said "{yes: 2 log raft}", because his inventory listing had wrapped between "2" and "log raft". Wrapped lines are joined now, so both say "yes: 2 log raft".
+- **@have checks the pack first when it may have changed.** A paladin gave the druid a log raft, asked "@have log raft", and got "no": The druid answered from the inventory he'd read before the raft arrived. So a paladin bought and handed out another, twice for each of them. Now, if anything has come or gone since the last inventory look (handed over, picked up, bought, given, dropped), MudPilot reads it again before answering.
+- **@have answers the same everywhere.** Another character said "{yes: 2}" where the druid said "{yes: 2 log raft}", because his inventory listing had wrapped between "2" and "log raft". Wrapped lines are joined now, so both say "yes: 2 log raft".
 - **Room search on the map window, labelled.** The pop-up map's search box was marked only with a 🔍 icon. It's now labelled "Find room". Type "17 1626", "17/1626", a room name, a place or a monster and press Enter: the map shows the room without walking. Double-click it (or the Go to button) to walk there.
-- **Never walks into a closed gate or door.** Buddy's Go to the Tree House went through the Slum Street Rusted Gate (1/1169 east), which nobody can pick or bash, and sent "e" into "The gate is closed!" about 80 times. Doors that nothing opens now cost 60 steps in planning, so routes go round them when there's any other way (the Great Pyramid's timed doors still work). And MudPilot never walks into a door shown closed until the game says it opened: it tries "open" (or pick or bash), and after about 2 minutes it goes round or stops and says why.
+- **Never walks into a closed gate or door.** A paladin's Go to the Tree House went through the Slum Street Rusted Gate (1/1169 east), which nobody can pick or bash, and sent "e" into "The gate is closed!" about 80 times. Doors that nothing opens now cost 60 steps in planning, so routes go round them when there's any other way (the Great Pyramid's timed doors still work). And MudPilot never walks into a door shown closed until the game says it opened: it tries "open" (or pick or bash), and after about 2 minutes it goes round or stops and says why.
 - **Game Data → Spells: click a spell to see what it does.** Level, mana, what it targets, damage or strength at your level, how long it lasts, what resists it, its effects, and where it's learned.
 - **Your own mana cost per spell.** Select a spell and click "Set mana cost…" (or double-click it). Power-levelling: set a little character's spell to 0 and it casts anyway, so it engages and earns its share even though the spell never goes off. "MME's cost" puts it back, and a * in the Mana column marks your own costs.
 
 ## 0.8.133
 
-- **Friendly fire: no more false hang-ups.** 0.8.131 and 0.8.132 hung Miserable, Revolution and Buddy up on each other. Every case was a false alarm: a party member's area spell ("moves to attack everyone in the room") or a heal ("Revolution casts greater mend on you, healing 26 damage!" — the word "damage" is in a heal). From a party member, only "moves to attack you" or a hit on you "for N damage" that isn't a heal counts now. A stranger healing or curing you no longer counts as an attack either. Checked against every line of tonight's traces (about 218,000): no false hang-ups.
+- **Friendly fire: no more false hang-ups.** 0.8.131 and 0.8.132 hung the mage, the druid and a paladin up on each other. Every case was a false alarm: a party member's area spell ("moves to attack everyone in the room") or a heal ("The druid casts greater mend on you, healing 26 damage!" — the word "damage" is in a heal). From a party member, only "moves to attack you" or a hit on you "for N damage" that isn't a heal counts now. A stranger healing or curing you no longer counts as an attack either. Checked against every line of tonight's traces (about 218,000): no false hang-ups.
 
 ## 0.8.132
 
-- **Fix: a party member's area spell isn't friendly fire.** 0.8.131 hung up on "Revolution moves to attack everyone in the room.", which is his area spell and never hits the party. Miserable and Revolution hung each other up. Only an attack aimed at you counts now.
+- **Fix: a party member's area spell isn't friendly fire.** 0.8.131 hung up on "The druid moves to attack everyone in the room.", which is his area spell and never hits the party. The mage and the druid hung each other up. Only an attack aimed at you counts now.
 - **Someone else scripting your loop.** Sharing rooms with them is fine, since your area spell takes most of each room. What costs you is trailing them into lairs they cleared a moment ago. MudPilot now notes where other players are seen. When a lair that should be full is empty and one of them was just in it, twice within 5 minutes while you lead a loop:
   - **Just ahead** (they were there under a minute ago): no lair-pacing stops until you catch up and share their rooms.
   - **Further ahead:** rest until they come round to you (up to 4 min, Settings → Health → Lairs), then carry on ahead of them.
@@ -1901,34 +1903,34 @@ Fixes from a full bug sweep of the code:
 ## 0.8.131
 
 - **Auto-get in Game Data → Items, like MegaMUD.** Select items (Ctrl/Shift for several) and click Auto-get, Auto-get up to… (pick up until you have N), Never get, or Normal. Double-click toggles auto-get. A Get column shows each item's setting, and typing "auto" in Find lists the items you auto-get. It's the same list as Settings → Loot → Item rules. Right-clicking an item on the game screen also offers "Always pick up …".
-- **Full means full.** At 100% encumbrance (Evolution: 3024/3024) MudPilot kept trying every pile of gold ("picked up 0 gold crown"). It now leaves coins alone until there's room again.
-- **Pick the lock first.** If your picklocks cover what a door needs (e.g. "[41 picklocks/strength]" and you have 60), MudPilot picks it first: before using a key and before bashing. Miserable PVE bashed doors it could pick, even with Pick locks ticked.
+- **Full means full.** At 100% encumbrance (another character: 3024/3024) MudPilot kept trying every pile of gold ("picked up 0 gold crown"). It now leaves coins alone until there's room again.
+- **Pick the lock first.** If your picklocks cover what a door needs (e.g. "[41 picklocks/strength]" and you have 60), MudPilot picks it first: before using a key and before bashing. A PVE leader bashed doors it could pick, even with Pick locks ticked.
 - Right-clicking a player on the game screen can now mark them **Friend**.
 - **Friendly fire hangs up, and nothing else changes.** If someone in your party attacks you, MudPilot hangs up, like any other PvP hit (NoHang still overrides it). They stay a friend and keep their @ permissions: in a party it's nearly always an accident.
 - **Friend in Game Data means friend.** A player marked Friend in Game Data → Players is never a PvP target, whatever they were before.
 
 ## 0.8.130
 
-- **Never attacks its own party leader.** When Evolution reconnected, the party reshuffled and for a moment Revolution wasn't on Buddy's party list. "Revolution casts greater healing on Evolution!" was then read as Revolution attacking Evolution, and Buddy went after Revolution ("PvP: attacking Revolution"). Now a cast only counts as an attack when it does damage, and MudPilot never picks a PvP fight with a friend: anyone in the party now or in the last half hour, your leader, a MudPilot partner, or anyone on your PvP friends or remote-control list. A target that turns out to be a friend is dropped.
+- **Never attacks its own party leader.** When another character reconnected, the party reshuffled and for a moment the druid wasn't on a paladin's party list. "The druid casts greater healing on another character!" was then read as the druid attacking another character, and a paladin went after the druid ("PvP: attacking the druid"). Now a cast only counts as an attack when it does damage, and MudPilot never picks a PvP fight with a friend: anyone in the party now or in the last half hour, your leader, a MudPilot partner, or anyone on your PvP friends or remote-control list. A target that turns out to be a friend is dropped.
 
 ## 0.8.129
 
-- **Attack last answers everyone.** Re-attacks were spaced 1.5 s apart, so when Evolution joined a second after Buddy, Revolution never answered him and wasn't the last to attack for about half the kills. Now every member who joins gets an answer straight away — but at most 5 re-attacks in any one round, so two characters that both have attack last on can't keep answering each other. And the *Combat Off* / *Combat Engaged* a re-attack shows is no longer taken as the fight ending (it was clearing who had already been answered).
+- **Attack last answers everyone.** Re-attacks were spaced 1.5 s apart, so when another character joined a second after a paladin, the druid never answered him and wasn't the last to attack for about half the kills. Now every member who joins gets an answer straight away — but at most 5 re-attacks in any one round, so two characters that both have attack last on can't keep answering each other. And the *Combat Off* / *Combat Engaged* a re-attack shows is no longer taken as the fight ending (it was clearing who had already been answered).
 - **No lair pacing where you lap faster than the regen.** In the dark-elf sentries (about a 30 s regen, 10 rooms at about a round each) every lair is full again by the next lap, but MudPilot kept stopping because the next lair "refills in 7 s". It now paces only when a lap is shorter than the lair's regen.
 - **Lair pacing back as it was.** 0.8.128 only paced when you were below your rest settings; that walks you into a lair before it has refilled, and its spawn is lost for the lap. Waiting is time you spend anyway, so it meditates through it again (unless you're full).
 
 ## 0.8.128
 
-- **Attack last means attack, then attack again.** Revolution: "it's waiting for others to attack first — I want it to attack immediately, then attack again if someone attacks after me." Attack last no longer holds the attack back: it attacks at once, and when a party member joins the fight after it ("Evolution moves to attack …"), it sends its attack again — once per member per fight — so it's the last to attack and the monster stays on it. (The "wait up to" setting is gone.)
-- **No meditating for a lair when you're nearly full.** Waiting for the next lair to refill sat Revolution down to meditate at 93% mana. Lair pacing now only stops you when you're below your rest settings anyway (Rest below HP % / MA %); otherwise it walks on.
+- **Attack last means attack, then attack again.** The druid: "it's waiting for others to attack first — I want it to attack immediately, then attack again if someone attacks after me." Attack last no longer holds the attack back: it attacks at once, and when a party member joins the fight after it ("Another character moves to attack …"), it sends its attack again — once per member per fight — so it's the last to attack and the monster stays on it. (The "wait up to" setting is gone.)
+- **No meditating for a lair when you're nearly full.** Waiting for the next lair to refill sat the druid down to meditate at 93% mana. Lair pacing now only stops you when you're below your rest settings anyway (Rest below HP % / MA %); otherwise it walks on.
 
 ## 0.8.127
 
-- **No more invite and @where spam.** Waiting to rejoin its leader (after a restart or the leader coming back), a follower asked '@invite' every 15 s even when the leader was a map away — Buddy, dead in the temple, asked Revolution over and over and got "not inviting yet: you're not in my room" each time, plus an @where every minute. Now it asks for an invite only when the leader is in its room (straight away, then at most every 30 s), and asks @where at most every 3 minutes — and not at all while it can't walk to them (dead, or Hands off).
+- **No more invite and @where spam.** Waiting to rejoin its leader (after a restart or the leader coming back), a follower asked '@invite' every 15 s even when the leader was a map away — a paladin, dead in the temple, asked the druid over and over and got "not inviting yet: you're not in my room" each time, plus an @where every minute. Now it asks for an invite only when the leader is in its room (straight away, then at most every 30 s), and asks @where at most every 3 minutes — and not at all while it can't walk to them (dead, or Hands off).
 
 ## 0.8.126
 
-- **A power cut can't lose your login any more.** `app.json` (which profile to open) was rewritten on every settings save, straight onto the disk; a power cut on Revolution's PC left it as 25 zero bytes, MudPilot opened a blank Default profile — no login, no password, no realm or MajorMUD answers. Now it's only written when the profile changes, and like the profile itself it goes to a temp file, is flushed to the disk and swapped in — the old file or the new one, never nothing. And if it's ever unreadable, MudPilot opens the profile you saved most recently (with a login) instead of Default.
+- **A power cut can't lose your login any more.** `app.json` (which profile to open) was rewritten on every settings save, straight onto the disk; a power cut on the druid's PC left it as 25 zero bytes, MudPilot opened a blank Default profile — no login, no password, no realm or MajorMUD answers. Now it's only written when the profile changes, and like the profile itself it goes to a temp file, is flushed to the disk and swapped in — the old file or the new one, never nothing. And if it's ever unreadable, MudPilot opens the profile you saved most recently (with a login) instead of Default.
 
 ## 0.8.125
 
@@ -1936,16 +1938,16 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.124
 
-- **A leader doesn't go looking for a member who's restarting.** A member that @stops the leader and logs off (a restart) comes back to the same room, so the leader stays put for them (up to 15 minutes, or until they follow again). The PVE leader used to set off to find Evolution; Buddy then logged back in where the party had been, walked alone through the dark elves to find it, and hung up on low HP.
+- **A leader doesn't go looking for a member who's restarting.** A member that @stops the leader and logs off (a restart) comes back to the same room, so the leader stays put for them (up to 15 minutes, or until they follow again). The PVE leader used to set off to find another character; a paladin then logged back in where the party had been, walked alone through the dark elves to find it, and hung up on low HP.
 
 ## 0.8.123
 
-- **A restart that can't connect keeps trying.** Opening by itself (a restart, auto-connect), a failed first connect showed a "Couldn't connect" box and stopped there — Buddy sat logged out after a restart. Now it's logged and retried every 60 s like a dropped line. Connecting by hand still shows the box.
+- **A restart that can't connect keeps trying.** Opening by itself (a restart, auto-connect), a failed first connect showed a "Couldn't connect" box and stopped there — a paladin sat logged out after a restart. Now it's logged and retried every 60 s like a dropped line. Connecting by hand still shows the box.
 
 ## 0.8.122
 
 - **A follower's restart doesn't strand the party in a lair room.** Restarting, a follower asked its leader to @stop first and then waited to be out of the (PvP) lair room — which the stopped party never left, so it stood there the full 6 minutes. Now it waits for the safe moment first, then asks the leader to @stop and closes 2 s later. And the PvP lair-room wait only applies while walking: standing still, it would never leave the room.
-- **A called-off comeback trip doesn't replace the loop.** Stopped by a member's @stop, the leader set off to find them; when they came back the trip was called off — and Rego then carried on with that little trip instead of the loop (the party Miserable stood idle at 17/1630). Rego now carries on with what it had before the search.
+- **A called-off comeback trip doesn't replace the loop.** Stopped by a member's @stop, the leader set off to find them; when they came back the trip was called off — and Rego then carried on with that little trip instead of the loop (the party the mage stood idle at 17/1630). Rego now carries on with what it had before the search.
 
 ## 0.8.121
 
@@ -1953,82 +1955,82 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.120
 
-- **No more invite circle.** In the Ancient Ruin, Revolution and Buddy each waited for the other to invite them: @invite both ways every 15 s, invites sent to Buddy from rooms away, and 18 disband/joins in one second. Now: @invite is answered only when they're in your room; someone asking you for an invite isn't your leader, so you stop waiting for theirs; "invite if seen" invites once as they show up, not every minute while they stand there; and "disband your own party first" gets one disband, not a burst.
-- **Stop ends the chase.** After Buddy's @summon and a Stop, Revolution set off for Buddy again in the same second (the rejoin), and again a minute later. Your Stop now ends all of it: comeback, rejoin, and going after anyone. For a minute after, someone walking off isn't chased either.
-- **Corpse gear goes back on, even the first time.** Revolution recovered his corpse and wore none of it for a couple of hours: MudPilot puts back what it remembers you wearing, and it hadn't seen him dressed since the update, so it remembered nothing. With nothing remembered, it now wears the armour that came out of the corpse (not weapons).
+- **No more invite circle.** In the Ancient Ruin, the druid and a paladin each waited for the other to invite them: @invite both ways every 15 s, invites sent to a paladin from rooms away, and 18 disband/joins in one second. Now: @invite is answered only when they're in your room; someone asking you for an invite isn't your leader, so you stop waiting for theirs; "invite if seen" invites once as they show up, not every minute while they stand there; and "disband your own party first" gets one disband, not a burst.
+- **Stop ends the chase.** After a paladin's @summon and a Stop, the druid set off for a paladin again in the same second (the rejoin), and again a minute later. Your Stop now ends all of it: comeback, rejoin, and going after anyone. For a minute after, someone walking off isn't chased either.
+- **Corpse gear goes back on, even the first time.** The druid recovered his corpse and wore none of it for a couple of hours: MudPilot puts back what it remembers you wearing, and it hadn't seen him dressed since the update, so it remembered nothing. With nothing remembered, it now wears the armour that came out of the corpse (not weapons).
 - **A party member who's strong enough bashes the door.** The chrome key door in the Ancient Ruin is bashable, but not on the leader's strength. MudPilots in the party now share their strength and picklocks; if someone in the party can bash or pick a door, the leader plans through it and asks them to bash it (only them), trying the door himself instead of bashing it for nothing. If they aren't in the room, it says so and waits for them.
-- **Attack last, every fight.** The party opened on the first monster in a room, then Revolution opened every next one himself (their attack on the first one still counted). Each fight now waits for the party again, and "Buddy moves to attack …" counts as them starting.
+- **Attack last, every fight.** The party opened on the first monster in a room, then the druid opened every next one himself (their attack on the first one still counted). Each fight now waits for the party again, and "A paladin moves to attack …" counts as them starting.
 - **Serenity (nity) stopped recasting every 15 s.** Its start line had been learned as "Dark Corridor" (a room name), so the effects list never showed it up. Bless start lines now come from the Messages file (like the end lines), and a room name is never learned as one. Mana-regen blesses are kept up all the time, not just when mana's low.
 - **Sleep at the end of the round.** Sleep only lasts until the round goes, so cast early it does nothing. Spells listed under Settings → Attack spells → *Cast late in the round* (default `slep`) are held for the last 2 s of the round.
 - **Conversation text size:** − and + buttons right above Find Next.
 - **Bash harder, and together.** A bashable door gets up to 20 bashes before MudPilot gives up (it was 3 — the Dark Passageway's door down, 8/433, '41 strength', 'won't open' after three unlucky rolls). Old saves still on 3 move to 20; your own number stays. Leading, the party's MudPilots standing in the room are asked to bash it too (4 each, every 20 s) — Settings switch `party_bash_help`.
 - **Planning a route doesn't stutter the window.** Go to plans in the background, but the planner hogged Python's lock — the window still caught up in jerks. It now steps aside every few milliseconds (worst window gap while planning: 42 ms → 20 ms).
-- **Short freezes are recorded.** The window-freeze log now also catches 1–8 s stalls (once per 30 s, no message), so a 2-second hitch on Revolution's PC shows exactly what held it up.
-- **The leader waits for everyone it invited.** "Buddy started to follow you." is the game saying they joined — that's what MudPilot goes by now (no 'par' needed). Until everyone invited has started to follow, the walk waits ("Waiting for Buddy to join", up to 40 s, @join resent as before) — a member who lagged out isn't left behind. And no @join is sent to someone already following.
-- **Reconnect every 60 s, for as long as MudPilot is open.** After a dropped line (an internet outage, a board restart) MudPilot used to retry after 20 s, then 40, 80, 160, and every 5 minutes after that — when Dan's internet came back after 20 minutes, the PVE characters sat out another few minutes waiting for the next try. Now it's every 60 s, no back-off, until you close it; it logs straight in and carries on with the loop as before. Old saves still on the 20 s default move to 60 (`reconnect_delay`).
-- **Joining a party stops your own walk.** Buddy joined Revolution's party with a Go to still running and ran off on it. "You are now following …" now stops any Go to or loop of your own, and while you're following someone, Rego (yours or their @rego) won't start a trip or old loop of your own — the leader walks.
+- **Short freezes are recorded.** The window-freeze log now also catches 1–8 s stalls (once per 30 s, no message), so a 2-second hitch on the druid's PC shows exactly what held it up.
+- **The leader waits for everyone it invited.** "A paladin started to follow you." is the game saying they joined — that's what MudPilot goes by now (no 'par' needed). Until everyone invited has started to follow, the walk waits ("Waiting for a paladin to join", up to 40 s, @join resent as before) — a member who lagged out isn't left behind. And no @join is sent to someone already following.
+- **Reconnect every 60 s, for as long as MudPilot is open.** After a dropped line (an internet outage, a board restart) MudPilot used to retry after 20 s, then 40, 80, 160, and every 5 minutes after that — when the author's internet came back after 20 minutes, the PVE characters sat out another few minutes waiting for the next try. Now it's every 60 s, no back-off, until you close it; it logs straight in and carries on with the loop as before. Old saves still on the 20 s default move to 60 (`reconnect_delay`).
+- **Joining a party stops your own walk.** A paladin joined the druid's party with a Go to still running and ran off on it. "You are now following …" now stops any Go to or loop of your own, and while you're following someone, Rego (yours or their @rego) won't start a trip or old loop of your own — the leader walks.
 
 ## 0.8.119
 
-- **@join just joins.** No "{joining Revolution}" telepath back — it joins and checks the party (`par`).
-- **A follower stops when it finds its leader.** Buddy walked into Revolution on the way to where Revolution had said he was, got the invite — and walked on past him. Walking to someone and they're right here: stop.
+- **@join just joins.** No "{joining the druid}" telepath back — it joins and checks the party (`par`).
+- **A follower stops when it finds its leader.** A paladin walked into the druid on the way to where the druid had said he was, got the invite — and walked on past him. Walking to someone and they're right here: stop.
 - **The leader checks the party when someone joins** — a `par`, and the walk waits a moment for it, before running off.
-- **Followers don't start a party of their own after a restart.** Buddy came back and invited Revolution (its leader) — which made Buddy a party leader, so every 'join Revolution' got "You must disband your own party first!" and the two kept inviting each other. A follower's restart now gathers nobody, MudPilot never invites the leader it follows, and "disband your own party first" after a join → disband, then join.
+- **Followers don't start a party of their own after a restart.** A paladin came back and invited the druid (its leader) — which made a paladin a party leader, so every 'join the druid' got "You must disband your own party first!" and the two kept inviting each other. A follower's restart now gathers nobody, MudPilot never invites the leader it follows, and "disband your own party first" after a join → disband, then join.
 
 ## 0.8.118
 
-- **@party go hole takes the whole party through.** Revolution said '@party go hole' and went; Buddy and Evolution stood still (a follower's @party only sent 'par'), the party broke, they sent '@comeback 2/1306' and Revolution walked back down for them. Now a follower does the command its leader @party's (never an @command — same rule as @do), and for 20 s after, the party breaking is expected: nobody sends or acts on @comeback. On the other side they ask to be invited back and rejoin.
-- **Item blesses swap the weapon.** Buddy's corrosion bless sends 'use longsword' — with the longbow out: "You do not have shimmering longsword equipped." It now equips the longsword, uses it, and puts the longbow back (as '#sl' does).
+- **@party go hole takes the whole party through.** The druid said '@party go hole' and went; a paladin and another character stood still (a follower's @party only sent 'par'), the party broke, they sent '@comeback 2/1306' and the druid walked back down for them. Now a follower does the command its leader @party's (never an @command — same rule as @do), and for 20 s after, the party breaking is expected: nobody sends or acts on @comeback. On the other side they ask to be invited back and rejoin.
+- **Item blesses swap the weapon.** A paladin's corrosion bless sends 'use longsword' — with the longbow out: "You do not have shimmering longsword equipped." It now equips the longsword, uses it, and puts the longbow back (as '#sl' does).
 - **A dry way when the party has no raft.** Rafts are heavy and the followers usually don't carry one: with a party, a Go to goes round the water — up to about twice as far — instead of across it, even if you have a raft yourself.
 - **PvP: a restart doesn't log you out in a lair room.** It waits (up to 6 min) till the walk is out of a regen room.
 
-- **A follower doesn't walk off on its own after a restart.** Miserable came back while Revolution lay dead in the temple, couldn't get to him (the temple's alignment gate), and went off looping the Glades solo. What a follower was walking now waits until it's back in its leader's party; never back in → it stays put and Rego carries on when you say.
+- **A follower doesn't walk off on its own after a restart.** The mage came back while the druid lay dead in the temple, couldn't get to him (the temple's alignment gate), and went off looping the Glades solo. What a follower was walking now waits until it's back in its leader's party; never back in → it stays put and Rego carries on when you say.
 - **After a death MudPilot never walks by itself.** No rejoin, comeback, errand, Rego or resuming a loop — back to the gear naked and solo it just dies again. It stays put ("Died — waiting for you"), even through a restart, until someone starts a walk: you (Go to, Loop, Rego in the window) or a friend's @goto / @summon / @comeback / @loop / @rego.
 - **Corpse recovered → the floor too.** On PvP some of your things land outside the corpse every time; nearly everything on the floor of the corpse room is yours. After "You have recovered the corpse of …" MudPilot looks, picks up everything on the floor except copper farthings and silver nobles, then reads the pack and puts your gear back on.
-- **@do never passes an @command on.** `@do /Buddy @goto …`, `@do say @rego`, `@do .@stop` and the like are refused (as MegaMUD does): otherwise anyone a friend trusts — an enemy you happen to share a friend with — could steer everyone who trusts that friend. Ordinary @do (go portal, eq, use, tel …) works as before.
+- **@do never passes an @command on.** `@do /a paladin @goto …`, `@do say @rego`, `@do .@stop` and the like are refused (as MegaMUD does): otherwise anyone a friend trusts — an enemy you happen to share a friend with — could steer everyone who trusts that friend. Ordinary @do (go portal, eq, use, tel …) works as before.
 - **Room numbers with a space:** `@goto 17 1626` and `@comeback 17 1626` (also `17,1626`, `map 17 room 1626`, and `17/1626` as before).
 - **@death** — the last 3 deaths, from the 'Recent Deaths' rows at the bottom of `pro`: when, what killed it, and where ("10/20/2026 6:20 AM grimhound at Swamp of Tharollok, Small Path (13/2925) | …").
 
 ## 0.8.117
 
-- **Go to the dark-elf prison with a low-level party.** Revolution with Buddy (15) and Evolution (20): "the only way is through the Negative Power Plane — members of the party aren't big enough". Not true — there's a way on their level through the Black Steel Gate (the gate key, or a bash), but the 'too small' check ran before the way with keys was tried. Now the way with keys comes first; 'too small' only when there really is no way on the party's level.
+- **Go to the dark-elf prison with a low-level party.** The druid with a paladin (15) and another character (20): "the only way is through the Negative Power Plane — members of the party aren't big enough". Not true — there's a way on their level through the Black Steel Gate (the gate key, or a bash), but the 'too small' check ran before the way with keys was tried. Now the way with keys comes first; 'too small' only when there really is no way on the party's level.
 
 ## 0.8.116
 
-- **Spell efficiency doesn't wander down to the weakest spell.** On purple worms Revolution (set to let MudPilot decide) went soul rip → soulstrike → divine fury → god's wrath → holy force → godstrike, each 'barely slower' than the one before. Now a weaker spell is kept only if kills stay within 15% of the strongest spell's, and never more than two spells below it.
-- **Attack last waits in every room.** Walking from one worm room into the next, the last room's fight still counted — Revolution opened the new fight himself. Each room now has its own wait for the party.
+- **Spell efficiency doesn't wander down to the weakest spell.** On purple worms the druid (set to let MudPilot decide) went soul rip → soulstrike → divine fury → god's wrath → holy force → godstrike, each 'barely slower' than the one before. Now a weaker spell is kept only if kills stay within 15% of the strongest spell's, and never more than two spells below it.
+- **Attack last waits in every room.** Walking from one worm room into the next, the last room's fight still counted — the druid opened the new fight himself. Each room now has its own wait for the party.
 
-- **A follower back with its leader has nothing left over to Rego.** After a restart Buddy and Evolution walked to Revolution, rejoined — and still showed "Stopped — Rego carries on to 1/2342": an @rego would have sent them back to where Revolution had been. Cleared once they're back in the party.
+- **A follower back with its leader has nothing left over to Rego.** After a restart a paladin and another character walked to the druid, rejoined — and still showed "Stopped — Rego carries on to 1/2342": an @rego would have sent them back to where the druid had been. Cleared once they're back in the party.
 
 ## 0.8.115
 
-- **Spells that can actually hurt a magical monster.** The prismatic dragon is "Magical 2" in MME: only single-target spells of level 20+ (10 × its magic) hurt it, area spells always do. Evolution cast vine strike and stonestrike at the serpents and never touched the dragon, with blaze (level 20) in his book. Now every spell choice skips spells that can't hurt the target — the scripted spell, your spell for that monster, the opener, the automatic pick — and when none of yours can, MudPilot casts the best one you know that can (area spells included) and says so in the log.
+- **Spells that can actually hurt a magical monster.** The prismatic dragon is "Magical 2" in MME: only single-target spells of level 20+ (10 × its magic) hurt it, area spells always do. Another character cast vine strike and stonestrike at the serpents and never touched the dragon, with blaze (level 20) in his book. Now every spell choice skips spells that can't hurt the target — the scripted spell, your spell for that monster, the opener, the automatic pick — and when none of yours can, MudPilot casts the best one you know that can (area spells included) and says so in the log.
 - **Biggest threat first.** In the dragon's arena every serpent died before the dragon. With more than one monster, MudPilot now attacks the one worth the most exp first (Settings → Party → Priority → "Biggest threat first", on by default; "Attack which monster" counts from it).
 
 ## 0.8.114
 
-- **Route planning is about 100× faster, and remembered.** Go to Witch's Cave from the Blue Tower took minutes on Revolution's PC (the window stuck at the boatman and right after logging in): finding where to get a log raft planned a separate route to every shop and lair room that has one (391 searches), and the danger check asked the party for everyone's HP for every exit looked at (8 million times). Now two searches cover every candidate, the danger check works its key out once every 2 s, and a route is remembered for 10 minutes — the same Go to again takes 0.03 s instead of 1.6 s. Forgotten when the map or you change (a learned way, a wall, a door that wouldn't open, quest flags).
-- **Still fights, heals and runs while it plans.** Only walking and new Go tos wait for "Calculating route — one moment please…" (Dan: locking up like that in PvP is dangerous).
+- **Route planning is about 100× faster, and remembered.** Go to Witch's Cave from the Blue Tower took minutes on the druid's PC (the window stuck at the boatman and right after logging in): finding where to get a log raft planned a separate route to every shop and lair room that has one (391 searches), and the danger check asked the party for everyone's HP for every exit looked at (8 million times). Now two searches cover every candidate, the danger check works its key out once every 2 s, and a route is remembered for 10 minutes — the same Go to again takes 0.03 s instead of 1.6 s. Forgotten when the map or you change (a learned way, a wall, a door that wouldn't open, quest flags).
+- **Still fights, heals and runs while it plans.** Only walking and new Go tos wait for "Calculating route — one moment please…" (the author: locking up like that in PvP is dangerous).
 - **'go hole' in the wrong room — fixed.** Five Dragon's Teeth Hills rooms look exactly like 2/487, where the hole is; a walk that drifted onto one (2/193) typed 'go hole' over and over ("Your command had no effect."). Now: before a room's own command (go hole, go path…) in a room that looks like others, MudPilot checks the room number with `pro` first; and "Your command had no effect." right after a path's step means "not where the path thinks" — it checks where it is and plans from there. Walked through the hole on the practice server from five rooms, including the drifted case.
-- **A stopped Go to survives a restart, and @rego carries on with it.** Revolution was stopped on the way to the Bank of Godfrey by a follower's @stop, restarted, and sat 'Idle' — nothing to Rego, @rego found 'nothing to resume'. The stopped Go to is kept, Rego / @rego carries on to it, and the status says why it's parked: "Stopped (Buddy's @stop) — Rego carries on to 1/297" (and @status says it too).
+- **A stopped Go to survives a restart, and @rego carries on with it.** The druid was stopped on the way to the Bank of Godfrey by a follower's @stop, restarted, and sat 'Idle' — nothing to Rego, @rego found 'nothing to resume'. The stopped Go to is kept, Rego / @rego carries on to it, and the status says why it's parked: "Stopped (a paladin's @stop) — Rego carries on to 1/297" (and @status says it too).
 - **A restart during a rejoin carries it on** (a follower still on its way back to its leader).
-- **The leader never walks off without a lost member.** Evolution dropped out of the party; Revolution went where Evolution said he was, didn't find him, and 20 s later carried on to the Bank of Godfrey without him. Now: invited and still not back → ask `@where` again (3 times), then stop and wait ("Stopped: lost Evolution… Rego carries on without them").
-- **@where and @comeback send the right room number.** Evolution said 8/847 from 8/16 — a look-alike Hilltop Fortress courtyard. In a room that looks like others, a member checks the board's room number (`pro`) before answering `@where` or asking its leader to `@comeback`.
+- **The leader never walks off without a lost member.** Another character dropped out of the party; the druid went where another character said he was, didn't find him, and 20 s later carried on to the Bank of Godfrey without him. Now: invited and still not back → ask `@where` again (3 times), then stop and wait ("Stopped: lost another character… Rego carries on without them").
+- **@where and @comeback send the right room number.** Another character said 8/847 from 8/16 — a look-alike Hilltop Fortress courtyard. In a room that looks like others, a member checks the board's room number (`pro`) before answering `@where` or asking its leader to `@comeback`.
 
 ## 0.8.113
 
-- **A follower back from a restart walks to its leader before asking to rejoin.** 'invite' only works in the same room — Buddy and Evolution logged back in at 8/899 with Revolution at 8/16 and asked for an @invite 22 times ("You don't see buddy here."). Now: leader not in the room → `@where`, walk there, then `@invite` and `@rego`.
+- **A follower back from a restart walks to its leader before asking to rejoin.** 'invite' only works in the same room — a paladin and another character logged back in at 8/899 with the druid at 8/16 and asked for an @invite 22 times ("You don't see bob here."). Now: leader not in the room → `@where`, walk there, then `@invite` and `@rego`.
 
 ## 0.8.112
 
-- **Random drops: the Warped Asylum and the Caves of Chaos.** Exits that drop you in a random room of a range — the asylum (anywhere in 9/1183–1206, the cells' corridors into a random north cell), the uninvited Ancient Darkwood portal at quest stage 4 (anywhere in the Caves of Chaos) — can now be routed through when there's no other way. The walk takes the drop, finds out where it landed and plans on; in the asylum that's Dan's "n, s, n, s… until we see the old man" (5 drops on the practice server). Landing somewhere else in the range isn't counted as being knocked off the path. Every other route is planned exactly as before.
+- **Random drops: the Warped Asylum and the Caves of Chaos.** Exits that drop you in a random room of a range — the asylum (anywhere in 9/1183–1206, the cells' corridors into a random north cell), the uninvited Ancient Darkwood portal at quest stage 4 (anywhere in the Caves of Chaos) — can now be routed through when there's no other way. The walk takes the drop, finds out where it landed and plans on; in the asylum that's the author's "n, s, n, s… until we see the old man" (5 drops on the practice server). Landing somewhere else in the range isn't counted as being knocked off the path. Every other route is planned exactly as before.
 - **Phoenix feather quest simulation** (`tests/sim_phoenix.py`): every leg planned for a party whose lowest member is level 15 — no vortex (they need level 20+), the old man and the shadow guard now reachable.
 
 ## 0.8.111
 
 - **Party window: a green ✓ after everyone running MudPilot** (you, and anyone whose party sync has been heard).
 - **Buttons and levers done once each, in the right room.** MME lists some steps twice (the scorpion temple's 'push onyx', the Graveyard's 'push button' from both sides) — doing one twice resets the sequence, so each step is done once, from the exit's own room when there's a choice: Go to the Mausoleum Entrance and the Temple Colonnade now get there. A door opened by a lever in another room (the Black Fortress gatehouse: the lever's in the hidden room to the south) gets the walk there and back, instead of pulling at nothing in the gatehouse.
-- **A follower whose leader comes back asks to rejoin.** When the leader you follow drops and comes back into the realm, MudPilot telepaths `/Leader @invite` at once (every 15 s, up to 5 minutes), joins on their invite and then sends `@rego` — Buddy stood in Revolution's room for 8 minutes waiting to be invited.
+- **A follower whose leader comes back asks to rejoin.** When the leader you follow drops and comes back into the realm, MudPilot telepaths `/Leader @invite` at once (every 15 s, up to 5 minutes), joins on their invite and then sends `@rego` — a paladin stood in the druid's room for 8 minutes waiting to be invited.
 - **Bash-only doors are walked through.** MME lists some doors with a key that doesn't exist ("Key: 1 [or 31 picklocks/strength]" — the Town Gates archway, 8/462 N): there's no key to fetch, so routes now go through and the door gets bashed or picked. `@goto bank of godfrey` from the Dark Corridor said "No walkable route".
 - **`@status` says what's jamming it up.** Idle after a Go to that couldn't go → `idle - No walkable route from … blocked by …`, and `@goto` answers with the reason when the route fails after it's read your inventory.
 - **Goto doesn't freeze the window any more.** The route is worked out in the background with "Calculating route — one moment please…" showing, instead of the window going white ("Not Responding") for up to 15 s. `@goto` from a party member plans the same way and answers when it's done.
@@ -2040,7 +2042,7 @@ Fixes from a full bug sweep of the code:
 - **Combat isn't broken off a monster you're killing.** The "nothing to kill here — break combat" rule (for the pyramid's stone sphinx, 0 exp and 9999 HP) also fired on the floating key MudPilot was there to kill. It's only for what can't be killed now.
 - **Stop/Rego on a key detour carries on to where you were going.** Goto the Pharoah needs the golden lion key, so MudPilot detours to 12/2005 for it; Stop and Rego on the way resumed only the detour — it got the key and stood there. Rego now goes on to the real destination (and fetches the key again if it's still needed).
 - **The Log tab stays where you scrolled.** Scrolled up to read something, new lines no longer pull it to the bottom; a button shows how many came in and jumps down when you click it.
-- **Stop stops resting too.** With nothing walking, Stop now means "stop resting": no auto rest (and no resting while waiting on the party) for 2 minutes, so you can take over — Buddy went on "Resting to full" through four Stops.
+- **Stop stops resting too.** With nothing walking, Stop now means "stop resting": no auto rest (and no resting while waiting on the party) for 2 minutes, so you can take over — a paladin went on "Resting to full" through four Stops.
 - **Timed lever gates: pull the levers, then run.** A gate opened by levers in other rooms (the mummy's crypt: levers in 1/1038 and 1/1044 open 1/1056 N) now gets each lever pulled in its own room, then a run to the gate — no stopping to fight or rest from the first lever until through. If it shut before we got there ("no exit in that direction"), back round the levers, up to 3 more times.
 
 ## 0.8.110
@@ -2051,7 +2053,7 @@ Fixes from a full bug sweep of the code:
 
 - **A spell that has no effect isn't cast again.** "Your spell has no effect on surf elemental." → that spell is never cast at that monster again — the automatic pick, your choice for that monster, the opener and pre-attack spells all skip it. PVE died dtch'ing a surf elemental every round from 537 HP down.
 - **No draining what can't be drained.** Drain heal (dtch) skips NonLiving monsters (elementals) as well as undead, and gives up on a monster when your HP keeps dropping across two drains.
-- **Stopped for a restart, rego still works.** A leader that a follower `@stop`ped before its own restart, and then restarted itself, keeps the loop for `@rego` (party Miserable sat idle after Revolution's @rego).
+- **Stopped for a restart, rego still works.** A leader that a follower `@stop`ped before its own restart, and then restarted itself, keeps the loop for `@rego` (party the mage sat idle after the druid's @rego).
 
 ## 0.8.108
 
@@ -2062,7 +2064,7 @@ Fixes from a full bug sweep of the code:
 - **Map search: room numbers and Go to.** Just a room number (`345`) finds that room on your map first, then on the others; `12/345` and names as before. **Go to** next to the box walks to the room you found.
 - **Click a room on the Map window** for a side panel: its name, number, area and exits, and every monster MME says can turn up there — its own lair list, the area's wandering groups, a boss's set room — with exp and HP; in your own room, what's standing there now. Click a monster for its MME sheet: HP, AC/DR, magic resistance, each attack (damage, how often, accuracy, what a hit casts), spells it casts, average damage a round, flags (undead, poison immunity, animal…), respawn time for set spawns, realm limit, drops with chances, your kills and what you've seen drop, and roughly how you'd do against it — with a button for the combat calculator. (MME has no level for monsters, or cash.)
 - **Party "about me" goes once.** Each MudPilot tells a teammate its stats once a session (a level-up has its own short message) — no more telepath every time a bless moved AC.
-- **"More ▾" on the Paths tab always shows** — in a narrow window the Go to / Loops / Paths buttons get squeezed instead (Revolution's showed only the arrow).
+- **"More ▾" on the Paths tab always shows** — in a narrow window the Go to / Loops / Paths buttons get squeezed instead (the druid's showed only the arrow).
 - **Pyramid level 3: no walking into doors.** On a "doors creak and thump" level, a door you can pick or bash is picked/bashed at once; only the [1000 picklocks] timer doors are waited for. PVE walked into 12/2046 E and 12/2031 W five times each (~10 s each) before picking them first try.
 - **Pyramid floating key: also when a Go to ends there.** Standing in the key room without the golden lion key (a Go to that ended there, or you walked in) now melees the floating key and grabs the key — it used to stand next to it.
 - **Scattered party members get picked up.** Leading a walk, a member who's still in the party but hasn't been with you for 30 s (and 3+ rooms) gets an @where, and MudPilot walks to them — no re-invite needed — then carries on with the trip. For the Caves of Chaos on the phoenix feather quest: everyone's found before heading on to Morukai. Settings: `party_missing_secs` (30; 0 = off).
@@ -2074,8 +2076,8 @@ Fixes from a full bug sweep of the code:
 ## 0.8.107
 
 - **An unanswered route prompt takes the safe way.** "The short way goes through Negative Power Plane — go through it?" now counts down: no answer in 10 s (you're away from the keys) = No — the safe way round, never through the area (and if that's the only way, it doesn't go).
-- **MudPilots in a party tell each other what they've got.** Level, class, max HP/mana, AC/DR and their best spell's damage go over party sync (`@mpsync me …`, when they team up and when it changes). The leader judges a lair by the party: the weakest member's HP is the line (a 52-HP Buddy died following into the orc barracks), and the party's combined damage counts — risky for one can be easy for three.
-- **Webbed Mine is asked about for everyone,** like the Negative Power Plane and Black Wasteland (Dan: rooms of wraith spiders — too much for a couple of level 45s, whatever the numbers say).
+- **MudPilots in a party tell each other what they've got.** Level, class, max HP/mana, AC/DR and their best spell's damage go over party sync (`@mpsync me …`, when they team up and when it changes). The leader judges a lair by the party: the weakest member's HP is the line (a 52-HP a paladin died following into the orc barracks), and the party's combined damage counts — risky for one can be easy for three.
+- **Webbed Mine is asked about for everyone,** like the Negative Power Plane and Black Wasteland (the author: rooms of wraith spiders — too much for a couple of level 45s, whatever the numbers say).
 - **Routes know the danger.** Every route — Go to, errands, fetches — keeps out of lairs whose full spawn would cost you 60%+ of your HP (the Webbed Mine Chamber's wraith spiders for two level-45s), and if the only way goes through one it says so first ("careful — the only way goes through 8 dangerous lairs, e.g. … up to 9 wraith spiders, ~1460 damage"). Settings: `route_danger_pct` (60; 0 = off).
 - **The cheapest way counts what it takes to get there.** A way that needs an item is weighed by what fetching it costs — a shop item is the walk to the shop, a rare drop is the extra kills (a 10% black star key ≈ 10 cultists). The flaming mammoths: buy a mine pass at the Miner's Guild and go down through Khazarad's mines, not the Black House door or the Old Mine jump.
 - **Everyone gets their own mine pass.** Item-gated exits (the Iron Mine entrance) count like rafts: the leader asks the party `@have mine pass` and buys one for whoever hasn't.
@@ -2084,8 +2086,8 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.106
 
-- **No bashing a door that can't be bashed.** "[or 100 picklocks]" with no strength in it isn't bashed (party Miserable took damage bashing the Black House door 3×), and it isn't picked without the picklocks for it. When only the key will do: ask the party (`@have black star key` → `@do give…`), pick it up if it's lying there, else hunt what drops it — at its lairs if it has no spawn room (dark cultists: the regen rooms round the door).
-- **Parties stay off chance jumps.** The Building Rooftops' `jump north` / `jump east` split Revolution off. Each chance jump counts as ~100 extra rooms for a party, so it takes the way a key opens (the Black House door, fetching the key) instead of the rooftops.
+- **No bashing a door that can't be bashed.** "[or 100 picklocks]" with no strength in it isn't bashed (party the mage took damage bashing the Black House door 3×), and it isn't picked without the picklocks for it. When only the key will do: ask the party (`@have black star key` → `@do give…`), pick it up if it's lying there, else hunt what drops it — at its lairs if it has no spawn room (dark cultists: the regen rooms round the door).
+- **Parties stay off chance jumps.** The Building Rooftops' `jump north` / `jump east` split the druid off. Each chance jump counts as ~100 extra rooms for a party, so it takes the way a key opens (the Black House door, fetching the key) instead of the rooftops.
 - **Best case… (Best spots).** Pick an area and click Best case…: the gear from anything in the game that would make the most exp/hr there, slot by slot — what you wear, what to wear instead, and where it comes from (shop, drop, chest, quest). It scores each item by kill speed (spells or weapon), damage taken and the resting that costs, against that area's monsters, and shows the rough exp/hr gain and the stat changes (Spellcasting, AC, DR, mana regen). Only items your class, race, level and alignment can use.
 
 ## 0.8.105
@@ -2103,10 +2105,10 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.104
 
-- **Each MudPilot window has its own dull colour** — the title bar (Windows 11) and a strip across the top: brown, plum, olive, tan, slate… picked from the data folder so the party, PVE and Buddy windows differ. Settings → General → Window colour to choose one.
+- **Each MudPilot window has its own dull colour** — the title bar (Windows 11) and a strip across the top: brown, plum, olive, tan, slate… picked from the data folder so the party, PVE and a paladin windows differ. Settings → General → Window colour to choose one.
 - **Touch a statue, look at once.** `touch statue`, `touch hammer` and other commands that call a monster up (from MME) are followed straight away by a look, and "…animates, and attacks!" / "…comes to life!" make it look too — it used to stand there until you pressed Enter.
-- **Fights what it can't see.** In a dark room, a monster that hits you or a party member ("The angry dark-elf sentry swings at Revolution…"), or that a party member moves to attack, is taken as being in the room and fought — it used to stand there.
-- **A follower stops its leader before an update.** Following someone else's party (Buddy with Revolution and Evolution on MegaMUD) when a restart comes: it telepaths the leader `@stop`, restarts, then asks `@invite`, joins, and sends `@rego` — they don't walk off and leave it behind. Gives up after 5 minutes (and says the leader may still be stopped).
+- **Fights what it can't see.** In a dark room, a monster that hits you or a party member ("The angry dark-elf sentry swings at the druid…"), or that a party member moves to attack, is taken as being in the room and fought — it used to stand there.
+- **A follower stops its leader before an update.** Following someone else's party (a paladin with the druid and another character on MegaMUD) when a restart comes: it telepaths the leader `@stop`, restarts, then asks `@invite`, joins, and sends `@rego` — they don't walk off and leave it behind. Gives up after 5 minutes (and says the leader may still be stopped).
 - **Search the map.** A search box on the Map tab and the pop-out map: a room name, `8/459`, a Rooms.md place, or a monster (shows where it spawns). Enter, pick a hit, the map centres there (yellow outline); double-click to walk.
 
 ## 0.8.103
@@ -2118,7 +2120,7 @@ Fixes from a full bug sweep of the code:
 ## 0.8.102
 
 - **Item spells are commands, like MegaMUD's `#etc`.** Every item that casts a spell with unlimited uses gets `#` + its initials: emerald-tipped crozier → `#etc`, large silvery cross → `#lsc`. Put one anywhere a spell goes (heal, attack, bless, typed: `#etc`, `#lsc orc`). MudPilot does the swap: takes off the off-hand item if the item is two-handed, equips it, uses it, then puts your weapon and off-hand item back — no message responses. Already holding it: just uses it. Wands and other limited-use items don't get one. After an `i`, the log lists the item spells you carry.
-- **Dark-Elf City through the Fungus Tunnel (7/1405).** Go to takes Dan's way in, not the Dragon's Teeth Hills one (no rusty iron key run either).
+- **Dark-Elf City through the Fungus Tunnel (7/1405).** Go to takes the author's way in, not the Dragon's Teeth Hills one (no rusty iron key run either).
 - **Detours aren't gangpathed.** "Detouring to … for …" stays in the log and is the answer to `@status` while it's on the errand — not broadcast to the whole gang.
 
 ## 0.8.101
@@ -2147,7 +2149,7 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.98
 
-- **The leader waits for its party after a restart.** On an update or reboot the leader used to run the loop solo before the followers were back in the realm (Miserable looped off without Buddy; you had to @summon by hand). Now it holds the loop and re-invites the party it had — inviting whoever's in the room, waiting for the rest — until they're back, up to the comeback timeout (5 min default), then carries on. Restart order no longer matters.
+- **The leader waits for its party after a restart.** On an update or reboot the leader used to run the loop solo before the followers were back in the realm (the mage looped off without a paladin; you had to @summon by hand). Now it holds the loop and re-invites the party it had — inviting whoever's in the room, waiting for the rest — until they're back, up to the comeback timeout (5 min default), then carries on. Restart order no longer matters.
 
 ## 0.8.97
 
@@ -2170,11 +2172,11 @@ Fixes from a full bug sweep of the code:
 - **No more "@mpsync st" telepaths.** Who's resting, their HP and mana are all in 'par' ("[H: 94%]R" resting, "M" meditating) — MudPilot reads it there. Only the one "@mpsync hi" per session is left.
 - **Eco looks after the little guy.** A monster that's hitting a party member is a fight, not something to walk past (a level-1 paladin behind a level-55 mage got beaten to the ground by an orc lieutenant). And once you've stopped — resting, meditating, held by an @wait — eco doesn't skip anything: what's hostile in the room gets fought.
 - **Good picklocks: no key runs.** With Picklocks 100+ on your 'st', a key door is one to pick (picking first, before bashing), so a Go to doesn't send you off for the green metal and large iron keys. An errand that does need a key picks up one, not the whole pile of 10.
-- **Gates on typed commands are checked too.** On the way to the bank PVE walked into the Blue Tower and typed 'ask Jorah portal / teleport' 8 times — MME gates that teleport on ability 127 (a quest Miserable hasn't done). Class, race, alignment and ability gates used to count only on 'restricted' exits; now on every exit.
+- **Gates on typed commands are checked too.** On the way to the bank PVE walked into the Blue Tower and typed 'ask Jorah portal / teleport' 8 times — MME gates that teleport on ability 127 (a quest the mage hasn't done). Class, race, alignment and ability gates used to count only on 'restricted' exits; now on every exit.
 
 ## 0.8.94
 
-- **Comeback calls itself off when the party's whole again.** At the pyramid top Revolution stopped following, didn't answer @where in time, and MudPilot set off 313 steps back to the tomb where it last saw him — and kept going after he re-joined a second later. Now a member back in the party (a fresh 'par' or "started to follow you") ends the search and stops that walk; standing in the room with you, they're just invited back.
+- **Comeback calls itself off when the party's whole again.** At the pyramid top the druid stopped following, didn't answer @where in time, and MudPilot set off 313 steps back to the tomb where it last saw him — and kept going after he re-joined a second later. Now a member back in the party (a fresh 'par' or "started to follow you") ends the search and stops that walk; standing in the room with you, they're just invited back.
 - **Go to goes round the water when it's not much longer.** Pier → Dragon's Teeth Hills (111 rooms, across a river) set off 220 rooms the other way to the only log-raft shop. The dry way is 133: it takes that ("Going round the water…") and only fetches a raft when there's no sensible way round.
 - **Nothing left to kill → break combat.** Pyramid top: the stone sphinx (0 exp, 9999 HP) held combat after the area spell, so the game repeated esto at it every round — three casts, 210 mana, into the Pharaoh's tomb at 27%. Now MudPilot sends `bre` when only monsters it won't fight are left (never in a PvP fight). Anything MME has at 0 exp and 9999+ HP is never a target, even after it swings at you.
 - **Pyramid level 3 doors.** "Doors on this level creak and thump!" made every door there a timer door, so the bashable east door in 12/2046 got `e` over and over. Now it gives a door ~5 s to open by itself, then bashes it; the [1000 picklocks] ones still just wait.
@@ -2182,7 +2184,7 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.93
 
-- **A trap that splits the party gets them back.** Pyramid: 'push block', two rooms on a trap ("…and vanish!", down a shaft into the Scorched Cavern) — MudPilot blamed the block, asked Revolution to '@do push block', waited 30 s and walked back up alone. Now a trap message means they're somewhere else: it holds the walk, asks them @where, walks there, invites them and carries on. And anyone who doesn't come through a portal in 30 s is fetched the same way instead of left.
+- **A trap that splits the party gets them back.** Pyramid: 'push block', two rooms on a trap ("…and vanish!", down a shaft into the Scorched Cavern) — MudPilot blamed the block, asked the druid to '@do push block', waited 30 s and walked back up alone. Now a trap message means they're somewhere else: it holds the walk, asks them @where, walks there, invites them and carries on. And anyone who doesn't come through a portal in 30 s is fetched the same way instead of left.
 
 ## 0.8.92
 
@@ -2192,7 +2194,7 @@ Fixes from a full bug sweep of the code:
 ## 0.8.91
 
 - **Auto regen gear no longer rests in the fighting set.** The inventory read after the post-rest swap never cleared the "gear changed" flag, so in busy spots (Tidepool: fight → rest → fight, no idle moment) the next rest skipped the swap and sat in the faded shawl (−100 HP regen): 9 rests of ~310 s instead of ~75 s over six hours, about 3.4M/hr instead of 4M+. The "You are carrying…" answer clears it now, and if it's still stale when a rest is due MudPilot reads `i` and waits a moment before sitting.
-- **Settings and tool windows say whose they are.** With two or three MudPilots open, the title bar reads "Miserable — Settings - MudPilot", and opening one from the taskbar brings its own main window up right behind it.
+- **Settings and tool windows say whose they are.** With two or three MudPilots open, the title bar reads "The mage — Settings - MudPilot", and opening one from the taskbar brings its own main window up right behind it.
 - **Path builder: your own commands.** "Command here" + Add command puts dig, search, a spell… into a path or loop. It's sent in that room before the next move; on a loop, commands at the end go before the first step so every lap does them (a one-room dig loop: dig, step out, step back).
 
 ## 0.8.90
@@ -2209,7 +2211,7 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.87
 
-- **Auto regen gear** (Settings → Health, under the rest/meditate commands). Sitting down to rest, MudPilot puts on the best HP-regen gear in your pack, slot by slot, from MME's item stats; meditating, the best mana-regen gear. Your fighting set (whatever you had on) goes back on when you get up. On Dan's mage it picks his own hand-made swaps: sparkling pendant, white gold ring and runed cape to rest (the faded shawl's −100 HP regen comes off), the rainbow stone to meditate. The weapon and quest trinkets are never touched. The old Pre/Post boxes still work for anything else.
+- **Auto regen gear** (Settings → Health, under the rest/meditate commands). Sitting down to rest, MudPilot puts on the best HP-regen gear in your pack, slot by slot, from MME's item stats; meditating, the best mana-regen gear. Your fighting set (whatever you had on) goes back on when you get up. On the author's mage it picks his own hand-made swaps: sparkling pendant, white gold ring and runed cape to rest (the faded shawl's −100 HP regen comes off), the rainbow stone to meditate. The weapon and quest trinkets are never touched. The old Pre/Post boxes still work for anything else.
 - **'pro' right after 'st'** (post-rest commands end in st): "Lives/CP: 9/5" was read as the room and it walked east into a wall. The Location: line wins now, and st lines and the deaths list are never read as a room.
 - **'You picked up 0 gold crown'** (too heavy): reads the inventory once and leaves that pile for 5 minutes instead of asking for it on every look.
 - **Keypad moves: one per press.** Holding a number-pad key (or Windows auto-repeat while the game sat a round on 'dig treasure') sent 30 'w's.
@@ -2217,14 +2219,14 @@ Fixes from a full bug sweep of the code:
 
 ## 0.8.86
 
-- **Rafts, boats and the golden idol for the whole party.** The map's room spells say where you drown without a raft (rivers, seas, the ocean) and where the golden idol teleport checks for the idol. Go to and paths now count those as needed items: MudPilot buys its own raft first, then, leading a party, asks everyone `@have log raft`. Whoever says no, or doesn't answer in 15 s, gets one bought and handed over (`give log raft to Revolution`) before the walk starts. Items no shop sells (the idol) stop the walk with a note saying who needs one.
-- **Into the Necromancer's catacombs (Paradigm):** MME has no way in. Dan: drink a potion of levitation in Mossy Cave, Waterfall (3/1) and it lifts you to 9/1009. Go to now routes that way, and everyone in the party needs their own potion (the gnome alchemist sells them; MudPilot can't buy from him yet, so it stops and says who needs one). Inside, the catacomb doors need a titanium fork and the barrier a magical quartz rod, carried by the leader.
+- **Rafts, boats and the golden idol for the whole party.** The map's room spells say where you drown without a raft (rivers, seas, the ocean) and where the golden idol teleport checks for the idol. Go to and paths now count those as needed items: MudPilot buys its own raft first, then, leading a party, asks everyone `@have log raft`. Whoever says no, or doesn't answer in 15 s, gets one bought and handed over (`give log raft to the druid`) before the walk starts. Items no shop sells (the idol) stop the walk with a note saying who needs one.
+- **Into the Necromancer's catacombs (Paradigm):** MME has no way in. The author: drink a potion of levitation in Mossy Cave, Waterfall (3/1) and it lifts you to 9/1009. Go to now routes that way, and everyone in the party needs their own potion (the gnome alchemist sells them; MudPilot can't buy from him yet, so it stops and says who needs one). Inside, the catacomb doors need a titanium fork and the barrier a magical quartz rod, carried by the leader.
 - **Quest flags reach the leader.** MudPilot reads `abil` again a few seconds after a quest-style command (say, ask, give, push, press…) and every half hour. A new or changed quest flag is logged and, when you're following, telepathed to the party leader.
 
 ## 0.8.85
 
 - **A dropped member who doesn't answer @where** (MegaMUD in the dark doesn't): MudPilot walks back to the room it last saw them in, then up to 4 rooms further back along its trail, and invites them when they're there.
-- **Eco walks past monsters a party member is fighting again** (0.8.84 stopped for them; Dan: the party kills the little ones that follow on the run). What left Revolution behind was being knocked flat — that still holds the walk.
+- **Eco walks past monsters a party member is fighting again** (0.8.84 stopped for them; the author: the party kills the little ones that follow on the run). What left the druid behind was being knocked flat — that still holds the walk.
 
 ## 0.8.84
 
@@ -2264,7 +2266,7 @@ Fixes from a full bug sweep of the code:
 
 From a review of pMUD (a year of live testing):
 
-- **Great Pyramid:** on levels 3-5, the '[1000 picklocks/strength]' doors that never open (12/2004 south and the like — where every Go to to the top got stuck retrying) are now shut for routing. Only the four that open on a timer (12/2004 N, 12/2017 E, 12/2022 S, 12/2032 S) and the doors on Dan's walked level 3 are used.
+- **Great Pyramid:** on levels 3-5, the '[1000 picklocks/strength]' doors that never open (12/2004 south and the like — where every Go to to the top got stuck retrying) are now shut for routing. Only the four that open on a timer (12/2004 N, 12/2017 E, 12/2022 S, 12/2032 S) and the doors on the author's walked level 3 are used.
 - **Pyramid level 4 maze:** it passes 12/2052 twice; MudPilot now remembers how far through it you are, so a replan on the second visit carries on with the last 8 moves instead of starting the maze over.
 - **Top sphinx:** see 0.8.78.
 - **Stall watchdog:** in a fight, still being hit but no attack of ours for 8 s (a repeating spell can stop without *Combat Off*) — attack again. Setting `stall_secs`.
@@ -2315,7 +2317,7 @@ From a review of pMUD (a year of live testing):
 
 ## 0.8.68
 
-- **@ok while resting is heard again.** When you're resting or meditating, the game can leave several `[HP=..]: (Resting)` prompts in front of a party member's telepath. Only the first one was being stripped, so "Revolution telepaths: @ok" wasn't recognised and the party held 45–67 s for the "they look ready" fallback instead of moving on when the @ok arrived (often 4–20 s). In the 0.8.67 log this happened on almost every @wait: about 15% of the Full Glades loop. The same fix applies to any game line that arrives behind resting prompts.
+- **@ok while resting is heard again.** When you're resting or meditating, the game can leave several `[HP=..]: (Resting)` prompts in front of a party member's telepath. Only the first one was being stripped, so "The druid telepaths: @ok" wasn't recognised and the party held 45–67 s for the "they look ready" fallback instead of moving on when the @ok arrived (often 4–20 s). In the 0.8.67 log this happened on almost every @wait: about 15% of the Full Glades loop. The same fix applies to any game line that arrives behind resting prompts.
 
 ## 0.8.67
 
@@ -2323,7 +2325,7 @@ From a review of pMUD (a year of live testing):
 
 ## 0.8.66
 
-- **Pyramid level 3, the way that actually works.** MME's map has shortcuts across level 3 through doors that never open (east from 12/2045, south from 12/2048, east from 12/2044…), so MudPilot never knew the way. Dan's route is now built in (board_fixes.py, used only on a map where every move fits): from 12/2002 s e s s e e e e e n w n n w w to 12/2005; kill the **floating key** there — melee only, spells don't touch it — and grab its **golden lion key** the moment it drops; if it's missed (or the key isn't up), step east and back so it respawns; then e s, `use lion key w`, w w s e u up to the sphinx and level 4. Routes that start part-way across, or go to a room on it (12/2005), follow it too. The 1000-strength doors on the way are waited on (they open by themselves); the ordinary ones are bashed.
+- **Pyramid level 3, the way that actually works.** MME's map has shortcuts across level 3 through doors that never open (east from 12/2045, south from 12/2048, east from 12/2044…), so MudPilot never knew the way. The author's route is now built in (board_fixes.py, used only on a map where every move fits): from 12/2002 s e s s e e e e e n w n n w w to 12/2005; kill the **floating key** there — melee only, spells don't touch it — and grab its **golden lion key** the moment it drops; if it's missed (or the key isn't up), step east and back so it respawns; then e s, `use lion key w`, w w s e u up to the sphinx and level 4. Routes that start part-way across, or go to a room on it (12/2005), follow it too. The 1000-strength doors on the way are waited on (they open by themselves); the ordinary ones are bashed.
 
 ## 0.8.65
 
@@ -2338,7 +2340,7 @@ From a review of pMUD (a year of live testing):
 
 ## 0.8.63
 
-- **Rest off means no resting.** With the Rest button off, MudPilot still sat down "to top up" while waiting — stopped before a boss, waiting on the party, or because Revolution was resting (party sync). Now nothing rests while Rest is off.
+- **Rest off means no resting.** With the Rest button off, MudPilot still sat down "to top up" while waiting — stopped before a boss, waiting on the party, or because the druid was resting (party sync). Now nothing rests while Rest is off.
 
 ## 0.8.62
 
@@ -2352,7 +2354,7 @@ From a review of pMUD (a year of live testing):
 ## 0.8.60
 
 - **No doubled party commands.** Regroup, Game Data's "invite if seen", comeback and the reconnect re-invite could each invite the same member in the same second. Now one `invite`, one `@join`, one `@party …`, `@do` or `@where` goes out; the same one again within 8 s is dropped (what you type always goes). Regroup's 15 s re-invite still works.
-- **Moving by hand cancels the trip properly.** Walking back a couple of rooms yourself (to fetch Revolution at the chained apparition) stopped the Go to — but a party fetch that was going on was still set to "carry on to" the trip afterwards and dragged you back. Moving by hand now also cancels that, and anything else queued to restart the trip.
+- **Moving by hand cancels the trip properly.** Walking back a couple of rooms yourself (to fetch the druid at the chained apparition) stopped the Go to — but a party fetch that was going on was still set to "carry on to" the trip afterwards and dragged you back. Moving by hand now also cancels that, and anything else queued to restart the trip.
 - **Goto list: one entry per place.** Names with the room number written different ways ("Vortex+3 681", "Vortex)3 669", "Vortex-8 978-8 958") are read properly, and a place listed both with and without its number in Rooms.md shows once, at the numbered room — the vortexes, the Chaotic Vortex, the NPP vortex and the rest.
 - **The log doesn't print the same line twice in a row** ("Eco: walking past …" ×2).
 
@@ -2394,12 +2396,12 @@ From a review of pMUD (a year of live testing):
 
 ## 0.8.53
 
-- **The party breaks → regroup before another step.** Going through a portal or vortex that disbands the party, MudPilot now waits on the far side until everyone's there, invites each one back, and doesn't move until they've all joined ("Revolution started to follow you"); it re-invites every 15 s while they're standing there. It used to see Revolution arrive and walk off without him in the party.
-- **"Revolution appears in a flash of light!"** (or steps out of / walks in) while it's waiting for him: it looks straight away, so the invite goes out at once.
+- **The party breaks → regroup before another step.** Going through a portal or vortex that disbands the party, MudPilot now waits on the far side until everyone's there, invites each one back, and doesn't move until they've all joined ("The druid started to follow you"); it re-invites every 15 s while they're standing there. It used to see the druid arrive and walk off without him in the party.
+- **"The druid appears in a flash of light!"** (or steps out of / walks in) while it's waiting for him: it looks straight away, so the invite goes out at once.
 
 ## 0.8.52
 
-- **Vortex steps actually go through.** A step written as `@party go vortex` (learned from an earlier trip, or in a MegaMUD path) used to only *say* it, so Revolution went and Miserable stood there. Now MudPilot says `@party go vortex` and then goes through itself, then checks the party made it. Learned ways are stored as the real command ("go vortex"), and old `@...` ones in your learned list are cleaned up on load.
+- **Vortex steps actually go through.** A step written as `@party go vortex` (learned from an earlier trip, or in a MegaMUD path) used to only *say* it, so the druid went and the mage stood there. Now MudPilot says `@party go vortex` and then goes through itself, then checks the party made it. Learned ways are stored as the real command ("go vortex"), and old `@...` ones in your learned list are cleaned up on load.
 - **"Yes" to an avoided area sticks.** Say yes to the Negative Power Plane route and the walk keeps using it for 3 hours — it no longer turns round halfway and goes the long way through the Darkwood vortex.
 - **Go to doesn't turn hang-ups off.** NoHang is never one of the switches a mode turns on (and an old setting that did is removed). Eco is on by default now.
 - **You move by hand → it stops until Rego.** Type a move while it's walking a path or Go to and it stops ("Paused: you moved by hand"); click Rego and it carries on from wherever you are. Switch: Other tab → Timing.
@@ -2409,7 +2411,7 @@ From a review of pMUD (a year of live testing):
 ## 0.8.51
 
 - **Train stats / the character editor look right.** Full-screen pages are drawn by moving the cursor around; MudPilot used to print them as scrambled lines. Now it keeps a real 80×25 screen and shows it over the MUD window while the page is up (the field you're on highlighted), until you're back at a game prompt. While it's up, keys go straight to the game one at a time like a terminal — Space toggles a choice, arrows / Tab / Enter move, Backspace fixes a typo.
-- **Vortexes that break the party.** Leading: when a portal command (typed or on a path) breaks the party — "Revolution is no longer following you" — MudPilot asks each one left behind to step through (`/Revolution @do go vortex`), waits for them, and invites them back. Following: when your leader steps through a portal and the party breaks, MudPilot goes through after them (and joins again when invited).
+- **Vortexes that break the party.** Leading: when a portal command (typed or on a path) breaks the party — "The druid is no longer following you" — MudPilot asks each one left behind to step through (`/the druid @do go vortex`), waits for them, and invites them back. Following: when your leader steps through a portal and the party breaks, MudPilot goes through after them (and joins again when invited).
 - **Lost in the Great Pyramid, fixed for real.** When a Go to path was knocked off for a moment (a fight dragged you a room over), MudPilot used to "re-anchor" it by matching the room's MegaMUD hash — and in the pyramid every room looks the same, so it decided you were 150 steps further on, at the sphinx, and kept asking a sphinx that wasn't there. A path planned on MME's map now only ever matches its own rooms; off it, it walks back.
 - **"Your party has been disbanded" = someone got left.** A room spell flinging you into the desert, a warded archway, a trap: when the party breaks while you walk, MudPilot now holds the walk — Go to's too, not just loops — asks the one who's missing where they are (`@where`), goes and gets them or invites them back, then carries on to where it was going. It checks the party at the start of every trip, and someone who's just rejoined ("started to follow you") isn't invited a second time.
 - **Knocked flat on your back** ("You are knocked off your feet… You are flat on your back!") stops the walk until you're up, and tells the party `@held` — then `@ok` when you get back on your feet.
@@ -2418,7 +2420,7 @@ From a review of pMUD (a year of live testing):
 - **Eco's threshold grows with you.** The automatic "worth stopping for" is now level × 50 (2,350 at 47) or half a minute of your exp/hr, whichever is more — a lone sandworm doesn't stop two level-47s any more. Set your own on the Combat tab (Eco: "Still fight if worth ≥").
 - **Combat off mid-fight walks on.** Switch Combat off while fighting on a path and MudPilot walks on out instead of standing there finishing it.
 - **NoHang flashes a red banner** in the toolbar while it's on (click it to turn NoHang off), like the PvP reminder.
-- **New loading screen art** (Dan's): the gold bar painted into the picture is the real progress bar now, with what's loading written under it.
+- **New loading screen art** (the author's): the gold bar painted into the picture is the real progress bar now, with what's loading written under it.
 
 ## 0.8.50
 
@@ -2453,7 +2455,7 @@ From a review of pMUD (a year of live testing):
 ## 0.8.47
 
 - **Same-name monsters told apart by room.** 130-odd names in Paradigm belong to monsters that really differ (a zombie worth 70 exp and one worth 500). Once MudPilot knows the room, it takes the one that lairs there, or on that map — so danger checks, Eco, spell choice, exp/hr and bosses use the right one.
-- **Party cures.** Your cures (Health tab) go on party members too: poison from the P after their health in `par`, blind / held / diseased when they say `@blind`, `@held`, `@diseased` (pMUD and MudPilot both say these). Anyone's "casts cure poison on Revolution", a clean `par`, or two minutes without a repeat clears it. And when *you* go blind / held / diseased in a party and can't cure it yourself, MudPilot says it for your healer. (Health tab: two new boxes, both on.)
+- **Party cures.** Your cures (Health tab) go on party members too: poison from the P after their health in `par`, blind / held / diseased when they say `@blind`, `@held`, `@diseased` (pMUD and MudPilot both say these). Anyone's "casts cure poison on the druid", a clean `par`, or two minutes without a repeat clears it. And when *you* go blind / held / diseased in a party and can't cure it yourself, MudPilot says it for your healer. (Health tab: two new boxes, both on.)
 - **Party window shows conditions** — Poisoned, Blind, Held, Diseased, Resting, Meditating — in red when something's wrong.
 - **Target priority** (Party tab → Priority): attack the first, second, third or last monster in the room list, so two bots can split a room.
 - **NoHang** toolbar switch: one click overrides every automatic hang-up — PvP, low HP, Enemy, message rules — for a boss or a corpse run. It says what it would have hung up for, and Alt+H / the Hang up button still work. It's never left on from last time.
@@ -2485,8 +2487,8 @@ The rest of the first pMUD sweep:
 
 **Party & safety**
 - 20 s of silence in the middle of a fight = the line's dead → reconnect (was 90 s).
-- A big hit on Revolution asks `par` straight away, so heals land sooner.
-- Revolution knocked down / stunned / held → the walk waits 12 s for him.
+- A big hit on the druid asks `par` straight away, so heals land sooner.
+- The druid knocked down / stunned / held → the walk waits 12 s for him.
 - You type a move yourself → the bot keeps its hands off for 6 s.
 - Hanging up on PvP telepaths the party "*Attacked* at 12/335 — … — hanging up!" first.
 - Hang up on monsters: right-click one on the screen → "Hang up whenever … shows up" (PvP tab list).
@@ -2540,11 +2542,11 @@ The rest of the first pMUD sweep:
 - **Level 4's arches:** an exit that casts something on you that teleports you away (the pyramid's
   "fail" arch, the Ebon Blade's gloomy teleport) isn't walked; a quest-gated "pass" arch is, if your
   quest flag lets you through.
-- **Left behind:** "Revolution is no longer following you" now always holds the walk and goes to get him
+- **Left behind:** "The druid is no longer following you" now always holds the walk and goes to get him
   — even if he's still in the room that second (he usually isn't for long). MegaMUD's @where answer
   (`{Eastern Road (Exits: N,NW)}`, no room number) is placed on the map by name and exits, nearest first.
 - **No more '@party go path' by default:** MegaMUD followers follow a typed exit by themselves, so saying
-  it as well sent Revolution straight back out. Now it's only said for a command a follower didn't follow
+  it as well sent the druid straight back out. Now it's only said for a command a follower didn't follow
   last time (learned), and MudPilot goes to fetch them that time.
 - **Hang up on enemies, not everyone.** "Users" (hang up when any player shows up) is off — it had come on
   through the Auto/Manual mode defaults; your saved setting is switched off once. MudPilot hangs up only on
@@ -2555,8 +2557,8 @@ The rest of the first pMUD sweep:
 
 ## 0.8.41
 
-- **Actions in the Conversations box:** socials — "You spit.", "Revolution grins at you!", "Bob waves at
-  Revolution" — show there too (orange), from the game's 64 actions and how each is worded for you,
+- **Actions in the Conversations box:** socials — "You spit.", "The druid grins at you!", "Bob waves at
+  The druid" — show there too (orange), from the game's 64 actions and how each is worded for you,
   someone else and a target. Filters → Actions turns them off.
 
 ## 0.8.40
@@ -2729,7 +2731,7 @@ From a line-by-line comparison with pMUD (all ~476k lines of it), tiers 1 and 2:
 
 - **Two MudPilots tune spells together:** when a party member runs MudPilot too (0.8.32+, party sync on), they stop tuning separately. One decides: the party leader if it runs MudPilot, else the first by name. It changes **one caster at a time**: whoever is doing the most damage tries one step weaker for 6 kills while everyone else keeps their spell. It judges the whole party: kill time, and mana per kill added up across both of you (the other MudPilot reports its mana quietly by telepath). Kills nearly as fast for at least 10% less party mana → keep it. Slower → back up, and that step is off the table for 30 min for that caster. When you're both nuking and things die in about a round, that counts as overkill too. In testing it settled on dfir + dfir where magm + magm was overkill, and stayed there. If the other MudPilot leaves or goes quiet, each goes back to tuning alone; a party change starts again from the hardest spells.
 
-- **Spell efficiency reads Paradigm's spell lines properly:** "A withering blast of dragonfire sears drooling geist for 343 damage!" doesn't say whose it is. It now belongs to whoever just gestured ("You make a complex circling gesture!" / "Revolution makes a sweeping gesture!"). Before, dragonfire kills weren't counted at all, so a monster that had been tried on dfir never got judged.
+- **Spell efficiency reads Paradigm's spell lines properly:** "A withering blast of dragonfire sears drooling geist for 343 damage!" doesn't say whose it is. It now belongs to whoever just gestured ("You make a complex circling gesture!" / "The druid makes a sweeping gesture!"). Before, dragonfire kills weren't counted at all, so a monster that had been tried on dfir never got judged.
 - **Monster variants learn together:** large / nasty / tall … versions ("nasty drooling geist", "large drooling geist") share one tuning, so each step needs about 12 kills of the kind instead of 12 of every variant.
 - **No double cast at the start of a fight:** a second `dfir geist` before *Combat Engaged* came back restarted the fight (*Combat Off*) and lost a round. Same for melee.
 - **Your spell per monster** (Game Data → Monsters, double-click): pick the spell to hit it with, or melee only, optionally for all its variants. Your choice beats the automatic pick and the learning. A "My spell" column shows what you've set; tick "Only monsters I've set a spell for" to list just those.
@@ -2750,7 +2752,7 @@ From a line-by-line comparison with pMUD (all ~476k lines of it), tiers 1 and 2:
 ### Fixes from pMUD's year of real-game testing
 
 - Party rows with no mana bar (Kai classes), negative HP or `[Invited]` no longer wipe the whole party list; "Your party has been disbanded." and "X is no longer following you." update it.
-- "Deacon*" in *Also here* is the party member Deacon (the `*` made him look like a stranger — area spells were always blocked and "hang up on players" could hang up on him).
+- "Another player*" in *Also here* is the party member another player (the `*` made him look like a stranger — area spells were always blocked and "hang up on players" could hang up on him).
 - A failed `look <dir>` no longer swallows the next real move.
 - Exit lists that wrap onto a second line are read whole; a dark room with no title keeps the place the move led to.
 - Refused moves also include "A strange power holds you back", "You fumble in confusion!", "You look around stupidly…" — no more false steps.
@@ -2765,11 +2767,11 @@ From a line-by-line comparison with pMUD (all ~476k lines of it), tiers 1 and 2:
 
 ## 0.8.31
 
-- **Invite → @join uses the full name:** after `invite re`, MudPilot waits for "You have invited Revolution to follow you." and telepaths `/Revolution @join`, so a short name can't land on the wrong player (Reveal).
+- **Invite → @join uses the full name:** after `invite re`, MudPilot waits for "You have invited the druid to follow you." and telepaths `/the druid @join`, so a short name can't land on the wrong player (Reveal).
 - **Spell efficiency** (Combat → Spells, on by default): every monster starts on your hardest-hitting spell. When you're doing ≥75% of the damage (the party hardly gets a swing in because things die to your nuke), it tries the next weaker spell on that monster for 6 kills. Nearly as fast (≤15% slower) for ≥10% less mana → it keeps it, and may try weaker still. Slower → back up, and that spell is left alone for 30 min. Dangerous fights, bosses and a party change always go back to the hardest spell. The Log says each switch and why.
 - **One move at a time:** after a step goes out, MudPilot waits for the game to answer (new room, or "you can't go that way") before sending anything else — at most 10 s, then it looks and carries on. Fixes `go hole` being sent 10× on a laggy realm. If the same move from the same room gets nowhere 4 times it looks around; 8 times, it stops and says so.
 - **Low-HP hang-up fires once:** coming back in still under the line doesn't hang up again straight away; it re-arms once HP is back over it (falling another 10% meanwhile still hangs up).
-- **PvP covers the whole party:** a player hitting anyone in your party ("Bob backstabs Revolution for 400 damage!") hangs you up too — before the next combat round. If they killed him, MudPilot sends `get all` (PvP tab, "Party member killed: grab first") and then hangs up, still before the next round.
+- **PvP covers the whole party:** A player hitting anyone in your party ("Bob backstabs the druid for 400 damage!") hangs you up too — before the next combat round. If they killed him, MudPilot sends `get all` (PvP tab, "Party member killed: grab first") and then hangs up, still before the next round.
 - **@pvp on / @pvp off** (from a party member, Settings permission): on = fight back and defend the party, no PvP hang-up (the low-HP hang-up still works); off = hang up on PvP against anyone in the party. `@pvp` alone says which.
 - **Re-invites your party** after a drop or hang-up (Connection tab, on by default): whoever was following you gets `invite`, then the @join telepath.
 - **Locked doors you can bash** (green metal key…) no longer block Go to/loops when you don't carry the key — it walks and bashes. Off: Settings → Other → routing.
