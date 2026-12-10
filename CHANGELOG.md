@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.77
+
+- Settings are tidier still: the grey paragraphs under a heading or a tick box now show when you hover over it (marked ⓘ), instead of taking up lines on the page. Notes that change while you play, like the spell list status, stay on screen, and Search settings still finds the hidden text.
+
 ## 0.8.227.76
 
 - Clicking Connect no longer freezes the window while the board is slow or down: the connection opens in the background (it froze for up to 15 seconds when the board didn't answer). Reconnecting by itself already worked this way.

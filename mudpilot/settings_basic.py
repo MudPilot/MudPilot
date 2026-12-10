@@ -283,7 +283,7 @@ def build_index(app):
     for tab, outer in app.settings_tabs.items():
         root = getattr(outer, "_inner", outer)
         for w in _walk(root):
-            if getattr(w, "_mp_more", None):
+            if getattr(w, "_mp_more", None) or getattr(w, "_mp_folded", False):
                 continue
             t, tip = _text(w), str(getattr(w, "_mp_tip", "") or "")
             if (len(t) < 3 or t in ("more…",)) and not tip:

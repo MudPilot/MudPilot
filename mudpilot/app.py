@@ -1556,6 +1556,11 @@ class App:
         sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
         cv.configure(yscrollcommand=sb.set)
         inner = builder(cv)
+        try:
+            from . import settings_tidy
+            settings_tidy.fold(self, inner, Tip)       # paragraph notes → hover tips (Dan, 12-10)
+        except Exception as ex:                        # never lose the Settings window over tidying
+            self.s.log(f"Settings: couldn't fold the notes into tips ({ex})")
         self._wrap_long(inner)
         win = cv.create_window(0, 0, window=inner, anchor="nw")
 
