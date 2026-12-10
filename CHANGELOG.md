@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.73
+
+- Phone page: a **Train** button in the top row (the buttons are a little narrower so it still fits on one row). It heads to the trainer now if you have a level banked, even with auto-train off, and takes party members who are ready when party training is on. A loop you were walking picks up again afterwards.
+- Fewer `par`s while standing still: when you're out of a fight, not resting and everyone in the party is at full health and mana, `par` goes out every 30 seconds instead of every 5. Fights, rests, anyone hurt and party heals still check at the normal pace.
+- Changes made in Game Data → Items (auto-get, auto-get up to, never get, auto-stash) are now written to the log file too, not just the log pane.
+
 ## 0.8.227.72
 
 - Phone page: typing an address in Settings after it couldn't start ("no Headscale/Tailscale address on this PC yet") starts it straight away. Before, it waited up to 30 seconds, or until Settings was closed and opened again.

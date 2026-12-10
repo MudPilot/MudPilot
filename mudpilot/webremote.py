@@ -747,6 +747,12 @@ class WebRemote:
         msg = r.start_update("phone", quiet=True)
         return bool(getattr(r, "_upd", None)), msg
 
+    def _a_train(self, v):
+        ok, msg = self.s.training.go_now()
+        if ok:
+            self._say("Train")
+        return (msg if ok else (False, msg))
+
     def _a_lapstop(self, v):
         b = self.s.bot
         if b.stop_after_lap:

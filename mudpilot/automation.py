@@ -9037,11 +9037,30 @@ class Automation:
                 # (0.8.208: but not while a member is being healed / knocked down / hit: each party heal waits for
                 #  a fresh 'par', and the 60 s backstop held it back — Revolution healed Miserable once every 15 s,
                 #  7 s median from heal to the next 'par', 40% over 10 s — Dan, 2026-11-19)
+        elif st.party and not st.in_combat and not getattr(st, "resting", False) \
+                and time.time() >= getattr(self, "_par_soon_until", 0) and self._party_all_well():
+            # standing still with everyone full and nothing on them: every 30 s (a report, 12-10: a follower behind a
+            # MegaMUD leader sent 15 'par's a minute while idle). A fight, a rest, a hurt member or a heal: normal pace
+            secs = max(secs, 30)
         if self.ready("par", secs):
             self._par_tries = getattr(self, "_par_tries", 0) + 1
             self.send("par")
             return True
         return False
+
+    def _party_all_well(self) -> bool:
+        st = self.st
+        try:
+            if st.max_hp and st.hp is not None and st.hp < st.max_hp:
+                return False
+            if st.max_ma and st.ma is not None and st.ma < st.max_ma:
+                return False
+            for m in (st.party or {}).values():
+                if int(m.get("hp", 100)) < 100 or int(m.get("ma", 100)) < 100 or (m.get("flags") or "").strip():
+                    return False
+        except Exception:
+            return False
+        return True
 
     # ---------------------------------------------------------- walking
     JOIN_WAIT = 40                       # seconds the walk waits for someone invited to start following

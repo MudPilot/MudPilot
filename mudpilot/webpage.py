@@ -40,10 +40,10 @@ HTML = r'''<!doctype html>
   <div class="cols"><div class="left">
   <section id="cstats"></section>
   <section id="ctl" hidden>
-    <div class="btns">
+    <div class="btns" id="mainrow">
       <button id="bstop" class="big stop">Stop</button>
       <button id="bgoto">Go to</button><button id="brun">Run</button><button id="bsneak">Sneak</button>
-      <button id="bloop">Loop</button>
+      <button id="bloop">Loop</button><button id="btrain">Train</button>
     </div>
     <div class="seg" id="combat"><span class="mut small">Combat</span>
       <button data-m="fight">Fight</button><button data-m="sneak">Sneak by</button><button data-m="run">Run</button></div>
@@ -159,6 +159,8 @@ font:12px/1.35 ui-monospace,"Cascadia Mono",Consolas,"Roboto Mono",monospace;whi
 #ctl{background:var(--card);border-radius:10px;padding:8px 10px;margin-bottom:10px}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
 .btns button{flex:1 1 auto}
+#mainrow{flex-wrap:nowrap;gap:5px}
+#mainrow button{flex:1 1 0;min-width:0;padding:8px 2px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:clip}
 button.big{font-weight:600}
 button.stop{background:#3d1a1a;border-color:#5a2a2a;color:#f6b0b0}
 button.go{background:#1f3a24;border-color:#2f5a36;color:#a8e8b2}
@@ -611,6 +613,7 @@ $("bconn").addEventListener("click", () => {
 });
 $("bupd").addEventListener("click", () => act("update"));
 $("blap").addEventListener("click", () => act("lapstop"));
+$("btrain").addEventListener("click", () => act("train"));
 $("brelog").addEventListener("click", () => act("relog"));
 for (const x of $("combat").querySelectorAll("button")) x.addEventListener("click", () => act("combat", x.dataset.m));
 $("typeform").addEventListener("submit", async (ev) => {

@@ -443,6 +443,33 @@ class Training:
             return False
         return self._start(back=(mp, True), mine=mine, ready=ready)
 
+    def go_now(self):
+        """'Train' on the phone page (Dan, 12-09: "go train would be cool if you don't have auto train on"): off to the
+        trainer now, whatever the auto-train settings — with the party's ready members when party training is on. A
+        loop being walked is picked up again afterwards. (ok, message)"""
+        if self.busy:
+            return False, "already on a training trip"
+        if self._following():
+            return False, "following someone — ask the leader to go"
+        if not self._free():
+            return False, "not now (in a fight, on another errand, or not in a known room)"
+        if not getattr(self.s.state, "exp_line_at", 0):
+            self.s.bot.send("exp")
+            return False, "reading 'exp' first — tap Train again in a moment"
+        mine = self.levels_to_train()
+        ready = self.ready_members() if getattr(self.cfg, "party_train", False) else []
+        if not mine and not ready:
+            return False, "no level to train yet"
+        b = self.s.bot
+        mp = getattr(b, "path", None)
+        back = (mp, True) if (b.walking and getattr(b, "loop", False) and mp) else (None, None)
+        self.mute_until = 0
+        if self._start(back=back, mine=mine, ready=ready):
+            return True, "off to train"
+        if self.busy:
+            return True, "off to train (the bank first)"
+        return False, "couldn't start — see the log (no trainer, or checking the bank: tap again in a moment)"
+
     def _low_trainer_near(self, mine, ready) -> bool:
         """Every trainer stop (ours and the party's) within 'train_low_steps' of here — asked once per room, level and
         who's ready."""
