@@ -1973,7 +1973,7 @@ class RemoteControl:
         b, cfg = self.s.bot, self.s.settings
         rd = getattr(b, "_abil_read", None)
         when = (f"read {fmt_dur(time.time() - rd[1])} ago" if rd and rd[0] == "done" else "from last session")
-        b._quest_poke = time.time()                  # read them again a few seconds from now
+        b._flags_poke = time.time()                  # read them again a few seconds from now (unless just read)
         held = {str(k): v for k, v in (cfg.known_abils or {}).items() if b.is_quest_flag(k)}
         a = a.strip().lower()
         if not a:

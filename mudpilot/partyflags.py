@@ -13,6 +13,8 @@ RECHECK_SECS = 10        # a blocking answer: ask once more after this long (the
 KNOWN_SECS = 1800        # a member's answer counts for routing this long (a quest step done since: asked again)
 # '{DaoLordQuest (134) = 8 - …}', or '{ability 127 = not set - …}' from someone who has never had the flag, so
 # doesn't know its name (Evolution, 2026-11-21: those answers were missed and the party went to Jorah anyway)
+# '… - next step: talk to Guildmaster about 'bounty' at Guildmaster's Office (1/546)}'
+TALK_RE = re.compile(r"next step: talk to (.+?) about '([^']+)'(?: at [^(]*\((\d+)/(\d+)\))?", re.I)
 ANSWER_RE = re.compile(r"(?:\((\d+)\)|\bability\s+(\d+))\s*=\s*(-?\d+|not set)", re.I)
 
 
@@ -102,12 +104,16 @@ class PartyFlags:
         if not who:
             return False
         got = False
+        mt = TALK_RE.search(msg)
         for aid1, aid2, v in ANSWER_RE.findall(msg):
             aid = int(aid1 or aid2)
             if aid in a["q"][who]:
                 a["q"][who].discard(aid)
                 val = None if v.lower() == "not set" else int(v)
                 a["ans"][(who, aid)] = val
+                if mt:
+                    room = (int(mt.group(3)), int(mt.group(4))) if mt.group(3) else None
+                    a.setdefault("talk", {})[(who, aid)] = (mt.group(1).strip(), mt.group(2).strip(), room)
                 self.known.setdefault(who.lower(), {})[aid] = (0 if val is None else val, time.time())
                 got = True
         return got
@@ -147,6 +153,16 @@ class PartyFlags:
             # (Qzyphus 12-11: Grimor answered GuildmasterQuest 'not set' from a read taken before he'd done the step —
             # the question itself starts a fresh read over there. Before refusing the trip, ask again on that read)
             who_ = sorted({w_ for w_, _a, _v, _m in stuck})
+            # (Dan, 12-11: "Level 25 grimor can get through he just needs to talk to guildmaster" — their answer says
+            #  the next step is a talk to someone here: have them do it, then ask again)
+            here = tuple(st.room or ())
+            for w_, aid, _v, _m in stuck:
+                t_ = (a.get("talk") or {}).get((w_, aid))
+                if t_ and t_[2] == here:
+                    npc = t_[0].split()[-1].lower()
+                    b.send(f"/{w_} @do ask {npc} {t_[1]}")
+                    b.log(f"Quest flags: {w_} needs {b.flag_name(aid)} — the next step is a talk to {t_[0]} here: "
+                          f"asking them to 'ask {npc} {t_[1]}'")
             a["rechecked"] = True
             a["q"] = {m: {aid for w_, aid, _v, _m in stuck if w_ == m} for m in who_}
             a["recheck_at"] = time.time() + RECHECK_SECS

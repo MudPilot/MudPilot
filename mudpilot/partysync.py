@@ -450,7 +450,8 @@ class PartySync:
             b = self.s.bot
             first = getattr(b, "_quest_watch_until", 0) < time.time()
             b._quest_watch_until = time.time() + secs
-            b._quest_poke = time.time()              # one read straight away (in a quiet moment)
+            # (12-11: no repeated reads for a quest watch any more — one read, as an ask)
+            b._flags_poke = time.time()
             if first:
                 self.s.log(f"Party sync: {sender} is on a quest step - checking your quest flags every "
                            f"{b.QUEST_WATCH_EVERY} s for {secs // 60} min")

@@ -13,15 +13,15 @@ s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.d
 r, b = s.remote, s.bot
 st.known_abils = {}
 out = r.c_flags("Dan", "")
-check(f"none known: says it's reading them ({out})", "reading them now" in out and b._quest_poke > 0)
+check(f"none known: says it's reading them ({out})", "reading them now" in out and b._flags_poke > 0)
 st.known_abils = {"134": 9, "145": 5}                    # 145 = ManaRegen, not a quest flag
 s.state.abil_names[134] = "DaoLordQuest"
 b._abil_read = ("done", time.time() - 600)
-b._quest_poke = 0
+b._flags_poke = 0
 out = r.c_flags("Dan", "")
 check(f"lists the quest flags only, with how old ({out})", out.startswith("quest flags (read 10m")
       and "DaoLordQuest (134) = 9" in out and "145" not in out)
-check("…and asks for 'abil' again", b._quest_poke > 0)
+check("…and asks for 'abil' again", b._flags_poke > 0)
 out = r.c_flags("Dan", "dao")
 check(f"one by name ({out})", out[0].startswith("DaoLordQuest (134) = 9"))
 out = r.c_flags("Dan", "126")

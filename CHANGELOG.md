@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.95
+- **A party member who only needs to talk to someone here does it.** When a member's quest flag would stop the trip
+  and their answer says the next step is a talk to someone in the room you're in ("talk to Guildmaster about
+  'bounty'"), MudPilot asks them to do it (`@do ask guildmaster bounty`), checks their flags again and goes.
+- **Far fewer `abil` reads.** Quest flags are read once when you enter the realm. After that only when a party member
+  asks for them (at most every 2 minutes), or after a quest-style command of yours (at most every 10 minutes). The
+  30-minute re-read is gone, and so is the "quest watch" that had every follower re-reading every 30 seconds after the
+  leader said or gave anything.
+
 ## 0.8.227.94
 - **A party member's quest flag is asked twice before a trip is refused.** A member answers `@flags` from its last
   quest-flag read and starts a fresh one at the same time, so someone who had just done a quest step answered "not

@@ -67,15 +67,11 @@ check(f"MegaMUD leader: '{{Quest flag: ...}}' as before ({fol.sent})", fol.sent 
 fol.sent.clear()
 fol.partysync.peers["Miserable"] = {"rest": 0, "hp": 100, "ma": 100, "t": time.time()}
 
-# ---- the leader's quest-style command: the party checks for a while
+# ---- (12-11, Dan: "still way too much abil spam, lets dial that back quite a bit") the leader's quest-style command
+# no longer sets the whole party re-reading 'abil' every 30 s; a member is asked '@flags' when it matters
 lead.bot.note_quest_cmd("ask sphinx stars")
 sent = deliver(lead, fol)
-check(f"leader's 'ask': the party is asked to watch ({sent})", sent == ["/Revolution @mpsync qwatch 600"])
-check("…the follower watches for 10 min", fol.bot._quest_watch_until > time.time() + 590)
-lead.bot.note_quest_cmd("say hello")
-check("…not asked again within the minute", not deliver(lead, fol))
-fol.bot.note_quest_cmd("ask sphinx stars")
-check("following: our own 'ask' doesn't send a watch", not [c for c in fol.sent if "qwatch" in c])
+check(f"leader's 'ask': no quest watch sent to the party ({sent})", not [c for c in sent if "qwatch" in c])
 
 # ---- reading 'abil': quiet moments only; the first one not straight after getting in
 b, g = fol.bot, fol.state
@@ -97,12 +93,12 @@ check("a stranger in the room: not yet", not b._read_quest_flags() and "abil" no
 g.view = RoomView("Great Pyramid", {"N"}, [], [], ["Revolution", "Miserable"], now)
 fol._connected_at = now - 400
 check("quiet (only the party here): reads it", b._read_quest_flags() and fol.sent[-1:] == ["abil"])
-# ...and while watching, again every 30 s
+# ...a quest watch no longer re-reads every 30 s (12-11)
 b._abil_read = ("done", time.time() - 31)
 b._quest_poke = 0
 b._quest_watch_until = time.time() + 300
 fol.sent.clear()
-check("watching: read again after 30 s", b._read_quest_flags() and fol.sent[-1:] == ["abil"])
+check("watching: no longer read every 30 s (12-11)", not b._read_quest_flags() and not fol.sent)
 b._abil_read = ("done", time.time() - 31)
 b._quest_watch_until = 0
 fol.sent.clear()

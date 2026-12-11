@@ -6295,6 +6295,9 @@ class Automation:
     QUEST_CMD_RE = re.compile(r"^\s*(?:say|ask|give|push|pull|press|twist|turn|raise|lift|touch|use|place|put|"
                               r"drop|offer|pray|kneel|read|insert|ring|light|search|dig)\b", re.I)
 
+    QUEST_POKE_GAP = 600      # a quest-style command re-reads 'abil' at most this often
+    FLAGS_ASK_GAP = 120       # …a party member's '@flags' question at most this often
+
     def note_quest_cmd(self, cmd, from_bot=False):
         """A command that might finish a quest step (said by you or the bot): read 'abil' again shortly. Leading,
         the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up).
@@ -6305,12 +6308,7 @@ class Automation:
         if from_bot and re.match(r"^\s*(?:drop|put)\b", cmd or "", re.I):
             return                                # MudPilot's own junk drops / stashing, not a quest step
         if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd) and not self._routine_cmd(cmd):
-            self._quest_poke = time.time()
-            if not getattr(self.x, "_following", None):
-                try:
-                    self.s.partysync.quest_watch()
-                except Exception:
-                    pass
+            self._quest_poke = time.time()            # (12-11: no 'quest watch' on the followers any more)
 
     def _routine_cmd(self, cmd) -> bool:
         """Auto-search's bare 'search' in every room and 'use <weapon>' (a bless off something worn or wielded) are
@@ -6539,9 +6537,14 @@ class Automation:
         if rd and rd[0] == "done":
             # read again a few seconds after a quest-style command (say / ask / give / push…), or every half hour:
             # that's how a new quest flag gets noticed
+            # (Dan, 12-11: "still way too much abil spam, lets dial that back quite a bit" — 11 in 3 hours, from a
+            #  30-minute timer, a 30 s 'quest watch' on every follower after any say/give, and every quest-style
+            #  command. Now: once on entering the realm; then only when asked — a party member's @flags (at most
+            #  every FLAGS_ASK_GAP) or a quest-style command of yours (at most every QUEST_POKE_GAP))
             poke = getattr(self, "_quest_poke", 0)
-            watch = getattr(self, "_quest_watch_until", 0) > now and now - rd[1] > self.QUEST_WATCH_EVERY
-            if not ((poke > rd[1] and now - poke > 4) or now - rd[1] > 1800 or watch):
+            asked = getattr(self, "_flags_poke", 0)
+            if not ((asked > rd[1] and now - asked > 4 and now - rd[1] > self.FLAGS_ASK_GAP) or
+                    (poke > rd[1] and now - poke > 4 and now - rd[1] > self.QUEST_POKE_GAP)):
                 return False
             rd = None
         if rd:

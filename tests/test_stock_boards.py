@@ -123,7 +123,7 @@ def read_once(s4, b4, poke=True):
     s4.state.last_prompt = now
     b4._cool.pop("abil_all", None)
     if poke and getattr(b4, "_abil_read", None):
-        b4._abil_read = (b4._abil_read[0], now - 10)
+        b4._abil_read = (b4._abil_read[0], now - 700)               # (12-11: older than QUEST_POKE_GAP)
         b4._quest_poke = now - 5                          # a say/ask/push… a few seconds ago
     return b4._read_quest_flags()
 s4, b4, sent = abil_bot()

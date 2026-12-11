@@ -35,7 +35,8 @@ def ask():
                  "q": {"Grimor": {204}}}
 
 
-# stale 'not set', then the fresh read says 2: goes
+# stale 'not set', then the fresh read says 2: goes (somewhere other than the Guildmaster's office)
+g.candidates = [(1, 224)]
 ask()
 pf.answer("Grimor", "{GuildmasterQuest (204) = not set - next step: talk to Guildmaster about 'bounty'}")
 sent.clear()
@@ -61,6 +62,28 @@ pf.tick()
 pf.answer("Grimor", "{GuildmasterQuest (204) = not set}")
 pf.tick()
 check(f"still not set: refused ({stops})", any("Grimor has no" in x for x in stops) and not started)
+
+# the answer says the next step is a talk here: the member is asked to do it, then asked again
+started.clear(); stops.clear(); sent.clear()
+g.candidates = [(1, 546)]
+ask()
+pf.answer("Grimor", "{GuildmasterQuest (204) = not set - next step: talk to Guildmaster about 'bounty' at "
+                    "Guildmaster's Office (1/546)}")
+pf.tick()
+check(f"talk step here: '@do ask guildmaster bounty' ({sent})", "/Grimor @do ask guildmaster bounty" in sent)
+pf.asking["recheck_at"] = time.time() - 1
+pf.tick()
+pf.answer("Grimor", "{GuildmasterQuest (204) = 1 - next step: …}")
+pf.tick()
+check(f"…then their new flag lets the party go ({started}, {stops})", started and not stops)
+# a talk somewhere else: not sent
+sent.clear(); g.candidates = [(1, 224)]
+ask()
+pf.answer("Grimor", "{GuildmasterQuest (204) = not set - next step: talk to Guildmaster about 'bounty' at "
+                    "Guildmaster's Office (1/546)}")
+pf.tick()
+check(f"talk step in another room: not asked ({sent})", not any("@do" in c for c in sent))
+pf.asking = None
 
 # 2. the level-gate refusal pops up for a Go to you started
 pops = []
