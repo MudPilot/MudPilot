@@ -143,6 +143,8 @@ class SessionStats:
         upto = lvl + 40
         gm0 = getattr(self.s.settings, "exp_formula", "") == "greatermud"
         tot = None
+        nxt_game = int(getattr(st, "exp_next_total", 0) or 0)
+        lax = None
         for gm in (gm0, not gm0):
             # (Paradigm is GreaterMUD's formula to the exp — Miserable, Buddy, MiserablePVE all exact — while the
             #  setting says stock: whichever agrees with the game's own 'Exp needed' is the one)
@@ -162,8 +164,14 @@ class SessionStats:
                     continue                                 # not this board's table
             elif nxt > tot_exp or not t_[lvl - 1] <= tot_exp:
                 continue                                     # ready to train, by the game — not by this table
+            elif nxt_game and abs(nxt - nxt_game) > max(2, nxt * 0.002):
+                # (Qzyphus 12-11: '0 needed (1094025463)' — both tables say 'ready to train', only GreaterMUD's has
+                #  1094025463 for L48; the stock one said 17.8M to L49 when L49 was already earned)
+                lax = lax or t_
+                continue
             tot = t_
             break
+        tot = tot or lax
         if tot is None:
             return None
         now_exp = tot_exp + int(getattr(st, "_exp_since_line", 0) or 0)

@@ -11,7 +11,7 @@ from tkinter import ttk
 BASIC = "Basic"
 LINK = "#6fb3ff"
 FLASH_BG = "#7a6a2a"
-MELEE_CMDS = ("a {target}", "bs {target}", "jumpkick {target}", "kick {target}", "punch {target}")
+MELEE_CMDS = ("a {target}", "bash {target}", "smash {target}", "jumpkick {target}", "kick {target}", "punch {target}")
 
 # Each section: (title, Advanced tab, the setting the "more…" link jumps to, rows). Rows:
 #   ("check", key, label) · ("spin", key, label, from, to, hint) · ("entry", key, label, width, hint)
@@ -31,6 +31,8 @@ SECTIONS = (
     ("Combat", "Combat", "attack_cmd", (
         ("combat_mode",),
         ("combo", "attack_cmd", "Melee attack command", MELEE_CMDS, "{target} = monster"),
+        ("check", "bs_attacks", "Open each fight with a backstab, then melee"),
+        ("entry", "backstab_weapon", "Backstab weapon", 14, "blank = keep what I have"),
         ("check", "auto_spells", "Choose attack spells automatically from the spells I know"),
         ("casts", "Attack spell(s)", "attack_spells", "max_off_casts", "spell_mana_reserve_pct"),
         ("entry", "multi_spell", "Area spell", 10, "blank = best I know"),

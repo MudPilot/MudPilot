@@ -331,6 +331,7 @@ class GameState:
         self.strength = 0
         self.exp_total = 0
         self.exp_needed = 0
+        self.exp_next_total = 0      # (the 'exp' line's '(1094025463)': total exp for the next level)
         self.st_exp = None                  # total exp from the last 'st' (Race: … Exp: N)
         self.st_exp_new = False
         self.lives = None
@@ -691,6 +692,7 @@ class GameState:
         m = EXPLINE_RE.search(text)
         if m:
             self.exp_total, self.level, self.exp_needed = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            self.exp_next_total = int(m.group(4))
             self._exp_since_line = 0
             self.exp_line_at = time.time()          # (0 needed = ready to level, not 'unknown')
             self._exp_line_level = self.level        # ('st' doesn't overwrite it at this level: session._exp_from_st)

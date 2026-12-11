@@ -478,6 +478,14 @@ class Settings:
     last_loop: str = ""                  # the last loop you ran (its file name) — '@reloop' goes back to it
     last_loop_mates: list = field(default_factory=list)  # who was in my party on it — '@reloop' invites them back
     known_abils: dict = field(default_factory=dict)   # your quest flags / abilities from the last full 'abil'
+    # backstab (12-11, a ranger's ask: "a more straightforward settings UI for this, such as mega's 'Do BS attacks'"
+    # — and "what would I do if I want to bs and then bash/smash for regular melee?")
+    bs_attacks: bool = False             # open each fight with a backstab, then the melee attack command
+    bs_cmd: str = "bs {target}"
+    bs_max_mobs: int = 0                 # …only with this many monsters in the room or fewer (0 = any number)
+    bs_remove_shield: bool = False       # take the off-hand item off for the backstab, back on after
+    bs_run_on_fail: bool = False         # a backstab that started the fight but didn't land: run
+    bs_weapon_for_spells: bool = True    # still holding the backstab blade when an attack spell goes out: normal weapon first
     backstab_weapon: str = ""            # wield this for a backstab…
     main_weapon: str = ""                # …and this again after (blank = what you had)         # open the main window maximised, after the loading screen
     auto_weapon_swap: bool = True        # a monster your weapon can't hurt: wield a carried one magical enough, then back (0.8.201)

@@ -5409,6 +5409,24 @@ class Automation:
             mob = others[0]                             # swing at the first one the weapon can hurt
             tgt, rec = self.target_word(mob), mob[1]
         if st.in_combat and self._melee_on:
+            ac_ = getattr(self, "_attack_cmd", None)
+            if getattr(self, "_bs_try", None) and ac_ and self.BS_RE.match(ac_[0]):
+                self._bs_wait = time.time()              # the backstab started the fight: did it land?
+            self._bs_try = None                          # (the backstab — or the attack — got the fight going)
+            bw = getattr(self, "_bs_wait", None)
+            if bw and time.time() - bw > self.BS_LAND_SECS:
+                self._bs_wait = None
+                if cfg.bs_run_on_fail:
+                    self.log(f"Backstab on {mob[0]} didn't land — running (Run if the backstab fails)")
+                    self._bs_follow = None
+                    self.flee()
+                    return
+            fol = getattr(self, "_bs_follow", None)
+            if fol and time.time() - fol[1] < 30 and self.ready("bs_follow", 2.0):
+                # the backstab landed: on with the melee command (bash / smash…) for the rest of the fight
+                self._bs_follow = None
+                self.send(fol[0])
+                self._attack_cmd = (fol[0], time.time())
             self.status = f"Fighting {mob[0]}"
             return
         if self._no_melee(rec):
@@ -5431,6 +5449,7 @@ class Automation:
             self._attack_sent_at = time.time()
             self._melee_target = (rec or {}).get("name") or mob[0]
             atk = cfg.attack_cmd.format(target=tgt)
+            atk = self._opening_attack(atk, tgt, len(mobs))
             if cfg.backstab_weapon and re.match(r"^\s*(?:bs|backstab)\b", atk, re.I):
                 pre, self._bs_back = self._bs_swap(cfg.backstab_weapon)
                 for c_ in pre:
@@ -5439,6 +5458,36 @@ class Automation:
             self._attack_cmd = (atk, time.time())
             self._al_answered = {}
             self._melee_on = True
+
+    BS_LAND_SECS = 4.0        # no "You surprise …" this long after the backstab started the fight: it failed
+
+    BS_RE = re.compile(r"^\s*(?:bs|backstab)\b", re.I)
+    PLAIN_ATTACK_RE = re.compile(r"^\s*(?:a|at|att|atta|attack|k|ki|kil|kill)\s", re.I)
+
+    def _opening_attack(self, atk: str, tgt: str, n_mobs: int) -> str:
+        """The attack that starts a fight. With 'Open with a backstab' on: the backstab command (when the room's
+        small enough), and the melee command — bash, smash… — once it lands. A backstab that didn't start a fight
+        (not sneaking, seen coming) falls back to the melee command for that monster. An old 'bs {target}' set as
+        the melee command itself still opens with it, with a plain attack as the fallback."""
+        cfg = self.cfg
+        self._bs_follow = None
+        plain = atk
+        if cfg.bs_attacks:
+            bs = (cfg.bs_cmd or "bs {target}").format(target=tgt)
+        elif self.BS_RE.match(atk):
+            bs, plain = atk, f"a {tgt}"
+        else:
+            return atk
+        if self.BS_RE.match(plain):
+            plain = f"a {tgt}"
+        lim = int(cfg.bs_max_mobs or 0)
+        tried = getattr(self, "_bs_try", None)
+        if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
+            return plain
+        self._bs_try = (tgt, time.time())
+        if not self.PLAIN_ATTACK_RE.match(plain + " "):
+            self._bs_follow = (plain, time.time())   # bash / smash / jumpkick… once the backstab's in
+        return bs
 
     def _bs_swap(self, bs: str):
         """(commands before a backstab, commands to put things back after). 0.8.227.89, a ranger's report
@@ -5457,10 +5506,10 @@ class Automation:
         pre = []
         if held.lower() == bs.lower():
             main = self.cfg.main_weapon or getattr(self, "_bs_main", "") or ""
-            off = getattr(self, "_bs_off", "") if two else ""
+            off = getattr(self, "_bs_off", "") if (two or self.cfg.bs_remove_shield) else ""
         else:
             main = self.cfg.main_weapon or held
-            off = next((n for n, sl in worn if "off" in sl.lower()), "") if two else ""
+            off = next((n for n, sl in worn if "off" in sl.lower()), "") if (two or self.cfg.bs_remove_shield) else ""
             if off:
                 pre.append(f"remove {off}")          # a two-hander won't go on over an off-hand item
             pre.append(f"eq {bs}")
@@ -6032,6 +6081,11 @@ class Automation:
     def _cast_pick(self, sp, eff, ratio, note, mob, rec, tgt, n):
         st, cfg = self.st, self.cfg
         now = time.time()
+        if cfg.bs_weapon_for_spells and getattr(self, "_bs_back", None):
+            # still holding the backstab blade (it missed, or the fight went on): the normal weapon before casting
+            w_, self._bs_back = self._bs_back, None
+            for c_ in (w_ if isinstance(w_, list) else [f"eq {w_}"]):
+                self.send(c_)
         self._area_cast_t = now if not tgt else 0     # the game repeats it each round (see extras: a player walks in)
         # MajorMUD repeats your attack spell every round by itself. Sending it again restarts the
         # fight ("*Combat Off*" / "*Combat Engaged*") and loses a round — so only re-send when the
@@ -7724,6 +7778,8 @@ class Automation:
             # the blade is a two-hander MME didn't say was: next backstab takes the off-hand item off first
             self._bs_two = getattr(self, "_bs_two", set()) | {self.cfg.backstab_weapon.lower()}
             self._bs_back = None                          # nothing changed hands: nothing to put back
+        if low.startswith("you surprise"):
+            self._bs_wait = None                          # the backstab landed
         if getattr(self, "_bs_back", None) and ("combat off" in low or "backstab" in low
                                                  or low.startswith(("you surprise", "your command had no effect"))):
             # (a backstab that can't go — "Your command had no effect." — puts the usual weapon back too: it was

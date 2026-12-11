@@ -2,6 +2,24 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.93
+- **Exp needed is right when a level is already earned.** With "Exp needed for next level: 0" both exp tables say
+  "ready to train", and the Stats window could pick the wrong one (17.8M to L49 when L49 was already earned).
+  MudPilot now checks the next level's total in brackets on the game's `exp` line to choose the table.
+- **Backstab settings of their own** (Settings → Combat → Backstab, and a box on the Basic page). Until now the only
+  way to backstab was typing `bs` as the melee command, so every attack was a backstab and there was no way to
+  backstab and then bash. Now:
+  - **Open each fight with a backstab**, then the melee command (`a`, `bash`, `smash`…) for the rest of the fight.
+  - A backstab that doesn't start the fight (not sneaking, seen coming) falls back to the melee command, so a failed
+    backstab never leaves you standing there not attacking.
+  - **Only with this many monsters or fewer** (1 = never backstab into a crowd).
+  - **Backstab weapon** and **Normal weapon** (both read from a MegaMUD import).
+  - **Take my shield off for the backstab** (always done for a two-handed blade).
+  - **Run if the backstab fails**: it started the fight but no "You surprise…" came.
+  - **Normal weapon back on before an attack spell** if you're still holding the backstab weapon.
+  - An old `bs {target}` melee command still works: it opens with the backstab and falls back to a plain attack.
+- The Basic page's melee choices are now attack, bash, smash, jumpkick, kick and punch (backstab has its own box).
+
 ## 0.8.227.92
 - **Exp needed fills in by itself for characters with no blesses.** The Stats window works out exp needed and time to
   level from `st`, but only blesses, doors and routing ever sent `st`. A character with no blesses kept showing "type

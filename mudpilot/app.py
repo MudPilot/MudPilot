@@ -1284,9 +1284,25 @@ class App:
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "attack_good", "Also attack good monsters (guards, the mayor — gives you evil points)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
-        self._row(f, r, "Melee attack command", "attack_cmd", kind="entry", width=20, hint="{target} = mob"); r += 1
+        self._row(f, r, "Melee attack command", "attack_cmd", kind="entry", width=20,
+                  hint="{target} = mob — a {target}, bash {target}, smash {target}…"); r += 1
+        ttk.Label(f, text="Backstab", style="Head.TLabel").grid(row=r, column=0, sticky="w", pady=(10, 0)); r += 1
+        self._check(f, "bs_attacks", "Open each fight with a backstab, then the melee command above for the rest "
+                    "(a backstab that doesn't start the fight — not sneaking, seen — falls back to melee)").grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._row(f, r, "Backstab command", "bs_cmd", kind="entry", width=20, hint="{target} = mob"); r += 1
+        self._row(f, r, "…only with this many monsters or fewer", "bs_max_mobs", to=20, hint="0 = any number"); r += 1
         self._row(f, r, "Backstab weapon", "backstab_weapon", kind="entry", width=20,
-                  hint="wielded for a 'bs', then back (blank = off)"); r += 1
+                  hint="wielded for the backstab, then back (blank = keep what I have)"); r += 1
+        self._row(f, r, "Normal weapon", "main_weapon", kind="entry", width=20,
+                  hint="wielded again after the backstab (blank = what I had)"); r += 1
+        self._check(f, "bs_remove_shield", "Take my shield (off-hand item) off for the backstab, back on after "
+                    "(always done for a two-handed backstab weapon)").grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._check(f, "bs_run_on_fail", "Run if the backstab fails (it started the fight but didn't land)").grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._check(f, "bs_weapon_for_spells", "Normal weapon back on before an attack spell (if still holding the "
+                    "backstab weapon)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "auto_weapon_swap", "Weapon can't hurt it (needs more magic)? Wield one I carry that can, then mine again after").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._row(f, r, "Never attack", "ignore_mobs", kind="entry", width=30, hint="comma list"); r += 1
