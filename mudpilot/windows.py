@@ -1284,6 +1284,14 @@ class PartyPane(ttk.Frame):
         except tk.TclError:
             pass
 
+    def _drop(self, name):
+        try:
+            from . import uilog
+            uilog.you(f"clicked Drop on {name} (Party)")
+        except Exception:
+            pass
+        self.app.s.bot.drop_member(name)
+
     @staticmethod
     def _col(p):
         return "#2fbf71" if p >= 70 else AMBER if p >= 40 else "#ff5c5c"
@@ -1326,6 +1334,10 @@ class PartyPane(ttk.Frame):
         except Exception:
             mp_names = set()
         mp_names.add((self.app.s.settings.my_name or "").lower())
+        try:
+            wn_in = {n.lower() for n in self.app.s.bot.waiting_names()}
+        except Exception:
+            wn_in = set()
         for name, cls, hp, ma, rank, _t in rows:
             col = AMBER if name.lower() in waiting else TEXT
             label = name + ("  ★" if leader and name.lower() == leader.lower() else "")
@@ -1336,6 +1348,14 @@ class PartyPane(ttk.Frame):
                 if bb:
                     cv.create_text(bb[2] + 4, y + 1, anchor="nw", text="✓", fill="#2fbf71",
                                    font=("Segoe UI", 10, "bold"))
+            if name.split()[0].lower() in wn_in:
+                # waiting on someone in the party: a ✕ next to the name stops waiting and uninvites them
+                bb = cv.bbox(nid)
+                if bb:
+                    tag = f"boot_{name}"
+                    cv.create_text(bb[2] + 20, y + 1, anchor="nw", text="✕", fill="#ff5c5c",
+                                   font=("Segoe UI", 10, "bold"), tags=(tag,))
+                    cv.tag_bind(tag, "<Button-1>", lambda e, n=name.split()[0]: self._drop(n))
             try:
                 conds = x.care.conditions(name)
             except Exception:
@@ -1357,6 +1377,26 @@ class PartyPane(ttk.Frame):
                     cv.create_text(x0 + self.BAR_W / 2, y + 12, text=f"{pct}%", fill=TEXT, font=("Segoe UI", 8, "bold"))
                 else:
                     cv.create_text(x0 + self.BAR_W / 2, y + 12, text="—", fill=MUTED, font=("Segoe UI", 8))
+            y += 36
+        # (Dan, 12-10) anyone MudPilot is waiting for who isn't in the party: shown as missing, with a Drop button
+        try:
+            wn = self.app.s.bot.waiting_names()
+        except Exception:
+            wn = {}
+        in_party = {r[0].split()[0].lower() for r in rows}
+        for name, why in wn.items():
+            if name.lower() in in_party:
+                continue
+            cv.create_text(6, y + 1, anchor="nw", text=name, fill=AMBER, font=("Segoe UI", 10, "bold"))
+            cv.create_text(6, y + 16, anchor="nw", text=f"missing · waiting: {why}", fill=AMBER, font=("Segoe UI", 8))
+            bx = self.NAME_W
+            tag = f"drop_{name}"
+            cv.create_rectangle(bx, y + 3, bx + 150, y + 21, fill=GRID, outline="#ff5c5c", tags=(tag,))
+            cv.create_text(bx + 75, y + 12, text="✕ Drop — stop waiting", fill="#ff5c5c",
+                           font=("Segoe UI", 8, "bold"), tags=(tag,))
+            cv.tag_bind(tag, "<Button-1>", lambda e, n=name: self._drop(n))
+            cv.tag_bind(tag, "<Enter>", lambda e: cv.configure(cursor="hand2"))
+            cv.tag_bind(tag, "<Leave>", lambda e: cv.configure(cursor=""))
             y += 36
         cv.configure(height=max(y, 60))
         if not self.docked and not getattr(self, "_user_sized", False):

@@ -2374,6 +2374,10 @@ class RemoteControl:
             return
         if now < nxt or not getattr(self.s.settings, "auto_update", False):
             return
+        from .updatesync import held
+        if held():
+            self._auto_next = now + 300          # 'Not now' on a character here: look again later
+            return
         self._auto_next = now + self.AUTO_EVERY
         from . import updater
         if getattr(self, "_upd", None) or not (updater.under_launcher() and updater.frozen()):
@@ -2418,6 +2422,9 @@ class RemoteControl:
             return "can't update itself - it wasn't opened from its shortcut (the launcher)"
         if not updater.frozen():
             return f"runs from source (MudPilot.bat) - it's on {__version__}, update it by hand"
+        if not auto and not quiet:
+            from .updatesync import clear_hold
+            clear_hold()                    # you asked for this one: a 'Not now' hold doesn't stop it
         self._upd = {"by": s, "state": "checking", "t": time.time(), "quiet": quiet, "auto": auto}
         if not auto:                    # (the hourly look says nothing unless there's something new)
             self.s.log(f"@update from {s}: checking for a newer MudPilot" if not quiet else
@@ -2453,6 +2460,10 @@ class RemoteControl:
             self._upd = None
             return
         if u.get("auto") and st == "ready":
+            from .updatesync import held
+            if held():
+                self._upd = None                     # 'Not now' while it downloaded: the restart waits
+                return
             why = self._auto_hold()
             if why:
                 if u.get("held") != why:

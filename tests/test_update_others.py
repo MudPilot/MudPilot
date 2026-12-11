@@ -12,6 +12,7 @@ def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)
 tmp = tempfile.mkdtemp()
 updatesync.UpdateSync.signal_path = staticmethod(lambda: os.path.join(tmp, "update.signal"))
+updatesync.hold_path = lambda: os.path.join(tmp, "update.hold")
 updater.under_launcher = lambda: True
 updater.frozen = lambda: True
 st = config.Settings(); st.save = lambda: None; st.my_name = "Buddy"
@@ -48,6 +49,15 @@ us.tick()
 check("Not now: nothing starts, and it isn't offered again", not started and not us.pending)
 us.offer(newer, "Miserable", "party")
 check("…even when asked again", not us.pending and len(offers) == 1)
+# (12-10) Not now holds every MudPilot on this PC: another character's offer of a newer one waits too
+us2 = updatesync.UpdateSync(s)
+newer2 = newer + ".1"
+us2.offer(newer2, "Dimebag", "pc")
+check("Not now on one: another character here doesn't count down either", not us2.pending and len(offers) == 1)
+updatesync.clear_hold()
+us2.offer(newer2, "Dimebag", "pc")
+check("hold cleared: offered again", us2.pending and len(offers) == 2)
+us2.pending = None; offers[:] = offers[:1]
 
 # 3. the party's word comes by @mpsync — only from a party member
 us._done.clear(); offers.clear()
@@ -57,6 +67,7 @@ check("a stranger's @mpsync update is ignored", not offers)
 s.partysync.command("Miserable", f"update {newer}")
 check("a party member's is offered", offers and offers[-1]["how"] == "party")
 us.cancel()
+updatesync.clear_hold()
 
 # 4. older / same version, from source, or switched off: never
 us._done.clear(); offers.clear()
@@ -90,6 +101,17 @@ us._done.clear(); started.clear()
 us.offer(newer, "Miserable", "pc"); us.go_now()
 check("already installed: restart asked for, no download",
       not started and os.path.exists(os.path.join(tmp, "restart.request")))
+# (12-10) 'Not now' clicked the moment the countdown ran out: the restart it had already asked for is called off
+us.cancel()
+check("late Not now: the waiting update restart is withdrawn", not os.path.exists(os.path.join(tmp, "restart.request")))
+with open(os.path.join(tmp, "restart.request"), "w") as f:
+    f.write("asked for from the control folder\npid=-5\n")
+us.cancel()
+check("…but never a restart someone else asked for", os.path.exists(os.path.join(tmp, "restart.request")))
+os.remove(os.path.join(tmp, "restart.request"))
+updatesync.clear_hold()
+us._done.clear(); started.clear()
+us.offer(newer, "Miserable", "pc"); us.go_now()
 
 # 7. (Dan, 2026-12-07) another character here is still installing it: wait for that — no second download into the
 #    same zip ('Access is denied: MudPilot-0.8.227.48.zip.part')

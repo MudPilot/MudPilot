@@ -2537,6 +2537,86 @@ class Automation:
                 return tuple(k), route
         return None
 
+    def waiting_names(self) -> dict:
+        """(Dan, 12-10: "if it thinks it's waiting on them i'd like it to show them in the party tab but missing, and a
+        button to boot them") everyone MudPilot is waiting for or going after right now: {name: why}."""
+        out = {}
+        b = getattr(self, "_bring", None)
+        for n in (b or {}).get("names", []) or []:
+            out.setdefault(n, "coming through" if not (b or {}).get("broke") else "to come through / rejoin")
+        cb = getattr(self.s, "comeback", None)
+        if cb is not None:
+            for n, m in (getattr(cb, "missing", None) or {}).items():
+                out.setdefault(n, (m or {}).get("why") or "missing")
+            f = getattr(cb, "fetch", None) or {}
+            if f.get("name"):
+                out.setdefault(f["name"], "going to get them")
+            for n in getattr(cb, "queued", None) or []:
+                out.setdefault(n, "next to go and get")
+        jw = getattr(self.s, "_join_watch", None) or {}
+        now = time.time()
+        for n, w in jw.items():
+            if now - w.get("t0", w.get("t", now)) < self.JOIN_WAIT:
+                out.setdefault(n, "to join")
+        rc = getattr(self.s, "remote", None)
+        for n in (getattr(rc, "holds", None) or {}):
+            out.setdefault(n, "@wait")
+        me = (self.cfg.my_name or "").lower()
+        return {n: w for n, w in out.items() if n and n.lower() != me}
+
+    def drop_member(self, name):
+        """The Party pane's Drop: stop waiting for / going after `name`, and uninvite them if they're in the party."""
+        key = (name or "").lower()
+        if not key:
+            return
+        try:
+            self.s.comeback.dismiss(name, "dropped by you")
+        except Exception:
+            pass
+        jw = getattr(self.s, "_join_watch", None)
+        if jw:
+            for n in [n for n in jw if n.lower() == key]:
+                jw.pop(n, None)
+        rc = getattr(self.s, "remote", None)
+        for d in (getattr(rc, "holds", None), getattr(rc, "hold_why", None)):
+            if d:
+                for n in [n for n in d if n.lower() == key]:
+                    d.pop(n, None)
+        if any(n.lower() == key for n in (self.st.party or {})):
+            self.send(f"uninvite {name}")
+
+    def outside_of(self, room):
+        """The room next door to `room` on the way in from here (the last room before it on the route), or a room
+        with an exit into it when we don't know where we are. None if there's no way in."""
+        w, room = self.s.world, tuple(room)
+        here = self.st.room
+        if here and tuple(here) != room:
+            try:
+                rt = w.route(tuple(here), room, level=self.route_level(), have=set(self.held_items() or ()))
+            except Exception:
+                rt = None
+            if rt:
+                return tuple(rt[-2].to) if len(rt) >= 2 else tuple(here)
+        r = w.room(room)
+        for e in (r.exits.values() if r else []):
+            back = w.room(tuple(e.to))
+            if back and any(tuple(x.to) == room for x in back.exits.values()):
+                return tuple(e.to)
+        return None
+
+    def goto_outside(self, room, ask=None):
+        """Goto's '↳ outside <boss>'s room': walk to the room before it and stop there."""
+        out = self.outside_of(room)
+        if not out:
+            self.no_route_msg = f"no way into {room[0]}/{room[1]} found"
+            self.log(f"Go to outside {room[0]}/{room[1]}: {self.no_route_msg}")
+            return False
+        if self.st.room and tuple(self.st.room) == out:
+            self.log(f"Already outside {room[0]}/{room[1]} ({out[0]}/{out[1]})")
+            return True
+        self.log(f"Going to {out[0]}/{out[1]}, the room outside {room[0]}/{room[1]}")
+        return self.goto(out, ask=ask)
+
     def goto(self, target, then: MPath | None = None, ask=None, _retry=False, _looked=False):
         _by = self.__dict__.pop("_goto_by_next", None)     # (goto_bg: who started it — the worker can't tell)
         if self.dead_blocked(f"going to {target}"):
@@ -4812,6 +4892,31 @@ class Automation:
             self.log(f"Sneak by: {why} — fighting {names}")
         return mobs
 
+    HOLD_ABILS = (74, 71)       # MME: held / paralysed / entangled / knocked down (74), stunned / asleep (71)
+
+    def mob_holds(self, rec) -> str:
+        """The name of a hold / knock-down / stun this monster can put on you (MME's attacks: a spell it casts, or
+        one a hit carries — the hill troll's shoulder bash is a knockdown), or ''."""
+        if not rec:
+            return ""
+        cache = self.__dict__.setdefault("_holds_cache", {})
+        key = rec.get("num") or rec.get("name")
+        if key in cache:
+            return cache[key]
+        spells = getattr(self.s.world, "spells", None) or {}
+        found = ""
+        for a in ((rec.get("attack_data") or {}).get("att") or []):
+            ids = [a.get("hit_spell")] + ([a.get("acc")] if a.get("type") == 2 else [])
+            for sid in ids:
+                sp = spells.get(sid) if sid else None
+                if sp and any(int(ab[0]) in self.HOLD_ABILS for ab in (sp.get("abils") or []) if ab):
+                    found = sp.get("Name") or "a hold"
+                    break
+            if found:
+                break
+        cache[key] = found
+        return found
+
     def _eco_filter(self, mobs):
         """Eco travel: walk past bandits, thugs and little spiders — they'd only scratch you — and stop
         for what's worth it (sandworms at 40+) or what actually hurts. Below the Eco HP % (or once one
@@ -4836,6 +4941,8 @@ class Automation:
         if st.max_hp and st.hp_pct() < int(self.cfg.eco_hp_pct or 60):
             return mobs
         hits = getattr(self, "_eco_hits", {})
+        in_party = len(st.party or {}) > 1
+        held_names = set()
         keep, skip = [], []
         for shown, rec in mobs:
             name = (rec["name"] if rec else shown).lower()
@@ -4843,8 +4950,13 @@ class Automation:
             seen = max([v for k, v in hits.items() if name in k or shown.lower() in k] or [0])
             ct = getattr(self, "_cast_target", None)
             fighting = st.in_combat and ct and ct.lower() in shown.lower()
+            # (Dan, 12-10: "in a party, not ignore monsters that can hold, or knock you off your feet" — one held or
+            #  knocked down as we run past is left behind; killing it keeps the party together)
+            holder = in_party and getattr(self.cfg, "eco_fight_holders", True) and self.mob_holds(rec)
+            if holder:
+                held_names.add(f"{shown} ({holder})")
             if self._is_hunted(rec) or fighting or (rec and rec["exp"] >= worth) or avg >= hit or seen >= hit \
-                    or time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30:
+                    or holder or time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30:
                 keep.append((shown, rec))           # (one already swinging at you is in the fight: finish it)
             else:
                 skip.append((shown, rec))
@@ -4858,6 +4970,10 @@ class Automation:
                     self.log(f"Eco: {len(mobs)} here hit you for {took} last round "
                              f"(≥ {self.cfg.eco_pack_pct}% HP) — clearing the room")
                 keep, skip = list(mobs), []
+        if held_names and getattr(self, "_holder_said", None) != st.room:
+            self._holder_said = st.room
+            self.log("Eco: fighting " + ", ".join(sorted(held_names)) + " — it can hold or knock someone down, and "
+                     "the party stays together")
         if keep and skip:
             # stopping here anyway (the leader's worth it): take the whole room — an area spell gets them all
             # for the price of one, and the rest would only keep swinging at you while you fight
@@ -6536,6 +6652,8 @@ class Automation:
         if every:
             last = self._buff_cast.get(key, 0)
             left = int(every - (now - last))
+            if 0 < left <= self.prep_margin() and now - last > every * 0.5:
+                return True, "topping up before the boss"
             return left <= 0, ("due" if left <= 0 else f"recast in {left}s")
         # MME doesn't know this one's duration: cast it, then recast when the wear-off message shows
         # (learned the first time) — and every 5 minutes as a fallback
@@ -12289,10 +12407,12 @@ class Automation:
         """Stop before walking into a boss's room (Settings → Other → Bosses), like MegaMUD."""
         cfg = self.cfg
         dest = step.dest
-        if not cfg.stop_before_boss or not dest or getattr(self, "_boss_ok", None) == dest:
+        if not dest or getattr(self, "_boss_ok", None) == dest:
             return False
         if dest == getattr(self, "_goto_target", None) and self.path and self.path.title.startswith("Go to "):
-            return False                      # you asked to go there
+            return self._boss_prep(dest)      # you asked to go there: get ready outside, then in
+        if not cfg.stop_before_boss:
+            return False
         bosses = self.s.world.bosses_by_room().get(dest) or []
         skip = {n.strip().lower() for n in (cfg.boss_no_stop or [])}
         gt = getattr(self, "_goto_target", None)
@@ -12343,6 +12463,79 @@ class Automation:
             self.s.on_alert(f"Stopped before {names}")
             self.s.notify.send("stop", f"Stopped before {names} — Alt+R to go in")
         return True
+
+    PREP_MARGIN = 150                    # s: blesses with less than this left are recast outside a boss's room
+
+    def prep_margin(self) -> int:
+        return self.PREP_MARGIN if time.time() < getattr(self, "_prep_bless_until", 0) else 0
+
+    def _boss_prep(self, dest) -> bool:
+        """(Dan, 12-10: "nice to bless the group before we go in swinging. Mudpilot's not real good about stopping
+        before entering which unless the party is way overpowered should be a thing it does regularly") A Go to
+        whose end is a boss's room stops in the room before: the party together, blesses that would run out soon
+        recast (the MudPilot followers' too: '@mpsync prep'), rested to 90% HP — then in. A boss that's no match for
+        you (expected to do under boss_prep_pct of your HP) is walked straight in on. Gives up waiting after
+        boss_prep_secs (time spent resting doesn't count)."""
+        cfg, st = self.cfg, self.st
+        if not getattr(cfg, "boss_prep", True) or getattr(self, "_prep_done", None) == dest:
+            return False
+        bosses = [b for b in (self.s.world.bosses_by_room().get(dest) or [])
+                  if b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_dead(b)]
+        if not bosses:
+            return False
+        names = ", ".join(sorted({b["name"] for b in bosses}))
+        now = time.time()
+        p = getattr(self, "_prep", None)
+        if not p or p.get("dest") != dest:
+            pct = int(getattr(cfg, "boss_prep_pct", 15) or 0)
+            if pct and st.max_hp:
+                from .danger import fight_estimate
+                try:
+                    est = fight_estimate(self.s.danger, bosses)
+                except Exception:
+                    est = None
+                if est is not None and est < st.max_hp * pct / 100:
+                    self._prep_done = dest
+                    self.log(f"{names} ahead — about {est:.0f} damage expected, under {pct}% of your HP: no need to "
+                             "get ready, walking straight in")
+                    return False
+            p = self._prep = {"dest": dest, "spent": 0.0, "last": now, "said": ""}
+            self.log(f"Outside {names}'s room ({dest[0]}/{dest[1]}) — getting ready before going in: party together, "
+                     "blesses topped up, HP up")
+            try:
+                self.s.partysync.tell_prep(int(getattr(cfg, "boss_prep_secs", 90) or 90))
+            except Exception:
+                pass
+        dt = now - p["last"]
+        p["last"] = now
+        if dt < 3 and not st.resting:
+            p["spent"] += dt                  # (a rest doesn't use up the wait)
+        limit = int(getattr(cfg, "boss_prep_secs", 90) or 90)
+        self._prep_bless_until = now + 5
+        why = ""
+        me = (cfg.my_name or "").lower()
+        mates = [n for n in (st.party or {}) if n and n.lower() != me]
+        if mates:
+            here = {(w or "").split()[0].lower() for w in ((st.view.players if st.view else None) or []) if w}
+            missing = [n for n in mates if n.lower() not in here]
+            if missing:
+                why = "waiting for " + ", ".join(missing)
+        if not why and st.max_hp and st.hp_pct() < 90:
+            self._danger_hp = max(getattr(self, "_danger_hp", 0) or 0, 90)
+            why = "resting up"
+        if not why:
+            due = [b.get("cast") for b in (cfg.buffs or []) if b.get("enabled", True) and b.get("cast")
+                   and self.buff_status(b)[0] and not self._not_my_spell(b)]
+            if due:
+                why = "blessing (" + ", ".join(due[:3]) + ")"
+        if why and p["spent"] < limit:
+            self.status = f"Outside {names}: {why}"
+            if p["said"] != why:
+                p["said"] = why
+            return True
+        self._prep, self._prep_done, self._prep_bless_until = None, dest, 0
+        self.log(f"Ready — going in on {names}" + (f" (stopped waiting: {why})" if why else ""))
+        return False
 
     def note_loop(self, mp):
         """The loop you're running, kept for '@reloop' — also across a restart (by its file name)."""

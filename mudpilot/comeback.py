@@ -79,6 +79,20 @@ class Comeback:
 
     def note_typed(self, cmd):
         """You typed 'invite X': they're wanted again (whoever 'X' turns out to be — a prefix, as the game takes)."""
+        u = re.match(r"^\s*uninvite\s+(\w+)", cmd or "", re.I)
+        if u:
+            # (Dan, 12-10: a vortex had split the party, he typed 'uninvite rage' / 'uninvite jade' — the game says
+            #  nothing for someone not in the party, so it never counted and we kept waiting for them to come through)
+            frag = u.group(1).lower()
+            try:
+                names = list(self.s.bot.waiting_names())
+            except Exception:
+                names = []
+            names += list(self.s.state.party or {}) + list(self.missing)
+            for n in dict.fromkeys(names):
+                if n.lower().startswith(frag) and not self.is_dismissed(n):
+                    self.dismiss(n)
+            return
         m = re.match(r"^\s*invite\s+(\w+)", cmd or "", re.I)
         if m:
             frag = m.group(1).lower()

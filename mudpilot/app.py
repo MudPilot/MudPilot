@@ -1288,6 +1288,8 @@ class App:
         self._row(f, r, "Still fight if worth ≥", "eco_min_exp", to=10_000_000, hint="exp a kill (0 = auto: level × 50, or ½ min of your exp/hr)"); r += 1
         self._row(f, r, "…or it hits ≥", "eco_max_hit", to=5000, hint="damage a hit (0 = 8% of max HP, at least 25)"); r += 1
         self._row(f, r, "…or a pack hits ≥ % HP a round", "eco_pack_pct", to=100, hint="what you walk past adds up (10 locusts): wipe the room (0 = off)"); r += 1
+        self._check(f, "eco_fight_holders", "In a party, still fight monsters that can hold, stun or knock you down "
+                    "(so nobody's left behind)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._row(f, r, "…and fight back below HP %", "eco_hp_pct", to=100, hint="everything on you gets fought"); r += 1
         ttk.Label(f, text="Combat spells", style="Head.TLabel").grid(row=r, column=0, sticky="w", pady=(14, 0)); r += 1
         self._check(f, "auto_spells", "Pick attack spells automatically from the spells I know (skips resisted ones)").grid(
@@ -4511,6 +4513,12 @@ Good to know
         c.pack(anchor="w")
         Tip(c, "Only bosses expected to do 40%+ of your HP (Settings: boss_stop_pct). A boss's Stop box below "
                "turns it off for that one.")
+        c = self._check(f, "boss_prep", "Go to a boss: get ready in the room before, then go in")
+        c.pack(anchor="w")
+        Tip(c, "A Go to whose end is a boss's room stops next door first: waits for the party, rests to 90% HP, "
+               "recasts blesses that would run out in the next 2½ minutes (MudPilot followers do too) — then walks "
+               "in. Not for a boss expected to do under 15% of your HP (boss_prep_pct); at most 90 s of waiting "
+               "(boss_prep_secs; rests don't count).")
         c = self._check(f, "boss_route_round", "Walk round boss rooms when there's a way about as short")
         c.pack(anchor="w")
         Tip(c, "Go to, bank and shop trips and the way back to a loop go round any boss you aren't hunting — even "

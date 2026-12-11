@@ -55,11 +55,7 @@ class Splash:
             self.win.geometry(f"{w}x{h + extra}+{max(0, sw - w - 16)}+{max(0, sh - h - extra - 64)}")
         else:
             self.win.geometry(f"{w}x{h + extra}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - extra) // 3)}")
-            self.win.lift()
-            try:
-                self.win.attributes("-topmost", True)
-            except tk.TclError:
-                pass
+            self.win.lift()          # (Dan, 12-10: never 'always on top' — it comes up in front, then other windows can cover it)
         # drag it anywhere
         self.c.bind("<ButtonPress-1>", self._grab)
         self.c.bind("<B1-Motion>", self._drag)

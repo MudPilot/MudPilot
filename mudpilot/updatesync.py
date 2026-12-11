@@ -20,6 +20,41 @@ COUNTDOWN = 20
 INSTALL_WAIT = 240              # s: a character on this PC is installing it — wait for that, don't download it again
 SIGNAL_FRESH = 15 * 60          # an update.signal older than this is history, not a reason to update now
 POLL = 5
+HOLD_SECS = 2 * 3600            # (Dan, 12-10) 'Not now' holds every MudPilot on this PC this long
+
+
+def hold_path() -> str:
+    from . import updater
+    return os.path.join(updater.install_dir(), "update.hold")
+
+
+def held():
+    """{'until', 'by', 't'} while a 'Not now' hold is on for this PC, else None."""
+    try:
+        with open(hold_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        if float(d.get("until") or 0) > time.time():
+            return d
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def set_hold(by: str, secs: int = HOLD_SECS):
+    try:
+        p = hold_path()
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"until": time.time() + secs, "by": by, "t": time.time()}, f)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
+def clear_hold():
+    try:
+        os.remove(hold_path())
+    except OSError:
+        pass
 
 
 class UpdateSync:
@@ -30,6 +65,9 @@ class UpdateSync:
         self._poll_at = 0.0
         self._await = None           # {"p", "until"}: waiting for another character here to finish installing it
         self._sig_seen = self._read_signal_t()
+        h = held()
+        self._hold_seen = float((h or {}).get("t") or 0)
+        self._hold_said = None
 
     # ------------------------------------------------------------ out
     @staticmethod
@@ -75,6 +113,14 @@ class UpdateSync:
         if updater.vtuple(ver) <= updater.vtuple(__version__):
             self._done.add(ver)
             return
+        h = held()
+        if h:
+            if self._hold_said != ver:
+                self._hold_said = ver
+                self.s.log(f"Update: {who} updated to MudPilot {ver} — not following yet ('Not now' on "
+                           f"{h.get('by') or 'a character here'} holds updates till "
+                           f"{time.strftime('%H:%M', time.localtime(float(h['until'])))})")
+            return
         if not getattr(self.s.settings, "update_others", True):
             self._done.add(ver)
             self.s.log(f"Update: {who} updated to MudPilot {ver} — not following (Settings: update with the others "
@@ -92,15 +138,59 @@ class UpdateSync:
         except Exception:
             pass
 
-    def cancel(self, why="you said not now"):
+    def cancel(self, why="you said not now", hold=True):
+        """'Not now': this one stays, and (Dan, 12-10: "the not now isn't working quite right") so does every MudPilot
+        on this PC for the next two hours — the hourly auto-update too — and a restart for the update that's already
+        waiting for a safe moment is called off (Buddy's click landed the second the countdown ran out)."""
         p = self.pending
-        if not p:
-            return
         self.pending = None
-        self._done.add(p["ver"])
-        self.s.log(f"Update: staying on {__version__} for now ({why}) — Help → Check for updates when you're ready")
+        self._await = None
+        if p:
+            self._done.add(p["ver"])
+        withdrew = self._withdraw_restart()
+        if hold:
+            set_hold(self.s.settings.my_name or "a character here")
+            h = held()
+            self._hold_seen = float((h or {}).get("t") or 0)
+        if p or withdrew:
+            self.s.log(f"Update: staying on {__version__} for now ({why}) — every MudPilot on this PC holds off for "
+                       f"{HOLD_SECS // 3600} h; Help → Check for updates when you're ready")
+
+    def _withdraw_restart(self) -> bool:
+        """Call off a restart this copy asked for to update (not one you asked for from the control folder)."""
+        rc = getattr(self.s, "remote", None)
+        u = getattr(rc, "_upd", None) if rc else None
+        try:
+            req = self.s.control._p("restart.request")
+            with open(req, encoding="utf-8") as f:
+                txt = f.read()
+            first = txt.splitlines()[0].lower() if txt else ""
+            mine = f"pid={os.getpid()}" in txt
+        except (OSError, AttributeError):
+            req, first, mine = None, "", False
+        gone = False
+        if req and mine and "update" in first:
+            try:
+                os.remove(req)
+                gone = True
+            except OSError:
+                pass
+            try:
+                self.s.control._asked_at = 0.0
+            except AttributeError:
+                pass
+        if u and (u.get("auto") or u.get("quiet")):
+            rc._upd = None
+            gone = True
+        if gone:
+            try:
+                self.s.on_banner(f"Update called off — staying on MudPilot {__version__}", "up")
+            except Exception:
+                pass
+        return gone
 
     def go_now(self):
+        clear_hold()
         if self.pending:
             self.pending["until"] = 0
             self.tick()
@@ -166,6 +256,15 @@ class UpdateSync:
 
     def tick(self):
         now = time.time()
+        if now >= getattr(self, "_hold_check", 0):
+            self._hold_check = now + 2
+            h = held()
+            t = float((h or {}).get("t") or 0)
+            if h and t > self._hold_seen:
+                # 'Not now' on another character here: this one stays too
+                self._hold_seen = t
+                if self.pending or self._await or getattr(getattr(self.s, "remote", None), "_upd", None):
+                    self.cancel(f"Not now on {h.get('by') or 'another character'}", hold=False)
         aw = self._await
         if aw and now >= self._poll_at + POLL:
             self._poll_at = now

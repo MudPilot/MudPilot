@@ -453,7 +453,10 @@ class Settings:
     arrive_turn_on: list = field(default_factory=lambda: ["auto_combat", "auto_nuke", "auto_rest", "auto_heal",
                                                           "auto_bless"])
     boss_stop_pct: int = 40             # …only when it's expected to do at least this % of your max HP (0 = always)
-    stop_before_boss: bool = True       # stop before walking into a boss's room (MegaMUD style)
+    stop_before_boss: bool = True
+    boss_prep: bool = True              # a Go to a boss's room: get ready in the room before, then in (12-10)
+    boss_prep_pct: int = 15             # …unless it's expected to do under this % of your HP (way overpowered)
+    boss_prep_secs: int = 90            # …waiting at most this long (not counting rests)       # stop before walking into a boss's room (MegaMUD style)
     boss_route_round: bool = True       # Go to / trips / the way back: round any boss's room when there's a way about as short
     boss_hunt_on: bool = True           # bosses ticked "Hunt": leave the loop to kill them when due, then come back
     boss_hunt_max_steps: int = 80
@@ -527,6 +530,7 @@ class Settings:
     game_entry_cmd: str = ""            # sent once you're in the game
     learn_logon: bool = True            # learn a BBS menu answer you type before the realm as a logon step (12-10)
     taskbar_by_bbs: bool = True         # a taskbar button per BBS (Paradigm, Omniverse…), from the next start (12-10)
+    eco_fight_holders: bool = True      # Eco in a party: still fight what can hold / knock down / stun (12-10)
     use_leader_stash: bool = True       # following a MudPilot leader: stash in its loop's stash room (12-10)
     follower_bash_help: bool = True     # following: bash a door with a party member I see bashing it (12-10)
     trust_my_characters: bool = True    # my other characters on this PC, same BBS: every @ allowed (12-10)

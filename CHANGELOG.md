@@ -2,6 +2,36 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.85
+- **Uninviting someone the party already lost now counts.** After a vortex or portal split the party, typing
+  `uninvite <name>` got no answer from the game (they weren't in the party any more), so MudPilot kept waiting for
+  them to come through and then went looking for them. A typed uninvite now always stops the waiting.
+- **The Party pane shows who MudPilot is waiting for, even if they're not in the party.** They show up as "missing ·
+  waiting: …" with a **✕ Drop — stop waiting** button. Someone in the party it's waiting on gets a red ✕ by their name
+  that stops waiting for them and uninvites them.
+- **Going to a boss: MudPilot gets ready next door first.** A Go to whose end is a boss's room used to walk straight
+  in. Now it stops in the room before and:
+  - waits for the party to be together,
+  - rests to 90% HP,
+  - recasts blesses that would run out within 2½ minutes; the MudPilot followers top theirs up too.
+
+  Then it goes in. It only walks straight in on a boss expected to do under 15% of your HP. It waits at most 90 s,
+  and time spent resting doesn't count. Off: Settings → Bosses → "Go to a boss: get ready in the room before, then go
+  in".
+- **Goto lists the room outside every boss.** Searching a monster in Goto now shows "↳ outside <boss>'s room" under
+  each boss room: the room next door on the way in from where you are. Pick it to stop there and get ready yourself.
+- **"Not now" on an update now holds every MudPilot on the PC.** Clicking Not now on one window kept only that one back:
+  the others still followed, the hourly auto-update came round again, and a click that landed just as the 20 s ran
+  out didn't stop the restart already on its way. Now Not now holds updates for every MudPilot on this PC for 2 hours
+  (auto-update too), calls off an update restart that's already waiting for a safe moment, and the other windows' own
+  countdowns stop. Update now, the Update button or Help → Check for updates clears the hold.
+- **Eco in a party fights what can hold you or knock you down.** Walking past a monster that can paralyse, entangle,
+  stun, put to sleep or knock someone off their feet leaves that one behind. In a party, Eco now fights those (MME's
+  monster attacks say which ones can), and logs why. Solo it still walks past. Off: Settings → Eco → "In a party,
+  still fight monsters that can hold, stun or knock you down".
+- **The start-up window is never kept on top.** It opens in front, then other windows can cover it (after updates it
+  still goes in the bottom-right corner).
+
 ## 0.8.227.84
 - **Faster after every fight.** After a kill MudPilot wanted a fresh look at the room before anything else. The
   board already prints the room right after the kill, but MudPilot ignored it, waited up to 1.5 s, sent its own Enter

@@ -194,6 +194,25 @@ class PartySync:
                 told[n.lower()] = line
                 self.s.send(f"/{n} @mpsync loop {line}", from_bot=True)
 
+    def tell_prep(self, secs: int):
+        """Outside a boss's room: the MudPilots in the party top up their blesses too (12-10)."""
+        for n in list(self.peers or {}):
+            self.s.send(f"/{n} @mpsync prep {int(secs)}", from_bot=True)
+
+    def _note_prep(self, sender, a):
+        try:
+            lead = self.s.bot.x.leader()
+        except Exception:
+            lead = None
+        if not lead or lead.lower() != sender.lower():
+            return
+        try:
+            secs = max(10, min(300, int(a.split()[1])))
+        except (IndexError, ValueError):
+            secs = 90
+        self.s.bot._prep_bless_until = time.time() + secs
+        self.s.log(f"Party: {sender} is getting ready outside a boss's room — topping up blesses")
+
     def _note_loop(self, sender, a):
         """A leader's '@mpsync loop 13/519 Rugged Shore' — only from the one we follow."""
         from .extras import room_text
@@ -374,6 +393,9 @@ class PartySync:
             return None
         if a.startswith("loop "):
             self._note_loop(sender, a)
+            return None
+        if a.startswith("prep"):
+            self._note_prep(sender, a)
             return None
         if a.startswith("q "):
             self._note_quest(sender, a[2:])

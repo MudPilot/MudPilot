@@ -310,6 +310,11 @@ class Picker(tk.Toplevel):
                                                             + ("" if how == "stands here" else f"  ({how})"))
                     self._items[iid] = ("room", k)
                     n += 1
+                    if m.get("boss") or how == "spawns here":
+                        # (Dan, 12-10: "the room outside of that room listed every time — nice to bless the group
+                        #  before we go in swinging") the room next door on the way in, worked out when picked
+                        iid = self.tree.insert(gid, "end", text=f"      ↳ outside {m['name']}'s room (stop next door)")
+                        self._items[iid] = ("outside", k)
         # Goto: searching also finds any MME room, even ones MegaMUD never named
         extra = 0
         if self.mode == "goto" and len(q) >= 3 and self.s.world.loaded:
@@ -449,7 +454,12 @@ class Picker(tk.Toplevel):
                       + (f" (searched '{self.q.get().strip()}')" if self.q.get().strip() else ""))
         except Exception:
             pass
-        if kind == "room":
+        if kind == "outside":
+            r = self.s.world.room(tuple(val))
+            self.app.add_log(f"Go to the room outside {val[0]}/{val[1]} {r.name if r else ''}")
+            self.app.plan_route(lambda ask: bot.goto_outside(tuple(val), ask=ask),
+                                f"outside {r.name if r else 'there'}")
+        elif kind == "room":
             if run:
                 self.app.run_to_room(val, "sneak" if run == "sneak" else "run")
             else:

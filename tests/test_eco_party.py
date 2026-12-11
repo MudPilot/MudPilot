@@ -44,4 +44,20 @@ s.telnet.sock = object(); s._entered = True
 ps.asked = {"buddy"}
 sent.clear(); g.resting = True; ps.tick(); g.resting = False; ps.tick()
 check(f"no '@mpsync st' telepaths ({sent})", not any("@mpsync st" in c for c in sent))
+
+# (12-10) in a party, eco still fights what can hold / knock you down; solo it walks past
+troll = s.world.monster_names.get("hill troll")
+if troll:
+    b._aggro = {}; g.resting = False; b.cfg.eco_hit_cap = 9999
+    check(f"hill troll can knock down ({b.mob_holds(troll)})", "knock" in b.mob_holds(troll).lower())
+    tm = [("hill troll", troll)]
+    b.eco_limits = lambda: (10 ** 9, 10 ** 9)
+    check("in a party: the troll is fought", b._eco_filter(tm) == tm)
+    solo = g.party; g.party = {}
+    check("solo: walked past", b._eco_filter(tm) == [])
+    g.party = solo
+    st.eco_fight_holders = False
+    check("off: walked past in a party too", b._eco_filter(tm) == [])
+    st.eco_fight_holders = True
+check("a lieutenant (no hold) is still walked past", not b.mob_holds(rec))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
