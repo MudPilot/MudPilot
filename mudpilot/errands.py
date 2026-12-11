@@ -26,7 +26,8 @@ NO_RE = re.compile(r"\b(?:no|not|none|nope|don'?t|doesn'?t)\b", re.I)
 # skiff.' then 'You don't have wooden skiff to give!' — and it logged 'Gave a wooden skiff to Revolution')
 AFFORD_RE = re.compile(r"\byou cannot afford\b", re.I)
 NOGIVE_RE = re.compile(r"\byou don'?t have (.+?) to give\b", re.I)
-GAVE_RE = re.compile(r"\byou give (.+?) to (\w+)", re.I)
+GAVE_RE = re.compile(r"\byou (?:give|(?:just )?gave) (.+?) to (\w+)", re.I)   # 'You give…' / 'You just gave log raft to Capra.'
+GIVEN_HAVE_SECS = 1800   # one we handed a member counts as theirs this long (they may drop it — the next round asks)
 
 
 class Errands:
@@ -38,6 +39,7 @@ class Errands:
         self.party_boats = False  # the party carries rafts (a raft @have round): '@stash' on the next loop
         self._rounds = {}        # path title -> (rounds asked, when)
         self.giving_up = None    # (why, mp, after, target): a walk that won't go — bot.give_up on the next tick
+        self.given_to = {}       # (member lower, item) -> when we handed them one (12-11: not asked '@have' again)
         self.known_have = {}     # (member lower, item) -> (has it, when): '@have' answers, for routing a party (0.8.190)
 
     @property
@@ -649,9 +651,21 @@ class Errands:
         # ask about everything that would do, not just the one we'd buy: Revolution wears the sunstone wristband
         # and got a waterskin bought for him (Dan, 2026-11-04)
         asks = list(picks) + sorted({i for c in sets for i in c} - set(picks))
-        self.asking = {"mp": mp, "loop": loop, "picks": picks, "sets": sets, "t": time.time(), "ans": {},
-                       "q": {m: list(asks) for m in members}, "after": g_after, "target": g_target,
-                       "leg": ea is not None, "gmp": g_mp}
+
+        def given(m):
+            # handed one by us lately, for every set this walk needs: no need to ask (they may not answer @have)
+            def has(i):
+                return time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS
+            return all(any(has(i) for i in c) for c in sets)
+        handed = [m for m in members if given(m)]
+        ans0 = {(m, i): True for m in handed for c in sets for i in c
+                if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS}
+        self.asking = {"mp": mp, "loop": loop, "picks": picks, "sets": sets, "t": time.time(), "ans": ans0,
+                       "q": {m: ([] if m in handed else list(asks)) for m in members}, "after": g_after,
+                       "target": g_target, "leg": ea is not None, "gmp": g_mp}
+        if handed:
+            bot.log(f"Party items: {', '.join(handed)} got theirs from us just now — not asking them")
+        members = [m for m in members if m not in handed]
         names = "; ".join(" or ".join(w.item_name(i) for i in [p] + sorted(c - {p})) for p, c in zip(picks, sets))
         for m in members:
             for p in asks:
@@ -1097,6 +1111,11 @@ class Errands:
             elif cur.get("gave_ok") or now - cur["given"] >= 3:
                 bot.log(f"Gave a {name} to {cur['for']}" + ("" if cur.get("gave_ok") else
                                                            " (the game didn't say so — the @have round checks)"))
+                if cur.get("gave_ok"):
+                    # (Dan, 12-11: a raft bought and handed to a player without MudPilot, then asked '@have' again —
+                    #  no answer, so another raft and the long way round. The game said they got it: they have it)
+                    self.known_have[(cur["for"].lower(), cur["num"])] = (True, time.time())
+                    self.given_to[(cur["for"].lower(), cur["num"])] = time.time()
                 a["todo"].pop(0)
                 a["at"], a["tries"] = None, 0
                 if not a["todo"]:

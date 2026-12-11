@@ -4199,7 +4199,7 @@ class Automation:
         sb, cfg, st = self.s.spellbook, self.cfg, self.st
         from .spells import spell_kind
         usual = self.s.spell_candidates() if cfg.auto_spells else             [sb.find(x) for x in (cfg.attack_spells or []) if sb.find(x)]
-        if not cfg.auto_spells and not usual:
+        if not usual:
             # 12-08 report: Attack spells held just 'a' (not a spell). With no usual spell at all, every monster looked
             # "magical — your usual spells can't hurt it" and divine fury went out at everything. No spell set = melee
             if cfg.attack_spells and self.ready("bad_attack_spells", 600):
@@ -4426,6 +4426,15 @@ class Automation:
         level = lambda x: int(x.get("ReqLevel") or x.get("Level") or 0)
         sp = min(known, key=lambda x: (str(x.get("Number")) not in mine, spell_kind(x) == "single",
                                        int(x.get("ManaCost") or 0) > avail, -level(x), int(x.get("ManaCost") or 0)))
+        if (rec.get("name") or "").lower() not in self._melee_immune_now() and \
+                (rec.get("num"), sp.get("Number")) in getattr(sb, "no_effect", set()):
+            # (Dan, 12-11, the chimera with a level-52 paladin along: "mudpilot should always attack unless its
+            #  sneaking by" — a mystic and a priest cast spells the game answered "Your spell has no effect on nasty
+            #  chimera" every round, so neither was ever in the fight; the mystic's punches landed once Dan typed
+            #  'pu ch'.) Once the game says your engage spell has no effect on it, it doesn't get you in the fight; a
+            #  swing does — unless your weapon is known not to touch it either. (MME's numbers alone aren't enough:
+            #  the bigger spell may still land, 11-14)
+            return None
         if self.ready("engage_note", 60):
             self.log(f"Nothing you have can hurt {rec['name']} — casting {sp['Name']} anyway, so you're in the fight "
                      "for your share of the exp")
@@ -5257,7 +5266,18 @@ class Automation:
         self._ov_useless = False
         avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
         saving = self.mana_saving() and not (risky and cfg.danger_big_spells)   # a dangerous fight gets the big spells
-        if cfg.auto_spells and rec and nuke:
+        listed_ok = None
+        if cfg.auto_spells and cfg.attack_spells and rec and nuke:
+            # (Dan, 12-11) your own spell first; the others you know only when this monster resists it too much
+            lst0 = [x for x in cfg.attack_spells
+                    if (self.s.spellbook.find(x) or {}).get("Number") not in self.s.spellbook.refused
+                    and self.spell_ok(self.s.spellbook.find(x), n_mobs)
+                    and not self.s.spell_too_low(self.s.spellbook.find(x))]
+            if saving:
+                lst0.sort(key=lambda x: int((self.s.spellbook.find(x) or {}).get("ManaCost", 0) or 0))
+            listed_ok = self.s.spellbook.choose(lst0, rec, st.level or cfg.char_level, avail, cfg.spell_min_pct / 100,
+                                                self.spellcasting(), cfg.spell_dmg_bonus)
+        if cfg.auto_spells and not listed_ok and self.s.spell_candidates() and rec and nuke:
             recs = [m[1] for m in mobs if m[1]]
             mode = "damage" if cfg.spell_pick == "damage" and not saving else "mana"
 
@@ -5319,7 +5339,7 @@ class Automation:
                 pick = next(((r[0], r[1], r[2], r[3], r[5]) for r in rows if r[2] > 0 and
                              (not caster or (int((r[0] or {}).get("ManaCost", 0) or 0) <= avail
                                              and not self.s.spellbook.useless(rec, r[0])))), None)
-        if not pick and rec and nuke and (cfg.attack_spells or cfg.auto_spells):
+        if not pick and rec and nuke and (cfg.attack_spells or (cfg.auto_spells and self.s.spell_candidates())):
             alt = self._can_hit_fallback(mobs, rec, avail)
             if alt:
                 sp, eff, ratio, kind, note = alt
@@ -5382,13 +5402,43 @@ class Automation:
             self._melee_target = (rec or {}).get("name") or mob[0]
             atk = cfg.attack_cmd.format(target=tgt)
             if cfg.backstab_weapon and re.match(r"^\s*(?:bs|backstab)\b", atk, re.I):
-                from .gamestate import wielded
-                self._bs_back = cfg.main_weapon or wielded(st.carrying) or ""
-                self.send(f"eq {cfg.backstab_weapon}")     # the backstab blade for one attack…
+                pre, self._bs_back = self._bs_swap(cfg.backstab_weapon)
+                for c_ in pre:
+                    self.send(c_)                           # the backstab blade for one attack…
             self.send(atk)
             self._attack_cmd = (atk, time.time())
             self._al_answered = {}
             self._melee_on = True
+
+    def _bs_swap(self, bs: str):
+        """(commands before a backstab, commands to put things back after). 0.8.227.89, a ranger's report
+        (12-11): a two-handed backstab blade never went on over the shield ("You may not ready a 2-handed weapon
+        with your darkwood shield worn!") — the off-hand item comes off first and goes back on after. Already
+        holding the blade (a backstab that didn't land left it in hand): no 'eq' — it sent 'eq heartseeker' every
+        attack ("You do not have heartseeker left unequipped") — and the usual weapon still goes back after."""
+        from .gamestate import wielded, worn_list
+        carrying = self.st.carrying or ""
+        held = wielded(carrying) or getattr(self, "_held", None) or ""
+        worn = worn_list(carrying)
+        gear = getattr(self.s.world, "gear", None) or {}
+        by_name = {(g.get("name") or "").lower(): g for g in gear.values()}
+        two = int((by_name.get(bs.lower()) or {}).get("WeaponType") or 0) in (1, 3) or \
+            bs.lower() in getattr(self, "_bs_two", set())
+        pre = []
+        if held.lower() == bs.lower():
+            main = self.cfg.main_weapon or getattr(self, "_bs_main", "") or ""
+            off = getattr(self, "_bs_off", "") if two else ""
+        else:
+            main = self.cfg.main_weapon or held
+            off = next((n for n, sl in worn if "off" in sl.lower()), "") if two else ""
+            if off:
+                pre.append(f"remove {off}")          # a two-hander won't go on over an off-hand item
+            pre.append(f"eq {bs}")
+        if main and main.lower() == bs.lower():
+            main = ""
+        self._bs_main, self._bs_off = main or getattr(self, "_bs_main", ""), off
+        back = ([f"eq {main}"] if main else []) + ([f"eq {off}"] if off else [])
+        return pre, back
 
     CASTER_ONLY = ("mage",)
 
@@ -5451,7 +5501,7 @@ class Automation:
     def _no_melee(self, rec) -> bool:
         """A level-50+ full caster whose spells (any of them, cheap ones included) can still hurt this monster."""
         s, cfg = self.s, self.cfg
-        if not (cfg.attack_spells or cfg.auto_spells) or int(self.st.level or cfg.char_level or 0) < s.LOW_SPELL_FROM                 or not s.full_caster() or not rec:
+        if not (cfg.attack_spells or (cfg.auto_spells and s.spell_candidates())) or int(self.st.level or cfg.char_level or 0) < s.LOW_SPELL_FROM                 or not s.full_caster() or not rec:
             return False
         x = getattr(self, "x", None)
         if not (self.cast_on() or cfg.auto_nuke) or (x is not None and not x.may_cast_attack()):
@@ -7639,9 +7689,20 @@ class Automation:
             self._wpn_failed = getattr(self, "_wpn_failed", set()) | {(wt[0], wt[1])}
             self._wpn_try = None
             self.log(f"Couldn't wield {wt[1]} — not trying it on {wt[0]} again")
-        if getattr(self, "_bs_back", None) and ("combat engaged" in low or "combat off" in low or "backstab" in low):
+        m2h = re.match(r"^you may not ready a 2-handed weapon with your (.+?) worn", low)
+        if m2h and getattr(self, "_bs_back", None) and self.cfg.backstab_weapon:
+            # the blade is a two-hander MME didn't say was: next backstab takes the off-hand item off first
+            self._bs_two = getattr(self, "_bs_two", set()) | {self.cfg.backstab_weapon.lower()}
+            self._bs_back = None                          # nothing changed hands: nothing to put back
+        if getattr(self, "_bs_back", None) and ("combat off" in low or "backstab" in low
+                                                 or low.startswith(("you surprise", "your command had no effect"))):
+            # (a backstab that can't go — "Your command had no effect." — puts the usual weapon back too: it was
+            #  left holding the blade, and the next backstab took the blade for the usual weapon.
+            #  Not on *Combat Engaged*: the 'eq' then ends combat — "*Combat Off*" — before the backstab lands, so it
+            #  never hit; it waits for the backstab itself — "You surprise … for 443 damage!" — or the fight's end)
             w_, self._bs_back = self._bs_back, None
-            self.send(f"eq {w_}")                          # …then your usual weapon again
+            for c_ in (w_ if isinstance(w_, list) else [f"eq {w_}"]):
+                self.send(c_)                              # …then your usual weapon (and off-hand) again
         lw = getattr(self, "_loot_wait", None)
         if lw and lw[1] > 0 and re.match(r"^(you picked up|you took|you get|you don't see|you can't carry|"
                                         r"you are carrying too much|that is too heavy|you cannot)", low):
@@ -7665,6 +7726,22 @@ class Automation:
             if self.ready("zero_coin_inv", 30):
                 self.log(f"Picked up 0 {mz.group(1)} — too heavy? Re-reading the inventory and leaving it here")
                 self.send("i")
+        _DIRS = {"n": "n", "north": "n", "s": "s", "south": "s", "e": "e", "east": "e", "w": "w", "west": "w",
+                 "ne": "ne", "northeast": "ne", "nw": "nw", "northwest": "nw", "se": "se", "southeast": "se",
+                 "sw": "sw", "southwest": "sw", "u": "u", "up": "u", "d": "d", "down": "d"}
+        if low.strip() in _DIRS:
+            # the game echoes each move before its answer: remember which one the next 'no exit' belongs to
+            self._move_echo = (_DIRS[low.strip()], time.time())
+        if "no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low:
+            echo = getattr(self, "_move_echo", None)
+            key_ = (getattr(self, "_resends", None) or (None, 0))[0]
+            mv_ = _DIRS.get(str(key_[1]).lower()) if key_ else None
+            if echo and mv_ and time.time() - echo[1] < 10 and echo[0] != mv_:
+                # (12-11, a party leader on a loop: in the lag before the nightly shutdown four 'n's queued up; their
+                #  'no exit' answers came after the next step's 'w' and were taken as 'no exit w' — a real exit walled
+                #  and the loop stopped for good. The echo says which move the answer is for: an old one, not ours)
+                self._move_echo = None
+                return
         if ("no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low)                 and self._rush_retry():
             return
         if "no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low:

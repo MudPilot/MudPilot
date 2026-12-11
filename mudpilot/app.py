@@ -1995,12 +1995,28 @@ class App:
                       "run": "Combat: Run — Combat off, walking past everything"}[mode] + f" ({why})")
         self._paint_combat()
 
+    def can_sneak(self) -> bool:
+        """(Dan, 12-10: "the combat button on those with no stealth should just toggle off combat") a character whose
+        'st' has never shown Stealth above 0 can't sneak: no Sneak by on the button. Not known yet: it can."""
+        st, cfg = self.s.state, self.s.settings
+        if getattr(st, "stealth_read", False):
+            best = getattr(st, "stealth_max", st.stealth or 0)
+            if best != cfg.known_stealth and (best > cfg.known_stealth or cfg.known_stealth <= 0):
+                cfg.known_stealth = best
+        return cfg.known_stealth == -999 or cfg.known_stealth > 0
+
     def combat_cycle(self):
-        nxt = {"fight": "sneak", "sneak": "run", "run": "fight"}[self.combat_mode()]
+        if self.can_sneak():
+            nxt = {"fight": "sneak", "sneak": "run", "run": "fight"}[self.combat_mode()]
+        else:
+            nxt = "run" if self.combat_mode() == "fight" else "fight"     # no stealth: Fight ↔ Combat off
         self.set_combat_mode(nxt)
 
     def sneak_run_flip(self):
         """Alt+S: Sneak by ↔ Run (from Fight: Sneak by)."""
+        if not self.can_sneak():
+            self.set_combat_mode("run" if self.combat_mode() == "fight" else "fight", why="Alt+S (no stealth)")
+            return
         self.set_combat_mode("run" if self.combat_mode() == "sneak" else "sneak", why="Alt+S")
 
     def _paint_combat(self):

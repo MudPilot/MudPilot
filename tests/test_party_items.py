@@ -93,6 +93,24 @@ e.party_check(pm, False, [frozenset({RAFT})]); e.asking = None   # stopped befor
 e.party_check(pm, False, [frozenset({RAFT})]); e.asking = None
 check(f"rounds everyone passed / that were stopped don't count as 'asked twice' ({started}, {e.giving_up})",
       started == [True] * 3 and not e.giving_up and "/Revolution @have log raft" in sent)
+# (Dan, 12-11) a player without MudPilot: no '@have' answer, so we bought and handed him a raft — then asked again,
+# no answer, another raft and the long way round. Handed one, he has it: not asked again
+e._rounds.clear(); started.clear(); e.giving_up = None; e.asking = None; sent.clear()
+g.party = {"Miserable": {}, "Capra": {}}
+cm = SimpleNamespace(title="Go to 3/595 Ancient Coliseum", steps=[])
+e.party_check(cm, False, [frozenset({RAFT})]); e.asking["t"] = time.time() - 60; e.tick()
+check("Capra didn't answer: buying him one", e.active and e.active["todo"][0].get("for") == "Capra")
+g.candidates = [shop]; e.tick()
+e.active["todo"][0]["bought"] = time.time() - 3; e.tick()
+e.note_line("You just gave log raft to Capra.")
+check("'You just gave log raft to Capra.' is read as handed over", e.active["todo"][0].get("gave_ok"))
+e.tick()
+sent.clear(); started.clear()
+held = e.party_check(cm, False, [frozenset({RAFT})])
+check(f"the next round doesn't ask Capra ({sent})", not any("/Capra @have" in c for c in sent))
+e.tick()
+check(f"…and walks on ({started})", started == [True])
+g.party = {"Miserable": {}, "Revolution": {}}
 # quest flags: a new one is told to the leader when following
 b.x._following = "Revolution"
 st.known_abils = {"134": 2}

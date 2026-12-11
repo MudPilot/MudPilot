@@ -44,7 +44,12 @@ EXIT_ACTIONS = {((12, 2085), "U"): ["ask sphinx E"]}
 # among them) opens with 'use crowbar' (MME's own textblock 287: checkitem 570, a strength test, remoteaction 1104).
 # MME keeps the door's action with no command, so it read as a door nothing opens. The strength test can fail: a few
 # tries. MME's data, not a Paradigm quirk: every board where the room fits.
-DOOR_ACTIONS = {((1, 1104), "N"): ("warehouse door", ["use crowbar"], 570, 4)}
+# 0.8.227.89 (a player's report, 12-11): the Ancient Darkwood Tree's west door to Morukai, 9/1423 W ('[1000
+# picklocks/strength]'), opens when you ask the shadow guards about Orfeo ("You may pass.") — MME's talk text for them
+# (textblock 1424 'Orfeo') has no action, so the walk stood there sending 'open west' ("The door is locked.").
+# No item: None.
+DOOR_ACTIONS = {((1, 1104), "N"): ("warehouse door", ["use crowbar"], 570, 4),
+                ((9, 1423), "W"): ("ancient darkwood tree", ["ask shadow orfeo"], None, 2)}
 
 
 def _door_actions(world):

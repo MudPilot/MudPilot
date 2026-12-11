@@ -70,6 +70,7 @@ spells = [sp for sp in (w.spells.values() if isinstance(w.spells, dict) else w.s
 s.known_spell_dicts = lambda: spells
 s.full_caster = lambda: True
 st.auto_spells = True; st.auto_nuke = True; st.use_area_min = True; st.multi_min_mobs = 2
+st.attack_spells = [spells[0].get("Short")]   # (12-11: no spell set = no spells)
 st.auto_combat = True
 check(f"Combat on: a caster at 55 doesn't swing ({len(spells)} spells)", spells and b._no_melee(priest))
 st.auto_combat = False

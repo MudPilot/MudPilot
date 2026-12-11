@@ -2,6 +2,41 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.89
+- **Backstab weapon swaps work.** Three fixes from a ranger's reports:
+  - The usual weapon used to go back on at *Combat Engaged*. That ended combat before the backstab landed, so it
+    did no damage and the walk went on. Now it goes back after the backstab hits ("You surprise …") or the fight ends.
+  - A two-handed backstab weapon over a shield got "You may not ready a 2-handed weapon with your … worn!" every
+    time. The off-hand item now comes off first and goes back on after.
+  - A backstab that didn't land ("Your command had no effect.") left the backstab weapon in hand, and MudPilot
+    sent 'eq' for it over and over. The usual weapon goes back now, and there's no 'eq' for a weapon already held.
+- **The Ancient Darkwood Tree's west door to Morukai** (9/1423) opens with 'ask shadow orfeo'. MME doesn't list
+  it, so the walk used to stand there sending 'open west'.
+- **Importing a MegaMUD character** now brings across auto-sneak, auto-hide, the backstab weapon and the normal
+  weapon.
+
+- **No attack spell set means no spells.** MudPilot no longer picks attack spells by itself when you haven't set any,
+  whatever the class: a mystic or warrior with none set fights with its weapon. With a spell set and "Choose attack
+  spells automatically" on, your spell is cast first, and MudPilot only switches to another spell you know when a
+  monster resists yours too much (or you can't afford it).
+- **In a party, MudPilot always gets into the fight.** When nothing could hurt a monster, it used to cast a spell
+  anyway to share the kill, even after the game answered "Your spell has no effect on …" every round, so it never
+  actually joined. Once the game says that, it attacks with its weapon instead, unless its weapon is known not to
+  touch that monster either.
+- **A raft (or other item) MudPilot hands to a party member counts as theirs.** A player without MudPilot can't
+  answer `@have`, so after MudPilot bought and gave them a raft it asked again, got no answer, bought another one
+  and then took the long way. Now it remembers what it handed over and doesn't ask that person again for 30
+  minutes. It also reads "You just gave log raft to …" as the hand-over.
+- **A laggy "no exit" no longer stops a loop.** When the server lags badly, for example in the last two minutes before a nightly
+  shutdown, the answers to old repeated moves can arrive after the next step. A "There is no exit in that direction!"
+  meant for an old `n` was being read as "no exit west", so a real exit was marked as a wall and the loop stopped for
+  good. The game repeats each move before answering it, so MudPilot now checks which move the answer is for and
+  ignores answers to old ones.
+- **The Combat button is a plain on/off for characters that can't sneak.** If a character's `st` has never shown a
+  Stealth above 0, Combat just flips between Fight and Combat off (Run), with no Sneak by in between; Alt+S does the
+  same. This goes by each character's own Stealth, not its class: a mage of a race with stealth keeps all three. It
+  remembers across restarts, and switches back to all three if Stealth ever shows up.
+
 ## 0.8.227.87
 - **PvP no longer switches itself on.** In 0.8.227.86 the new ⚔ PvP button went into the manual/auto mode defaults,
   switched on. So whenever a loop or Go to started, PvP came on by itself: fight back, no PvP hang-up, and the log

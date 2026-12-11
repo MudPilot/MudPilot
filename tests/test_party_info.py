@@ -7,6 +7,7 @@ from mudpilot import config
 from mudpilot.session import Session
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"; st.char_level = 47; st.char_class = "Mage"
+st.attack_spells = ["magm"]   # (12-11: no spell set = no spells)
 st.party_sync = True
 s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 sent = []

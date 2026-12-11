@@ -46,6 +46,17 @@ RULES = [
     (r"^(port|bbsport)$", "port", "int"),
 ]
 
+# 0.8.227.89 (a ranger's import, 12-11: "did not import … auto sneak, bs weapon"): MegaMUD's real key names, read
+# off an actual character file. Matched only in their own section — the [Toolbar] section has AutoSneak / AutoHide
+# too, but there they're whether the button shows (Toolbar/AutoHide=1 with MegaMud/AutoHide=0).
+# (section, pattern on normalised key, setting, kind)
+SECTION_RULES = [
+    ("megamud", r"^autosneak$", "auto_sneak", "bool"),
+    ("megamud", r"^autohide$", "auto_hide", "bool"),
+    ("combat", r"^bsweapon$", "backstab_weapon", "str"),
+    ("combat", r"^nrmweapon$", "main_weapon", "str"),
+]
+
 
 def norm(key: str) -> str:
     return re.sub(r"[^a-z0-9%]", "", key.lower())
@@ -100,7 +111,11 @@ def plan_import(rows: list) -> tuple[list, dict]:
         if "pass" in nk:
             continue                              # a saved password: Credential Manager only, never the profile (2026-11-29)
         hit = None
-        for pat, setting, kind in RULES:
+        for sec_, pat, setting, kind in SECTION_RULES:
+            if (sec or "").strip().lower() == sec_ and re.search(pat, nk):
+                hit = (setting, kind)
+                break
+        for pat, setting, kind in ([] if hit else RULES):
             if re.search(pat, nk):
                 hit = (setting, kind)
                 break

@@ -778,6 +778,7 @@ class GameState:
                 setattr(self, k, int(m.group(1)))
                 if k == "stealth":
                     self.stealth_read = True
+                    self.stealth_max = max(int(m.group(1)), getattr(self, "stealth_max", -999))
         # the game's spell list ("spells" command)
         if SPELLS_HEAD_RE.match(text):
             self._spell_reading, self._spell_buf = True, []

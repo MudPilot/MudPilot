@@ -66,6 +66,13 @@ check(f"nightmare alone: magma blast ({c})", any(x.startswith("magm") for x in c
 real = sb.useless
 sb.useless = lambda mon, sp: True                     # nothing can hurt it (as far as the data says)
 got = b._engage_anyway([("large nightmare", nightmare)], nightmare)
+sb.no_effect.add((nightmare["num"], got[0]["Number"]))
+check("engage spell got 'no effect' from the game: a swing instead (Dan, 12-11 chimera)",
+      b._engage_anyway([("large nightmare", nightmare)], nightmare) is None)
+b._melee_immune_now = lambda: {"nightmare"}
+check("…unless the weapon can't touch it either", b._engage_anyway([("large nightmare", nightmare)], nightmare))
+del b._melee_immune_now
+sb.no_effect.discard((nightmare["num"], got[0]["Number"]))
 lvl = lambda sp: int(sp.get("ReqLevel") or 0)
 singles = [sb.find(x) for x in mage if sb.find(x)]
 check(f"engage anyway: not the cheapest level-1 spell ({got and got[0].get('Short')})",

@@ -78,7 +78,11 @@ t3 = next(x for x in r3["rows"] if x["name"] == "hill troll")
 check(f"and it keeps an evil troll's hits down ({troll['taken']} < {t3['taken']} without)", troll["taken"] < t3["taken"])
 st2.auto_spells = True
 r4 = S.run(s2, (2, 11312))
-check("with 'Choose spells automatically' on, the spells you know count again",
-      next(x for x in r4["rows"] if x["name"] == "hill troll")["with"] != "melee")
+check("with 'Choose spells automatically' on but no spell set: still melee (Dan, 12-11)",
+      next(x for x in r4["rows"] if x["name"] == "hill troll")["with"] == "melee")
+st2.attack_spells = ["gstk"]
+r5 = S.run(s2, (2, 11312))
+check("…with a spell set, the spells it knows count again",
+      next(x for x in r5["rows"] if x["name"] == "hill troll")["with"] != "melee")
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

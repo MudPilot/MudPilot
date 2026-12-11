@@ -32,4 +32,17 @@ w = s.world
 check("…and it stays out of routes", ((1, 2104), "S") in (getattr(w, "walls", {}) or {}))
 r = w.route((1, 2104), (1, 2124), level=55)
 check(f"a Go to won't plan through it ({len(r) if r else r})", r is None or r[0].dir != "S")
+# (12-11) lag before a nightly shutdown: 'no exit' answers to old queued 'n's arrived after our 'w' — the echo says
+# which move each answer is for, so an old one never walls the exit we just took
+b.walking = True; calls.clear(); b._no_exit = None; w.walls = {}
+b._resends = (((1, 2104), "w"), 0)
+for _ in range(3):
+    b.note_line("n"); b.note_line("There is no exit in that direction!")
+check(f"'no exit' after an 'n' echo doesn't count against 'w' ({calls})", not calls and not b._no_exit)
+check("…no wall", ((1, 2104), "W") not in (getattr(w, "walls", {}) or {}))
+b._resends = (((1, 2104), "w"), 1)
+b.note_line("w"); b.note_line("There is no exit in that direction!")
+b._resends = (((1, 2104), "w"), 2)
+b.note_line("w"); b.note_line("There is no exit in that direction!")
+check(f"…but two after our own 'w' still make a wall ({calls})", calls and calls[0][:2] == ((1, 2104), "W"))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

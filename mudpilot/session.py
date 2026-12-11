@@ -2636,6 +2636,12 @@ class Session:
         """Attack spells the bot may use: the game's spell list (or, until it's read, what
         the class can learn at this level), plus anything listed by hand."""
         from .spells import class_spells
+        if not any(self.spellbook.find(x) for x in (self.settings.attack_spells or [])) and \
+                not (self.settings.multi_spell and self.spellbook.find(self.settings.multi_spell)):
+            # (Dan, 12-11: a Mystic with no combat spells set kept casting 'drgn' — "mudpilot shouldn't automatically
+            #  select a spell ever if there's no spell set. It should however change spells if the mob has high
+            #  resistance and there's a better spell to cast") no attack or area spell set: no spells at all
+            return []
         cands = {sp["Number"]: sp for sp in self.known_spell_dicts()}
         if not cands:
             cls = next((k for k, v in self.world.classes.items()
@@ -2652,6 +2658,15 @@ class Session:
     # a level-50+ full caster (Mage, Druid, Priest) never casts an attack spell below this level (Dan, 2026-11-14:
     # "A level 50+ caster should never under any circumstance cast a level 2 spell" — Revolution casting vine strike)
     LOW_SPELL_FLOOR, LOW_SPELL_FROM = 30, 50     # (Dan: "even 20 is brutally low")
+
+    def magery_level(self) -> int:
+        """The class's MageryLVL in MME (3 Mage/Druid/Priest, 2 Cleric/Bard/Gypsy/Warlock/Missionary, 1 Mystic/Ranger/
+        Paladin, 0 Warrior/Thief/Ninja/Witchunter). Unknown class: 3, as before (spells are picked)."""
+        cname = (self.state.char_class or self.settings.char_class or "").strip().lower()
+        for v in (getattr(self.world, "classes", None) or {}).values():
+            if (v.get("Name") or "").lower() == cname:
+                return int(v.get("MageryLVL") or 0)
+        return 3
 
     def full_caster(self) -> bool:
         """A class with the game's full magic (MageryLVL 3: Mage, Druid, Priest), not a hybrid."""

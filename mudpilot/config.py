@@ -442,6 +442,7 @@ class Settings:
     pvp_spells: list = field(default_factory=list)   # [{"cast": "mist", "rounds": 25}, {"cast": "slep", "rounds": 0}]
     pvp_target_cmd: str = "{cast} {name}"
     pvp_auto_fight: bool = False        # fight back a player who attacks you (instead of only hanging up)
+    known_stealth: int = -999           # the best Stealth 'st' has shown (-999 = not seen yet): 0 = can't sneak
     pvp_mode: bool = False              # (12-10) PvP on: the 'PvP' config profile (its own combat, curses, heals…)
     pvp_back_slot: str = ""             # (unused since 12-10 — PvP keeps only what you changed: pvp_overrides)
     pvp_overrides: dict = field(default_factory=dict)   # PvP's own values — only the ones you changed with PvP on
@@ -774,7 +775,7 @@ class Settings:
                      "logon_steps", "user_prompt", "pass_prompt", "hide_password", "enter_realm_prompt",
                      "enter_realm_cmd", "known_abils", "smart_rest_rates", "swap_owed", "last_worn", "party_say_cmds",
                      "cleanup_time", "route_token_dest", "pvp_realm", "talk_slow", "mpsync_peers", "last_room",
-                     "last_loop", "party_stash_room", "pvp_mode", "pvp_back_slot", "pvp_overrides", "pvp_base",
+                     "last_loop", "party_stash_room", "pvp_mode", "pvp_back_slot", "pvp_overrides", "pvp_base", "known_stealth",
                      "settings_version"}   # (bug hunt 2026-11-29: a slot saved months ago carried its old version back
     #                                        in, so the next start re-ran the old migrations over your own choices)
 

@@ -6,6 +6,7 @@ from mudpilot.session import Session
 from mudpilot.ansi import Style
 st = config.Settings(); st.save = lambda: None
 st.my_name = "Tester"; st.auto_spells = True; st.char_level = 45; st.char_class = "Druid"
+st.attack_spells = ["magm"]   # (12-11: no spell set = no spells)
 st.hangup_on_pvp = True
 s = Session(st)
 sent, closed = [], []

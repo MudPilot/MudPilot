@@ -21,6 +21,7 @@ ok = True
 def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)
 st.char_class = "Cleric"; st.auto_combat = True; st.auto_spells = True; st.max_off_casts = 1
+st.attack_spells = ["harm"]   # (12-11: no spell set = no spells)
 st.char_level = 3; s.state.level = 3; s.state.max_ma = 18; s.state.ma = 18; s.state.max_hp = 61; s.state.hp = 61
 s.state.known_spells = st.known_spells = ["harm", "bles"]
 kt = w.monster_names["kobold thief"]
