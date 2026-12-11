@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.90
+- **Keys you carry more than one of count.** The game lists them as "2 green metal keys", and MudPilot didn't
+  recognise that as a green metal key, so a Go to to the Guardian Golem said nobody had one and refused to go.
+  Counted, plural names are now read as the item.
+
 ## 0.8.227.89
 - **Backstab weapon swaps work.** Three fixes from a ranger's reports:
   - The usual weapon used to go back on at *Combat Engaged*. That ended combat before the backstab landed, so it

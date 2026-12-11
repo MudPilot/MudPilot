@@ -590,9 +590,18 @@ class Automation:
         names = set()
         for part in re.split(r",\s*", text):        # commas only: "rope and grapple" is one item
             n = re.sub(r"\s*\([^)]*\)\s*$", "", part.strip().rstrip("."))
+            many = re.match(r"^\d+\s+", n) and not re.match(r"^1\s+", n)
             n = re.sub(r"^(?:\d+\s+|an?\s+|the\s+|some\s+)", "", n).strip()
             if n:
                 names.add(n)
+                if many and n.endswith("s"):
+                    # (12-11: "You have the following keys: … 2 green metal keys …" — the Go to to the Guardian Golem
+                    #  said nobody had a green metal key) a count makes the name plural: try the singular too
+                    names.add(n[:-1])
+                    if n.endswith("es"):
+                        names.add(n[:-2])
+                    if n.endswith("ies"):
+                        names.add(n[:-3] + "y")
         nums = frozenset(num for num, it in w.items.items() if it.get("name") and it["name"].lower() in names)
         self._held_cache = (ck, nums, w.items)
         return set(nums) | picked
