@@ -9,6 +9,7 @@ st = config.Settings(); st.save = lambda: None
 st.my_name = "Tester"; st.auto_spells = False; st.auto_combat = False; st.auto_rest = False; st.auto_bless = False
 st.loot_cash = True; st.auto_loot = True; st.loot_items = ["longsword"]
 s = Session(st)
+s.bot._exp_st_tries = 3          # (the one-time exp `st` read isn't what these test)
 sent = []
 class T:
     connected = True

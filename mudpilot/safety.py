@@ -380,9 +380,16 @@ class Safety:
             return          # (0.8.225, logs — Buddy: a fresh start at 131/738 read the prompt's 131 as full HP, then
                             #  'st' showed the real max and it hung up in an empty room. Wait for 'st' first)
         pct = st.hp_pct()
+        # HP going down = something's hurting us (a mend or regen only takes it up)
+        last = getattr(self, "_hp_last", None)
+        if last is not None and st.hp < last:
+            self._hp_drop_at = time.time()
+        self._hp_last = st.hp
         if not self._was_in:
             self._was_in = True
-            if 0 < pct < thr:
+            # (Dan, 12-11: back in at -71 HP — mortally wounded counted as 'not under the line', the check stayed
+            #  armed, and the mend to 1 HP hung up again. Coming back in at or under 0 is under the line too)
+            if pct < thr:
                 self._hp_armed, self._hp_floor = False, pct
                 s.log(f"Back in at {pct:.0f}% HP (under the {thr}% hang-up line) — not hanging up again; "
                       "it re-arms once HP is back over the line")
@@ -394,12 +401,33 @@ class Safety:
                             #  ring' (+10 max HP) took it to 24.5% and hung up in an empty room — re-arm 3% over)
         if pct <= 0:
             return
+        if not self._threat():
+            # (Dan, 12-11: "never at all if theres no threat regardless of hps" — low HP in a quiet room, nothing
+            #  fighting us and HP not dropping, is no reason to hang up)
+            return
         if self._hp_armed:
             self._hp_armed, self._hp_floor = False, pct
             self.hangup(f"HP {st.hp}/{st.max_hp} below {thr}%")
         elif self._hp_floor is not None and pct < self._hp_floor - 10:
             self._hp_floor = pct
             self.hangup(f"HP {st.hp}/{st.max_hp} still falling (under {thr}%)")
+
+    THREAT_SECS = 8
+
+    def _threat(self) -> bool:
+        """Something that could finish us off: a fight on, a monster in the room (not one on the ignore list), or HP
+        dropping in the last few seconds (a hit, poison, bleeding)."""
+        st = self.s.state
+        if getattr(st, "in_combat", False):
+            return True
+        if time.time() - getattr(self, "_hp_drop_at", 0) < self.THREAT_SECS:
+            return True
+        v = getattr(st, "view", None)
+        ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
+        for sh, rec in (getattr(v, "monsters", None) or []):
+            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign:
+                return True
+        return False
 
     def on_room(self, state):
         """'Also here:' list after a room display."""

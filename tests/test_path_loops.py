@@ -62,6 +62,30 @@ if keyed and plain:
     check(f"_cheapest_way takes the keyless way ({len(best)} rooms, key way {len(keyed)})",
           not b._route_items((1, 2738), best, set()))
 
+# ---- (12-11) 1/297 → 7/1406: the way round crosses ~27 lairs that would maul the party, the key way ~1 — farm the
+# key (Dan: "THis is kinda the standard route i'd prefer it just farm a key")
+g.candidates = [(1, 297)]
+keyed = w.route((1, 297), (7, 1406), level=lvl, have={star}, avoid=avoid)
+plain = w.route((1, 297), (7, 1406), level=lvl, have=set(), avoid=avoid)
+if keyed and plain and star in b._route_items((1, 297), keyed, set()) and \
+        not b._route_items((1, 297), plain, set()):
+    on_key = {tuple(ex.to) for ex in keyed}
+    bad = set([tuple(ex.to) for ex in plain if tuple(ex.to) not in on_key and tuple(ex.to) != (7, 1406)][:27])
+    saved_fn, saved_dr = getattr(w, "danger_fn", None), b.danger_room
+    w.danger_fn = lambda *a, **k: False
+    b.danger_room = lambda rm: tuple(rm) in bad
+    b.__dict__.pop("_way_memo", None)
+    best = b._cheapest_way((1, 297), (7, 1406), keyed)
+    check(f"{len(bad)} dangerous lairs on the {len(plain)}-room way: farms the key for the {len(keyed)}-room way "
+          f"({len(best)})", star in b._route_items((1, 297), best, set()))
+    b.danger_room = lambda rm: False
+    b.__dict__.pop("_way_memo", None)
+    best = b._cheapest_way((1, 297), (7, 1406), keyed)
+    check(f"…with no danger on it the sure way still wins ({len(best)})", not b._route_items((1, 297), best, set()))
+    w.danger_fn, b.danger_room = saved_fn, saved_dr
+else:
+    check(f"1/297 → 7/1406 has a key way and a keyless way ({keyed and len(keyed)}, {plain and len(plain)})", False)
+
 # ---- combat back off when the errand that turned it on ends
 gone = []
 b.goto_bg = lambda room, done=None, **k: gone.append(room)

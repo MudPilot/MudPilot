@@ -30,6 +30,26 @@ r._death_waiting = [(w[0], w[1], w[2] - 3) for w in r._death_waiting]
 sent.clear(); r._death_tick()
 check(f"…and answers with the last 3 ({sent})", sent and "grimhound" in sent[0] and "13/2925" in sent[0]
       and "necromass" in "".join(sent) and "Unknown" not in "".join(sent))
+# (Dan, 12-11) a stock board has no 'Recent Deaths': @death answers from MudPilot's own death records
+import mudpilot.timeline as tlm
+real_load = tlm.load_deaths
+room = next(iter(s.world.rooms))
+tlm.load_deaths = lambda: [{"t": time.time() - 60, "who": "Miserable", "room": list(room),
+                            "by": {"nasty chimera": 201, "red dragon": 50}}]
+s.world.paradigm = False
+sent.clear(); out = r.c_death("Dan", "")
+rn = s.world.room(room).name
+check(f"stock board: answered from our own record, no 'pro' ({out})", out and "nasty chimera" in out and
+      f"{room[0]}/{room[1]}" in out and rn in out and "pro" not in sent)
+tlm.load_deaths = lambda: []
+check("…none recorded", r.c_death("Dan", "") == "no deaths recorded")
+tlm.load_deaths = real_load
+s.world.paradigm = True
+# the killer's whole name, not its first word
+tl = s.timeline
+check(f"'The nasty chimera swipes at you…' is the nasty chimera ({tl._hitter('The nasty chimera swipes at you for 118 damage!', 'nasty')})",
+      tl._hitter("The nasty chimera swipes at you for 118 damage!", "nasty") == "nasty chimera")
+check("a player keeps their name", tl._hitter("Zed hits you for 5 damage!", "Zed") == "Zed")
 # a follower's restart: the loop waits for the leader
 c = s.control
 c.dir = tempfile.mkdtemp()

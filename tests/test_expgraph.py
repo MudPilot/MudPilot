@@ -150,6 +150,27 @@ texts = [pane.c.itemcget(i, "text") for i in items if pane.c.type(i) == "text"]
 check(f"legend text '120 min: 59k/hr' ({[x for x in texts if 'min' in x][:2]})", "120 min: 59k/hr" in texts)
 check("y axis in k/hr", "k/hr" in texts)
 check("area polygons drawn", sum(1 for i in items if pane.c.type(i) == "polygon") >= 2)
+# (12-11) hover: the legend shows the figures at the moment under the mouse, with a time stamp
+W = pane.c.winfo_width()
+xm = m["pad"][0] + (W - m["pad"][0] - m["pad"][1]) * 0.25
+pane._on_motion(type("E", (), {"x": xm})())
+idx = E.ExpGraphPane.index_at(m, xm, W)
+ht = [pane.c.itemcget(i, "text") for i in pane.c.find_withtag("legend") if pane.c.type(i) == "text"]
+stamp = time.strftime("%H:%M", time.localtime(m["buckets"][idx][0]))
+check(f"hover legend has the time stamp {stamp} ({ht[:2]})", ht and ht[0].endswith(stamp))
+check("hover legend has the exp/hr there", any(x.startswith("Exp/hr:") for x in ht))
+want = f"120 min: {E.fmt_k(m['lines'][0][3][idx])}"
+check(f"hover shows the 120-min figure at that time ({want})", want in ht)
+check("cursor line drawn", any(pane.c.type(i) == "line" for i in pane.c.find_withtag("legend")))
+pane._on_leave()
+ht = [pane.c.itemcget(i, "text") for i in pane.c.find_withtag("legend") if pane.c.type(i) == "text"]
+check(f"mouse off → latest figures again ({ht[:1]})", "120 min: 59k/hr" in ht)
+# (12-11) narrow window: less history at a readable scale, not the whole span squashed
+mn = pane.model(200, 300, now=now)
+check(f"narrow window cuts the history ({(mn['t1'] - mn['t0']) / 3600:.2f}h)",
+      mn["cut"] and (mn["t1"] - mn["t0"]) < 4 * 3600 * 0.5)
+mw = pane.model(900, 300, now=now)
+check("wide window shows it all", not mw["cut"] and abs((mw["t1"] - mw["t0"]) - 4 * 3600) < 1)
 pane.v_tr["5"].set(False); pane.v_tr["12h"].set(True); pane.v_ema.set(True); pane.v_hours.set(24); pane.v_thick.set(1)
 pane._changed()
 saved = E.History().view

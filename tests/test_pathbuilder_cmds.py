@@ -78,6 +78,6 @@ for i in range(20):
     if "climb out" in sent and s_.state.candidates == [(13, 317)]:
         at((13, 211), "Jungle Trail, Lagoon", {"N", "E", "W"})
     bot.tick(); time.sleep(0.3)
-moves = [c for c in sent if c not in ("par", "stat", "spells", "abil", "")]
+moves = [c for c in sent if c not in ("par", "stat", "st", "spells", "abil", "")]
 check(f"fell in a pit: climbs out, then digs again ({moves})", moves[:1] == ["climb out"] and "dig" in moves[1:])
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

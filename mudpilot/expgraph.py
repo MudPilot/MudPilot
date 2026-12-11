@@ -36,6 +36,8 @@ TRENDS = (("12h", "12 hours", 720, "#ff5cf0"), ("8h", "8 hours", 480, "#b08cff")
 HISTORY = (("4h", 4), ("12h", 12), ("24h", 24), ("48h", 48), ("7 days", 168))
 DEFAULT_VIEW = {"hours": 4, "trends": ["120", "60", "30", "15", "5"], "fit_trends": False, "ema": False, "thick": 2}
 
+MIN_PLOT_W = 300          # narrower than this (plot pixels): show less history at this scale, don't squash it
+
 AREA_FILL, AREA_LINE = "#1747a6", "#3d7bff"
 PLOT_BG, PLOT_GRID, PLOT_TEXT = "#000000", "#1c2430", "#9aa4b5"
 
@@ -362,6 +364,9 @@ class ExpGraphPane(ttk.Frame):
         self._resize_after = None
         self._tick_after = None
         self.c.bind("<Configure>", self._on_resize)
+        self._hover_x = None
+        self.c.bind("<Motion>", self._on_motion)
+        self.c.bind("<Leave>", self._on_leave)
         self.refresh()
 
     # -- menus
@@ -381,6 +386,15 @@ class ExpGraphPane(ttk.Frame):
             return
         self.h.clear()
         self.draw()
+
+    # -- hover: the legend shows the trend figures at the time under the mouse, with its time stamp
+    def _on_motion(self, e):
+        self._hover_x = e.x
+        self.draw_legend()
+
+    def _on_leave(self, _e=None):
+        self._hover_x = None
+        self.draw_legend()
 
     # -- drawing
     def _on_resize(self, _e=None):
@@ -411,9 +425,12 @@ class ExpGraphPane(ttk.Frame):
         """Everything the plot needs, worked out apart from the canvas (the test checks it)."""
         now = now or time.time()
         v = self.h.view
-        t1, t0 = now, now - v["hours"] * 3600
         pad_l, pad_r, pad_t, pad_b = 56, 14, 12, 26
         pw = max(10, W - pad_l - pad_r)
+        full = v["hours"] * 3600
+        # (eelman, 12-11: a narrow window cuts the history short instead of scaling it down to mush)
+        shown = full if pw >= MIN_PLOT_W else max(SAMPLE_SECS * 5, full * pw / MIN_PLOT_W)
+        t1, t0 = now, now - shown
         ser = Series(self.h.samples)
         span = t1 - t0
         n = max(1, min(int(pw / 2), int(span / SAMPLE_SECS)))
@@ -433,7 +450,17 @@ class ExpGraphPane(ttk.Frame):
         top = max(tv) if (v["fit_trends"] and tv) else max(av + tv) if (av or tv) else 0
         ymax = max(1000.0, top * 1.08)
         return {"t0": t0, "t1": t1, "pad": (pad_l, pad_r, pad_t, pad_b), "buckets": bk, "lines": lines,
-                "ymax": ymax, "has_data": bool(av)}
+                "ymax": ymax, "has_data": bool(av), "cut": shown < full, "hours": v["hours"]}
+
+    @staticmethod
+    def index_at(m, x, W):
+        """The bucket under canvas x (None off the plot)."""
+        pad_l, pad_r = m["pad"][0], m["pad"][1]
+        x0, x1 = pad_l, W - pad_r
+        if not m["buckets"] or x < x0 or x > x1:
+            return None
+        n = len(m["buckets"])
+        return min(n - 1, max(0, int((x - x0) / (x1 - x0) * n)))
 
     def draw(self):
         self._resize_after = None
@@ -503,14 +530,52 @@ class ExpGraphPane(ttk.Frame):
                 seg += [X(b), Y(val)]
             if len(seg) >= 4:
                 c.create_line(*seg, fill=colour, width=th)
-        # legend, top right
-        items = [(f"{label}: {fmt_k(last)}", colour) for _k, label, colour, _v, last in m["lines"] if last is not None]
-        if items:
-            lw = 8 + max(len(s) for s, _c in items) * 6.3
-            lx, ly = x1 - lw - 6, y0 + 6
-            c.create_rectangle(lx, ly, x1 - 6, ly + 6 + 15 * len(items), fill="#05070a", outline="#2a3340")
-            for i, (s, colour) in enumerate(items):
-                c.create_text(lx + 6, ly + 11 + 15 * i, anchor="w", fill=colour, font=("Segoe UI", 9), text=s)
+        if m["cut"]:
+            hrs = (t1 - t0) / 3600
+            c.create_text(x0 + 4, y0 + 2, anchor="nw", fill=PLOT_TEXT, font=font,
+                          text=f"last {hrs:.1f}h of {m['hours']}h — widen to see more")
+        self.draw_legend()
         if not m["has_data"]:
             c.create_text((x0 + x1) / 2, (y0 + y1) / 2, fill=PLOT_TEXT, font=("Segoe UI", 10),
                           text="No exp history for this span yet — it builds up while you play (a sample a minute).")
+
+    def draw_legend(self):
+        """Legend top right: the latest trend figures, or — with the mouse over the plot — the figures at that moment
+        (time stamp on top) and a cursor line there."""
+        c = self.c
+        m = getattr(self, "_last_model", None)
+        try:
+            c.delete("legend")
+            W = c.winfo_width()
+        except tk.TclError:
+            return
+        if not m:
+            return
+        pad_l, pad_r, pad_t, pad_b = m["pad"]
+        x1, y0, y1 = W - pad_r, pad_t, c.winfo_height() - pad_b
+        i = self.index_at(m, self._hover_x, W) if self._hover_x is not None else None
+        items, head = [], None
+        if i is None:
+            items = [(f"{label}: {fmt_k(last)}", colour) for _k, label, colour, _v, last in m["lines"]
+                     if last is not None]
+        else:
+            b, r = m["buckets"][i]
+            w = (m["t1"] - m["t0"]) / max(1, len(m["buckets"]))
+            fmt = "%a %H:%M" if m["t1"] - m["t0"] > 86400 or time.localtime(b).tm_yday != time.localtime().tm_yday \
+                else "%H:%M"
+            head = time.strftime(fmt, time.localtime(b))
+            items = [(f"Exp/hr: {fmt_k(r)}", AREA_LINE)]
+            items += [(f"{label}: {fmt_k(vals[i])}", colour) for _k, label, colour, vals, _l in m["lines"]]
+            gx = pad_l + (x1 - pad_l) * (b - w / 2 - m["t0"]) / (m["t1"] - m["t0"])
+            c.create_line(gx, y0, gx, y1, fill="#6c7a8f", dash=(2, 3), tags="legend")
+        if not items:
+            return
+        rows = ([(head, "#ffffff")] if head else []) + items
+        lw = 8 + max(len(s) for s, _c in rows) * 6.3
+        lx, ly = x1 - lw - 6, y0 + 6
+        if i is not None and self._hover_x >= lx - 12:
+            lx = pad_l + 6                                  # (don't sit on the spot being pointed at)
+        c.create_rectangle(lx, ly, lx + lw, ly + 6 + 15 * len(rows), fill="#05070a", outline="#2a3340", tags="legend")
+        for k, (s, colour) in enumerate(rows):
+            c.create_text(lx + 6, ly + 11 + 15 * k, anchor="w", fill=colour, tags="legend",
+                          font=("Segoe UI", 9, "bold") if head and k == 0 else ("Segoe UI", 9), text=s)

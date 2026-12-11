@@ -1625,6 +1625,13 @@ class TimelinePane(ttk.Frame):
 class DeathsPane(ttk.Frame):
     """Each death: HP over the last minute, who hit you for how much, and what might have saved it."""
 
+    def _room_name(self, room) -> str:
+        try:
+            r = self.app.s.world.room(tuple(room))
+            return r.name if r else ""
+        except Exception:
+            return ""
+
     def __init__(self, master, app):
         super().__init__(master, padding=10)
         self.app = app
@@ -1638,7 +1645,7 @@ class DeathsPane(ttk.Frame):
         self.lb.pack(fill="y", expand=True)
         for d in self.deaths:
             self.lb.insert("end", time.strftime("%a %b %d %H:%M", time.localtime(d["t"])) +
-                           (f"  {d['room'][0]}/{d['room'][1]}" if d.get("room") else ""))
+                           (f"  {d['room'][0]}/{d['room'][1]} {self._room_name(d['room'])}" if d.get("room") else ""))
         self.lb.bind("<<ListboxSelect>>", lambda e: self.show())
         right = ttk.Frame(self)
         right.pack(side="left", fill="both", expand=True, padx=(10, 0))

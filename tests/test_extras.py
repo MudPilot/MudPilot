@@ -8,6 +8,7 @@ from mudpilot.megamud_files import path_from_route
 st = config.Settings(); st.save = lambda: None
 st.my_name = "Tester"; st.auto_spells = False; st.auto_combat = False; st.char_level = 45
 s = Session(st)
+s.bot._exp_st_tries = 3          # (the one-time exp `st` read isn't what these test)
 sent = []
 class FakeTel:
     connected = True

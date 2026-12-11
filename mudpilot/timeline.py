@@ -108,6 +108,25 @@ class Timeline:
         return [(tt, x) for tt, x in self.screen if t - before <= tt <= t + after]
 
     # ------------------------------------------------------------ death replay
+    def _hitter(self, line, guess):
+        """Who hit: the longest monster name the line starts with (12-11: 'The nasty chimera swipes at you…' was filed
+        as 'nasty'). Players and unknowns keep the first word."""
+        low = re.sub(r"^(?:the |an? )", "", line.strip().lower())
+        names = getattr(self, "_mon_names", None)
+        if names is None:
+            try:
+                names = sorted((n for n in (self.s.world.monster_names or {}) if n), key=len, reverse=True)
+            except Exception:
+                names = []
+            self._mon_names = names
+        words = low.split()
+        for skip in range(min(3, len(words))):           # size / mood words first: 'nasty', 'big', 'fat'
+            rest = " ".join(words[skip:])
+            n = next((n for n in names if rest.startswith(n + " ") or rest == n), None)
+            if n:
+                return " ".join(words[:skip] + [n])
+        return guess
+
     def death_replay(self, now=None) -> dict:
         s, cfg = self.s, self.s.settings
         now = now or time.time()
@@ -127,7 +146,7 @@ class Timeline:
         for t, x in lines:
             m = HIT_RE.match(x.strip())
             if m and "you hit" not in x.lower() and not x.lower().startswith("you "):
-                hits.append((t, m.group(1).strip(), int(m.group(2))))
+                hits.append((t, self._hitter(x, m.group(1).strip()), int(m.group(2))))
         by = {}
         for _t, who, n in hits:
             by[who] = by.get(who, 0) + n

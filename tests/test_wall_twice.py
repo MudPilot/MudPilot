@@ -45,4 +45,42 @@ b.note_line("w"); b.note_line("There is no exit in that direction!")
 b._resends = (((1, 2104), "w"), 2)
 b.note_line("w"); b.note_line("There is no exit in that direction!")
 check(f"…but two after our own 'w' still make a wall ({calls})", calls and calls[0][:2] == ((1, 2104), "W"))
+# (12-11, a stock board: no 'pro') a late move put us one room on — the screen shows exits 1/2104 doesn't have.
+# 'No exit' there is from the room we're really in: look again and re-place, never wall 1/2104's exit
+b.walking = True; calls.clear(); b._no_exit = None; w.walls = {}; b._wall_look = None; sent.clear()
+g.candidates = [(1, 2104)]
+g.view = RoomView("Labyrinth Passage", {"N", "NE"}, [], [], [], time.time()); g.view_seq += 1
+for i in range(2):
+    b._resends = (((1, 2104), "e"), i)
+    b.note_line("e"); b.note_line("There is no exit in that direction!")
+check(f"screen isn't 1/2104: no wall, looks again ({calls}, {sent})", not calls and "" in sent)
+check("…and says why", any("isn't 1/2104" in m for m in logs))
+# (12-11) a wall forced a re-plan whose only way round walks into baby green dragons (~584% of the weakest's HP):
+# don't take it by itself — stop and say so (Dan: avoided unless everybody's big enough)
+del b.route_around                                   # the real one again
+Ex = type("Ex", (), {})
+def ex_to(rm):
+    e = Ex(); e.to = rm; e.dir = "N"; return e
+St = type("St", (), {})
+step = St(); step.room = (1, 2104); step.dest = (1, 2124)
+b.path = type("P", (), {"title": "Go to 1/2124 Minotaur", "steps": [step], "is_loop": False})()
+b.idx = 0
+w.danger_fn = lambda *a, **k: False
+g.max_hp, g.char_class = 300, "Priest"
+b._weakest_hp = lambda read_only=False: 300
+dragon = {"name": "baby green dragon", "num": 1}
+b.lair_danger = lambda rm: (1750.0, 3, dragon) if tuple(rm) == (1, 2813) else (0.0, 0, None)
+b.hostile = lambda rec: True
+b.back_route = lambda here, t: [ex_to((1, 2810)), ex_to((1, 2813)), ex_to((1, 2124))]
+stops, gos = [], []
+b.stop = lambda why="", **k: stops.append(why)
+b.goto = lambda *a, **k: gos.append(a) or True
+r = b.route_around((1, 2104), "S", "there's no exit s from 1/2104 (the game says so)")
+check(f"deadly way round: stops instead ({stops})", stops and "baby green dragon" in stops[0] and "583%" in stops[0]
+      or stops and "baby green dragon" in stops[0])
+check("…and doesn't walk it", not gos)
+stops.clear(); gos.clear()
+b.back_route = lambda here, t: [ex_to((1, 2810)), ex_to((1, 2124))]
+b.route_around((1, 2104), "W", "there's no exit w from 1/2104 (the game says so)")
+check(f"a safe way round: walks it ({gos}, {stops})", gos and not stops)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

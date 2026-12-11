@@ -2,6 +2,35 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.92
+- **Exp needed fills in by itself for characters with no blesses.** The Stats window works out exp needed and time to
+  level from `st`, but only blesses, doors and routing ever sent `st`. A character with no blesses kept showing "type
+  exp" after every restart. MudPilot now reads `st` once at a quiet moment when those numbers aren't known yet.
+- **No low-HP hang-up after a mend.** Coming back in mortally wounded (below 0 HP) didn't count as "back in under the
+  line", so being mended to 1 HP hung up again. And a low-HP hang-up now needs a threat: a fight, a monster in the
+  room, or HP dropping. Low HP in a quiet room never hangs up.
+- **Go to weighs danger when choosing between a key and the long way.** Through the Black House MudPilot walked a
+  276-room way round crossing 27 dangerous lairs instead of farming the black star key for a 125-room way. Each lair
+  that would maul the party now counts as 15 extra rooms, so farming the key wins there; with no danger on the long
+  way, the sure way still wins.
+- **No wall from the wrong room.** On boards without `pro`, a late move could leave the party a room past where
+  MudPilot thought it was, and "There is no exit" walled a real exit of the room it only thought it was in. When the
+  room on screen shows exits that room doesn't have, MudPilot now looks again first.
+- **A way round a wall that could kill someone isn't taken by itself.** If the only way round goes through a hostile
+  lair expected to do the weakest member's whole HP (baby green dragons), the Go to stops and says so. Rego goes
+  anyway.
+- **Exp graph: hover for a moment in time.** Move the mouse over the graph and the legend shows the exp/hr and every
+  trend line's figure at that point, with its time stamp and a cursor line. Move off and it goes back to the latest.
+- **Exp graph: a narrow window shows less history, not a squashed one.** Below about 300 pixels of plot the graph
+  keeps its scale and shows the most recent part of the chosen span ("last 1.7h of 4h — widen to see more").
+
+## 0.8.227.91
+- **`@death` works on every board.** Paradigm's `pro` lists recent deaths; other boards don't, so `@death` had nothing
+  to say. MudPilot already saves a record of every death with the room it happened in, and `@death` now answers from
+  that off Paradigm: when, what hit hardest, and the room's name and number.
+- **Death records keep the whole monster name.** "The nasty chimera swipes at you…" was filed as "nasty". The
+  Deaths window (Window → Deaths) now shows the room's name next to its number.
+
 ## 0.8.227.90
 - **Keys you carry more than one of count.** The game lists them as "2 green metal keys", and MudPilot didn't
   recognise that as a green metal key, so a Go to to the Guardian Golem said nobody had one and refused to go.

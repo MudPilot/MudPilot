@@ -817,11 +817,33 @@ class RemoteControl:
     def c_death(self, s, a):
         """MudPilot extra: @death — the last 3 deaths (when, what killed it, where), from 'pro'
         (Dan, 2026-10-30: 'Recent Deaths' at the bottom of pro)."""
-        if not self.s.telnet.connected:
-            return "not connected"
+        if not getattr(self.s.world, "paradigm", True) or not self.s.telnet.connected or \
+                not (self.cfg.locate_cmd or "").strip():
+            # (Dan, 12-11: "on regular mud it doesn't but mudpilot knows what room its in all the time") a stock board
+            # has no 'Recent Deaths' in 'pro': MudPilot's own record of each death says where
+            return self._own_deaths() or "no deaths recorded"
         self._death_waiting = getattr(self, "_death_waiting", []) + [(self._channel, s, time.time())]
         self.s.send(self.cfg.locate_cmd.strip() or "pro", from_bot=True)
         return None
+
+    def _own_deaths(self, n=3) -> str:
+        """The last few deaths from MudPilot's own death replays (data\\deaths): when, what hit hardest, which room."""
+        from .timeline import load_deaths
+        w, out = self.s.world, []
+        me = (self.cfg.my_name or "").lower()
+        for d in load_deaths():
+            if me and (d.get("who") or "").lower() not in ("", me):
+                continue
+            room = tuple(d.get("room") or ())
+            r = w.room(room) if len(room) == 2 else None
+            by = d.get("by") or {}
+            killer = max(by, key=by.get) if by else "?"
+            when = time.strftime("%m/%d %I:%M %p", time.localtime(d.get("t") or 0))
+            where = f"{r.name if r else '?'} ({room[0]}/{room[1]})" if len(room) == 2 else "unknown room"
+            out.append(f"{when} {killer} at {where}")
+            if len(out) >= n:
+                break
+        return " | ".join(out)
 
     def _death_tick(self):
         waiting = getattr(self, "_death_waiting", [])
@@ -840,7 +862,7 @@ class RemoteControl:
                     k = (int(m.group(3)), int(m.group(4)))
                     r = w.room(k)
                     out.append(f"{m.group(1)} {m.group(2)} at {r.name if r else '?'} ({k[0]}/{k[1]})")
-            self.reply(channel, sender, " | ".join(out) if out else "no deaths listed")
+            self.reply(channel, sender, " | ".join(out) if out else (self._own_deaths() or "no deaths listed"))
 
     def c_balance(self, s, a):
         """MudPilot extra: @balance — what's in each bank and the cash carried (Dan, 2026-12-09: so the party knows who

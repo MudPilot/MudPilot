@@ -1828,7 +1828,18 @@ class Automation:
             cost = max(cost, c)
         if (self.s.world.char or {}).get("party"):
             cost += self.JUMP_COST * self._jumps(route, target)
+        # (Dan, 12-11: "mudpilot trying to take a huge detour rather than farm a black star key to go through black
+        #  house... I'd prefer it just farm a key" — the 276-room way round went through 27 dangerous lairs, the
+        #  key's way through 1. A lair that would maul you weighs as DANGER_ROOMS rooms of walking)
+        if getattr(self.s.world, "danger_fn", None):
+            try:
+                cost += self.DANGER_ROOMS * sum(1 for ex in route if ex.to != tuple(target) and
+                                                self.danger_room(ex.to))
+            except Exception:
+                pass
         return cost
+
+    DANGER_ROOMS = 15
 
     def _cheapest_way(self, here, target, route):
         """The way that's cheapest once getting its items is counted (Dan, 2026-10-28: the flaming mammoths are
@@ -4079,6 +4090,16 @@ class Automation:
             # change (post-rest swaps, you typing 'eq'), or it plans from what you had on before
             self._inv_asked = time.time()
             self.send("i")
+            return
+        # 'st' for the exp chart's numbers (Stats -> Exp needed, time to level) when nothing else reads it: a
+        # character with no blesses never sends 'st' (Qzyphus 12-11: "type exp" again after a restart). Quiet
+        # moments only, at most 3 tries 5 min apart (a board whose 'st' has no Exp: stops asking)
+        if getattr(st, "st_exp", 0) is None and not getattr(st, "exp_line_at", 0) and not mobs and \
+                not st.in_combat and not st.resting and not st.pending and st.last_prompt and \
+                not self.hurrying() and time.time() - self.s._connected_at > 15 and \
+                getattr(self, "_exp_st_tries", 0) < 3 and self.ready("exp_st", 300):
+            self._exp_st_tries = getattr(self, "_exp_st_tries", 0) + 1
+            self.send("st")
             return
         if cfg.auto_spells and st.known_spells is None and time.time() - self._spells_asked_at < 4:
             return      # wait for the list to come back
@@ -7781,6 +7802,20 @@ class Automation:
                     self._locate_at = 0
                 if self.locate_now("no exit, in a look-alike room"):
                     return
+            v_ = st.view
+            r_here = self.s.world.room(st.room) if st.room else None
+            if self.walking and self.path and key and r_here and key[0] == st.room and not dark_ and \
+                    v_ is not None and v_.exits and time.time() - (v_.t or 0) < 30 and \
+                    not set(v_.exits) <= set(r_here.exits) and getattr(self, "_wall_look", None) != key:
+                # (12-11, Dark Cavern on a stock board: a late move put the party one room on, the screen showed
+                #  'south, northeast' — not 1/1479's exits — and 'no exit sw' walled 1/1479 sw; the way round went
+                #  through the baby green dragons. The room on screen isn't the one we think: look again, re-place)
+                self._wall_look = key
+                self._no_exit, self._resends = None, (None, 0)
+                self.log(f"'No exit {key[1]}' — but the room on screen ({'/'.join(sorted(v_.exits))}) isn't "
+                         f"{st.room[0]}/{st.room[1]}: looking again before calling it a wall")
+                self.send("")
+                return
             if self.walking and self.path and key and st.room and key[0] == st.room and not st.in_combat \
                     and ne and ne[0] == key and time.time() - ne[1] < 90:
                 # the second time from a room we're sure of: a wall, not a miss — go round it now, and a Go to
@@ -11590,6 +11625,31 @@ class Automation:
     ROUND_SAME_SECS = 180  # one exit 'gone round' over and over (a spliced segment door): this long, then stop
     TIMED_ROUND_SECS = 10  # a timed door that won't open: go round it at most this often (0.8.224)
 
+    DEADLY_PCT = 100          # a lair expected to do this much of the weakest member's max HP could kill them
+
+    def _deadly_on(self, route, target, old=()):
+        """(room, monster name, % of HP) for the first lair on `route` (not on the way we had, `old`) that could kill
+        the party's weakest member: a hostile spawn expected to do DEADLY_PCT% of their max HP. None = none."""
+        if not route or not getattr(self.s.world, "danger_fn", None):
+            return None
+        st = self.st
+        hps = [h for h in (st.max_hp, self._weakest_hp()) if h]
+        known = st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class
+        if not hps or not known:
+            return None
+        hp = min(hps)
+        for ex in route:
+            rm = tuple(ex.to)
+            if rm == tuple(target) or rm in old:
+                continue
+            try:
+                est, _n, worst = self.lair_danger(rm)
+            except Exception:
+                continue
+            if worst and est >= hp * self.DEADLY_PCT / 100 and self.hostile(worst):
+                return rm, worst.get("name") or "?", int(round(100 * est / hp))
+        return None
+
     def route_around(self, here, d, why) -> bool:
         """An exit on the path won't work: remember it, and take another way to where the path goes next
         (Go to: plan the whole trip again without it). False = there's no other way."""
@@ -11631,7 +11691,17 @@ class Automation:
         mp = self.path
         if mp.title.startswith("Go to ") and mp.steps and mp.steps[-1].dest:
             dest, then = mp.steps[-1].dest, self.after_goto
-            if not self.back_route(here, dest):
+            way_ = self.back_route(here, dest)
+            deadly_ = self._deadly_on(way_, dest, {tuple(s_.dest) for s_ in mp.steps[self.idx:] if s_.dest})
+            if deadly_:
+                # (Dan, 12-11: Golem → Dhelvanen went round through the baby green dragons and died — "that should be
+                #  avoided unless everybody's plenty big enough not to die to green dragons". A way round the wall
+                #  that walks into a lair that could kill one of us isn't taken by itself: stop and say so)
+                rm_, nm_, pct_ = deadly_
+                self.stop(f"Stopped: {why}, and the way round goes through {nm_} at {rm_[0]}/{rm_[1]} "
+                          f"(~{pct_}% of the weakest's HP) — Rego to go that way anyway, or pick another way")
+                return True
+            if not way_:
                 (getattr(w, "failed_edges", None) or {}).pop((here, d), None)
                 w.forget_routes()
                 self.log(f"…but the {DIR_WORDS.get(d, d).lower()} exit is the only way to {dest[0]}/{dest[1]} — "
