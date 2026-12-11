@@ -84,6 +84,19 @@ class ManualFight:
     REPEAT_CMDS = {"c"}              # Dan's one-letter recast at the same monster (Omni, 12-09)
 
     def note_cmd(self, cmd: str):
+        hit_ = self.is_attack(cmd)
+        if hit_:
+            # (Dan, 12-10: "if I engage someone first that should automatically tick the pvp toggle")
+            st_ = self.b.st
+            pl = [p.split()[0].strip(".,") for p in ((st_.view.players if st_.view else None) or []) if p.split()]
+            who = next((p for p in pl if _matches(p, hit_[1])), None)
+            mobs_ = [sh for sh, _r in (st_.view.monsters if st_.view else [])]
+            if who and not any(_matches(n, hit_[1]) for n in mobs_):
+                try:
+                    self.b.x.engage_player(who)
+                except Exception:
+                    pass
+                return
         if not getattr(self.b.cfg, "manual_override", True):
             return
         if self.mob and (cmd or "").strip().lower() in self.REPEAT_CMDS:

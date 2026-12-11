@@ -95,14 +95,17 @@ check("party blesses cast (group + each member)", "prot" in sent and "bles Miser
 sent.clear(); tick(3)
 check("not again until their time", not any(c.startswith(("prot", "bles")) for c in sent))
 st.party_blesses = []
-# --- PvP spells: mist every 25 rounds, slep every round, then melee
+# --- PvP curses, ranked (12-10): mist until it lands, then slep until it lands, then the attack
 st.pvp_spells = [{"cast": "mist", "rounds": 25}, {"cast": "slep", "rounds": 0}]
 feed("[HP=600/MA=300]:Town Gates", "Also here: Bob.", "Obvious exits: north, south")
 s.bot.x.start_pvp("Bob")
 seq = []
-for _ in range(4):
+for _ in range(3):
+    if s.bot.x._pvp_pending:
+        s.bot.x._pvp_pending["t"] -= 2          # its round went by with no fizzle / resist: it landed
     sent.clear(); s.bot._cool = {"par": time.time(), "par_solo": time.time()}; s.bot.tick(); seq += sent
-check(f"PvP order mist, slep, slep, slep (got {seq})", seq[:4] == ["mist Bob", "slep Bob", "slep Bob", "slep Bob"])
+check(f"PvP order mist, slep, then the attack (got {seq})", seq[:2] == ["mist Bob", "slep Bob"]
+      and len(seq) >= 3 and seq[2] not in ("mist Bob", "slep Bob"))
 s.bot.x.stop_pvp()
 # --- path builder logic (routes through MME, saves as MegaMUD path)
 w = s.world

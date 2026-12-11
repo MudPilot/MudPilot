@@ -2390,6 +2390,8 @@ class RemoteControl:
         b, st = self.s.bot, self.s.settings
         if getattr(st, "hands_off", False):
             return "Hands off is off"
+        if getattr(st, "pvp_mode", False):
+            return "PvP is off"
         if getattr(b, "walking", False) and getattr(b, "path", None) is not None and \
                 str(getattr(b.path, "title", "")).startswith("Go to "):
             return "the Go to is done"

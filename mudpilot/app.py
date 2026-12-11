@@ -50,7 +50,10 @@ QUICK_BUTTONS = (
     ("auto_sneak", "Sneak", "Sneak before each step"), ("auto_hide", "Hide", "Hide while resting"),
     ("auto_search", "Search", "Search each room for hidden gold and items (hidden exits on the way are always searched)"),
     ("look_on_sound", "Listen", "Look toward movement you hear (once per direction every few seconds)"),
-    ("hangup_on_pvp", "PvP", "Hang up the moment a player attacks you"),
+    ("hangup_on_pvp", "PvP hang", "Hang up the moment a player attacks you"),
+    ("pvp_mode", "⚔ PvP", "PvP mode: fight back, defend the party, no PvP hang-up — and the PvP settings: any setting "
+                          "you change while PvP is on (combat, ranked curses, heals…) is PvP's own; the rest stay your "
+                          "usual ones. Attacking a player yourself turns it on. Click again to go back"),
     ("hangup_on_player", "Users", "Hang up when ANY player shows up (normally off: right-click a name → "
                                   "Enemy to hang up on just them)"),
     ("no_hang", "NoHang", "NoHang: never hang up on my own — overrides PvP, low HP, enemies and message rules "
@@ -525,6 +528,12 @@ class App:
                                                              self.add_log("NoHang off — hang-ups work again")))
         Tip(self.btn_nohang, "NoHang is on: PvP, low HP, Enemy and message-rule hang-ups are all off.\n"
                              "Click to turn NoHang off")
+        self.btn_pvpmode = tk.Label(bar, text="⚔ PvP ON — PvP settings", background="#7a1030",
+                                    foreground="#ffffff", font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
+        self.btn_pvpmode.bind("<ButtonRelease-1>", lambda e: self._var("pvp_mode").set(False))
+        Tip(self.btn_pvpmode, "PvP is on: the PvP settings are in use (Settings shows and changes them).\n"
+                              "Click to turn PvP off and go back to your usual settings")
+        self._var("pvp_mode").trace_add("write", lambda *a: self._pvp_mode_changed())
         self.btn_nowait = tk.Label(bar, text="⚠ NoWait ON — ignoring @wait", background="#a01818",
                                    foreground="#ffffff", font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
         self.btn_nowait.bind("<ButtonRelease-1>", lambda e: (self._var("no_wait").set(False),
@@ -1457,6 +1466,8 @@ class App:
                 pass
         self.refresh_buffs()
         self.refresh_remote()
+        if getattr(self, "pvp_vars", None):
+            self._pvp_load()
 
     # ------------------------------------------------------------------ windows
 
@@ -3338,23 +3349,31 @@ class App:
         ttk.Label(snd, text="Looking never moves you and never starts a fight; the next room is shown but "
                   "MudPilot keeps tracking the room you're in.", style="Muted.TLabel", wraplength=640).grid(
             row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        pv = ttk.LabelFrame(f, text="PvP spells (cast in order, one per round, at the player you're fighting)", padding=8)
+        pv = ttk.LabelFrame(f, text="PvP curses, ranked (at the player you're fighting — one a round)", padding=8)
         pv.grid(row=r, column=0, columnspan=3, sticky="we", pady=(10, 0)); r += 1
         ttk.Label(pv, text="spell", style="Muted.TLabel").grid(row=0, column=1, sticky="w")
-        ttk.Label(pv, text="recast every N rounds (0 = every round)", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
+        ttk.Label(pv, text="tries", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
+        ttk.Label(pv, text="recast after N rounds (blank = when it wears off)", style="Muted.TLabel").grid(
+            row=0, column=3, sticky="w")
         self.pvp_vars = []
         cur = list(self.s.settings.pvp_spells or [])
         for i in range(5):
             d = cur[i] if i < len(cur) else {}
-            cv, rv = tk.StringVar(value=d.get("cast", "")), tk.StringVar(value=str(d.get("rounds", "")))
+            cv = tk.StringVar(value=d.get("cast", ""))
+            tv = tk.StringVar(value=str(d.get("tries", "") or ""))
+            rv = tk.StringVar(value=str(d.get("rounds", "") or ""))
             ttk.Label(pv, text=f"{i + 1}.").grid(row=i + 1, column=0, sticky="w")
             ttk.Entry(pv, textvariable=cv, width=12).grid(row=i + 1, column=1, sticky="w", padx=4, pady=1)
-            ttk.Entry(pv, textvariable=rv, width=6).grid(row=i + 1, column=2, sticky="w")
-            for v in (cv, rv):
+            ttk.Entry(pv, textvariable=tv, width=5).grid(row=i + 1, column=2, sticky="w", padx=(0, 6))
+            ttk.Entry(pv, textvariable=rv, width=6).grid(row=i + 1, column=3, sticky="w")
+            for v in (cv, tv, rv):
                 v.trace_add("write", lambda *a: self._pvp_save())
-            self.pvp_vars.append((cv, rv))
-        ttk.Label(pv, text="e.g. 1. mist every 25 rounds, 2. slep every round. Then melee. Cast as '{cast} {name}'.",
-                  style="Muted.TLabel").grid(row=6, column=0, columnspan=3, sticky="w", pady=(4, 0))
+            self.pvp_vars.append((cv, tv, rv))
+        ttk.Label(pv, text="#1 goes out until it lands (a fizzle or a resist = again next round, up to 'tries', 3 if "
+                           "blank), then #2, and so on; each is cast again when it wears off. Then the attack spells "
+                           "(Combat tab), else melee. Cast as '{cast} {name}'. With PvP on (⚔ PvP on the toolbar) "
+                           "these and every other setting are the PvP ones.",
+                  style="Muted.TLabel", wraplength=640).grid(row=6, column=0, columnspan=4, sticky="w", pady=(4, 0))
         fp = ttk.Frame(pv)
         fp.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self._check(fp, "pvp_auto_fight", "Fight back when a player attacks me (only if PvP hang-up is off)").pack(side="left")
@@ -3655,16 +3674,53 @@ Good to know
                             "it in the ntfy phone app.", style="Muted.TLabel").pack(anchor="w")
         return box
 
+    def _pvp_mode_changed(self):
+        try:
+            want = bool(self._vars["pvp_mode"].get())
+        except (tk.TclError, KeyError):
+            return
+        x = self.s.bot.x
+        if want != bool(self.s.settings.pvp_base):
+            x.set_pvp_mode(want, "you clicked PvP")
+            self._sync_vars()
+            try:
+                self._refresh_config_title()
+            except Exception:
+                pass
+            self._pvp_load()
+
+    def _pvp_load(self):
+        """The PvP tab's curse rows show the settings now in use (they change with PvP on/off)."""
+        cur = list(self.s.settings.pvp_spells or [])
+        self._pvp_loading = True
+        try:
+            for i, row in enumerate(getattr(self, "pvp_vars", None) or []):
+                d = cur[i] if i < len(cur) else {}
+                vals = (d.get("cast", ""), str(d.get("tries", "") or ""), str(d.get("rounds", "") or ""))
+                for v, val in zip(row, vals):
+                    try:
+                        v.set(val)
+                    except tk.TclError:
+                        pass
+        finally:
+            self._pvp_loading = False
+
     def _pvp_save(self):
+        if getattr(self, "_pvp_loading", False):
+            return
         rows = []
-        for cv, rv in self.pvp_vars:
+        for cv, tv, rv in self.pvp_vars:
             c = cv.get().strip()
             if c:
                 try:
                     rounds = int(rv.get() or 0)
                 except ValueError:
                     rounds = 0
-                rows.append({"cast": c, "rounds": rounds, "enabled": True})
+                try:
+                    tries = max(1, int(tv.get() or 3))
+                except ValueError:
+                    tries = 3
+                rows.append({"cast": c, "tries": tries, "rounds": rounds, "enabled": True})
         self.s.settings.pvp_spells = rows
         if self._save_after:
             self.root.after_cancel(self._save_after)
@@ -3700,7 +3756,9 @@ Good to know
 
     def _reopen_windows(self):
         """Bring back the pop-outs that were open last time, where they were."""
-        openers = {"Map": self.open_map_window, "Party": self.open_party, "Conversations": self.open_chat_window}
+        from . import expgraph
+        openers = {"Map": self.open_map_window, "Party": self.open_party, "Conversations": self.open_chat_window,
+                   "Exp graph": lambda: expgraph.open_window(self)}
         for key in list(self.s.settings.open_windows or []):
             fn = openers.get(key)
             if fn:
@@ -5630,6 +5688,8 @@ Good to know
 
     def switch_config(self, slot):
         st = self.s.settings
+        if st.pvp_base:
+            self.s.bot.x.set_pvp_mode(False, "switching config profile")
         if st.switch_config(slot):
             self._sync_vars()
             self.refresh_buffs()
@@ -6190,7 +6250,8 @@ Good to know
                         sb.pack(side="left", padx=(12, 0))
                 elif sb.winfo_manager():
                     sb.pack_forget()
-            for btn, on_, c1, c2 in ((getattr(self, "btn_nowait", None), cfg.no_wait, "#d62020", "#5a0c0c"),
+            for btn, on_, c1, c2 in ((getattr(self, "btn_pvpmode", None), cfg.pvp_mode, "#9a1840", "#9a1840"),
+                                     (getattr(self, "btn_nowait", None), cfg.no_wait, "#d62020", "#5a0c0c"),
                                      (getattr(self, "btn_handsoff", None), cfg.hands_off, "#d08a00", "#5a3c00")):
                 if btn is None:
                     continue

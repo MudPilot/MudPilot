@@ -2,6 +2,28 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.86
+- **Exp graph.** Session statistics has a new **📈 Exp graph** button:
+  - exp/hour over time as a filled area, with rolling trend lines (5 / 15 / 30 / 60 / 120 min, plus 4 / 8 / 12 h);
+  - history of 4 h to 7 days, kept across restarts;
+  - Graph / Trends / Clear menus (history span, which trends show, scale to the trends, smoothing, line thickness).
+
+  Time offline shows as a gap.
+- **PvP mode: its own settings.** A new **⚔ PvP** button on the toolbar turns PvP on: fight back, defend the party, no
+  PvP hang-up. Any setting you change while PvP is on (combat, curses, heals, blesses…) becomes PvP's own. Every
+  setting you don't change follows your usual settings, including changes you make to them later. Turning PvP off
+  puts your usual settings back exactly as they were. It's off again whenever MudPilot starts, an automatic update
+  waits until it's off, and switching config profile turns it off first. The old "PvP" toolbar button (hang up when
+  a player attacks) is now called "PvP hang".
+- **Attacking a player turns PvP on.** An attack or spell you type at a player in the room (not a party member or a
+  friend) switches PvP on and makes them the target.
+- **Ranked PvP curses.** Settings → PvP lists curses in order:
+  - #1 goes out until it lands. A fizzle or a resist means the same curse again the next round, up to its tries (3 by
+    default), then it moves on.
+  - Then #2, and so on.
+  - Each one is recast when it wears off: its spell length from the game data, or after N rounds if you set that.
+  - With every curse on them, MudPilot casts your attack spells at the player, else melee.
+
 ## 0.8.227.85
 - **Uninviting someone the party already lost now counts.** After a vortex or portal split the party, typing
   `uninvite <name>` got no answer from the game (they weren't in the party any more), so MudPilot kept waiting for

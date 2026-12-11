@@ -100,6 +100,17 @@ class Extras:
         self._was_combat = False
         self.looted: set = set()          # items the Get button picked up this session (to stash)
         self.held_for_me: dict = {}       # member -> {item: count} they picked up because it was too heavy for us
+        self._pvp_curse: dict = {}
+        self._pvp_pending = None
+        try:
+            cfg = bot.cfg
+            if cfg.pvp_base:
+                self._pvp_restore()      # PvP is off at start-up: your usual settings back (PvP hang-up and all)
+            cfg.pvp_mode = False
+            if cfg.active_config == self.PVP_SLOT:
+                cfg.switch_config(cfg.pvp_back_slot or "1")
+        except Exception:
+            pass
 
     @property
     def st(self):
@@ -308,6 +319,8 @@ class Extras:
         low = t.lower()
         st, cfg = self.st, self.cfg
         now = time.time()
+        if getattr(self, "_pvp_pending", None):
+            self._pvp_line(low)
         # an item spell that needs the item in hand: equip it, use it, put the weapon back — and remember
         if re.search(r"must (?:be )?(?:have|hold|wield|equip|wear)\w*.*(?:to (?:use|cast)|equipped)|"
                      r"not (?:equipped|wielding|holding) (?:that|it)", low):
@@ -1477,6 +1490,73 @@ class Extras:
             pass
         return low in friends
 
+    PVP_SLOT = "pvp"                     # (old: PvP was a config profile of its own; cleared at start-up)
+    PVP_FORCED = {"hangup_on_pvp": False, "pvp_auto_fight": True, "defend_party_pvp": True}
+
+    def set_pvp_mode(self, on, why=""):
+        """(Dan, 12-10: "a PvP toggle that turns pvp on, settings should be totally separate as far as combat, curse,
+        heals, etc" — then: "the default if pvp settings aren't changed, they should just mirror regular settings")
+        PvP keeps only what you changed with PvP on (pvp_overrides); everything else is your usual settings, as they
+        are now. On: your usual values kept aside (pvp_base), PvP's own laid over them (fight back, defend the party,
+        no PvP hang-up, unless you changed those). Off: whatever you changed becomes PvP's own, your usual values
+        come back. Off again at start-up."""
+        import copy
+        cfg = self.cfg
+        on = bool(on)
+        if on == bool(cfg.pvp_base):
+            cfg.pvp_mode = on
+            return
+        if on:
+            base = cfg._config_values()
+            ov = dict(self.PVP_FORCED)
+            ov.update(cfg.pvp_overrides or {})
+            cfg.pvp_base = base
+            for k, v in ov.items():
+                if k in base:
+                    setattr(cfg, k, copy.deepcopy(v))
+            cfg.pvp_mode = True
+            own = [k for k in (cfg.pvp_overrides or {}) if k not in self.PVP_FORCED]
+            self.b.log(f"PvP on{f' ({why})' if why else ''} — fights back, defends the party, no PvP hang-up"
+                       + (f"; PvP's own settings: {', '.join(sorted(own))}" if own else
+                          "; every other setting is your usual one (change one in Settings now and it's PvP's own)"))
+        else:
+            self._pvp_restore()
+            self.stop_pvp()
+            self.b.log(f"PvP off{f' ({why})' if why else ''} — your usual settings back")
+        try:
+            cfg.save()
+        except Exception:
+            pass
+        try:
+            self.b.s.on_settings_changed()
+        except Exception:
+            pass
+
+    def _pvp_restore(self):
+        """PvP going off: note what's different from your usual settings as PvP's own, put the usual ones back."""
+        import copy
+        cfg = self.cfg
+        base = cfg.pvp_base or {}
+        cur = cfg._config_values()
+        ov = {}
+        for k, v in cur.items():
+            if k in base and v != base[k]:
+                ov[k] = v
+        cfg.pvp_overrides = {k: v for k, v in ov.items() if self.PVP_FORCED.get(k, object()) != v}
+        for k, v in base.items():
+            setattr(cfg, k, copy.deepcopy(v))
+        cfg.pvp_base = {}
+        cfg.pvp_mode = False
+
+    def engage_player(self, name):
+        """You typed an attack / spell at a player here: PvP goes on by itself, and that's who we fight."""
+        st = self.st
+        if not name or self.is_friend(name) or any(n.lower() == name.lower() for n in (st.party or {})):
+            return
+        if not self.cfg.pvp_mode:
+            self.set_pvp_mode(True, f"you attacked {name}")
+        self.start_pvp(name, "you attacked them")
+
     def start_pvp(self, name, why=""):
         if self.is_friend(name):
             if self.b.ready(f"pvp_friend_{name.lower()}", 60):
@@ -1492,6 +1572,38 @@ class Extras:
     def stop_pvp(self):
         self.pvp_target = None
         self._pvp_cast = {}
+        self._pvp_curse = {}
+        self._pvp_pending = None
+
+    PVP_FAIL_RE = re.compile(r"you attempt to cast [^,!]*,? (?:but|and) fail|you fail to cast|spell fizzles|"
+                             r"your spell fails", re.I)
+
+    def _pvp_line(self, low):
+        """Did the curse we just cast at the player land? A fizzle, or them resisting, means not."""
+        p = getattr(self, "_pvp_pending", None)
+        if not p or time.time() - p["t"] > 4:
+            return
+        if "already cast a spell this round" in low:
+            c = self._pvp_curse.get(p["cast"])
+            if c:
+                c["tries"] = max(0, c["tries"] - 1)       # never went out: not a try
+            self._pvp_pending = None
+            self.b._cool["pvp_round"] = 0
+            return
+        if self.PVP_FAIL_RE.search(low) or ((self.pvp_target or "").lower() in low
+                                             and re.search(r"\bresists?\b|\bunaffected\b|no effect|shrugs off", low)):
+            p["failed"] = True
+
+    def _pvp_curse_secs(self, cast, rounds, rnd) -> float:
+        if rounds:
+            return rounds * rnd
+        try:
+            from .spells import spell_duration
+            sp = self.b.s.spellbook.find(cast.split()[0])
+            d = spell_duration(sp, self.b.bless_level()) if sp else None
+        except Exception:
+            d = None
+        return float(d) if d else 60.0
 
     def pvp_tick(self) -> bool:
         cfg, st = self.cfg, self.st
@@ -1518,19 +1630,47 @@ class Extras:
             # healed itself or the party between PvP rounds. tick() lets those go out, then holds everything else)
             self.pvp_hold = now
             return False
+        # ranked curses (Dan, 12-10: "If entangle is #1 and it fails it should fire again the following round, then
+        # proceed to #2"): the first one not on them goes out; a fizzle / resist = the same one next round (its
+        # tries, 3 by default, then it's skipped for a minute); landed = on for its MME duration (or 'rounds')
+        curses = self.__dict__.setdefault("_pvp_curse", {})
+        p = getattr(self, "_pvp_pending", None)
+        if p and now - p["t"] >= 1.2:
+            c = curses.setdefault(p["cast"], {"up": 0.0, "tries": 0, "last": 0.0})
+            if p.get("failed"):
+                self.b.log(f"PvP: {p['cast']} didn't take on {name} — again")
+            else:
+                c["up"], c["tries"] = p["t"], 0
+                self.b.log(f"PvP: {p['cast']} is on {name}")
+            self._pvp_pending = None
         for ps in cfg.pvp_spells or []:
             cast = (ps.get("cast") or "").strip()
             if not cast or not ps.get("enabled", True):
                 continue
-            every = float(ps.get("rounds") or 0) * rnd
-            if every and now - self._pvp_cast.get(cast, 0) < every:
-                continue
+            c = curses.setdefault(cast, {"up": 0.0, "tries": 0, "last": 0.0})
+            if c["up"] and now - c["up"] < self._pvp_curse_secs(cast, float(ps.get("rounds") or 0), rnd):
+                continue                                   # on them
+            if c["tries"] >= int(ps.get("tries") or 3):
+                if now - c["last"] < 60:
+                    continue                               # resisted every try: the next one for now
+                c["tries"] = 0
+            c["up"], c["tries"], c["last"] = 0.0, c["tries"] + 1, now
+            self._pvp_pending = {"cast": cast, "t": now}
             self._pvp_cast[cast] = now
             cmd = cfg.pvp_target_cmd.replace("{cast}", cast).replace("{name}", name) if "{name}" not in cast \
                 else cast.replace("{name}", name)
-            self.b.status = f"PvP: {cmd}"
+            self.b.status = f"PvP: {cmd}" + (f" (try {c['tries']})" if c["tries"] > 1 else "")
             self.send(cmd)
             return True
+        # curses up: the PvP settings' attack spell, else melee
+        sb = self.b.s.spellbook
+        for short in cfg.attack_spells or []:
+            sp = sb.find(short) if short else None
+            if sp and (not st.max_ma or st.ma >= int(sp.get("ManaCost") or 0)):
+                cmd = cfg.cast_cmd.format(short=short, target=name).strip()
+                self.b.status = f"PvP: {cmd}"
+                self.send(cmd)
+                return True
         self.b.status = f"PvP: attacking {name}"
         self.send(cfg.attack_cmd.format(target=name))
         return True

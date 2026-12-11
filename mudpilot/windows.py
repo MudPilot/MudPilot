@@ -446,6 +446,9 @@ class StatsPane(ttk.Frame):
         b.pack(fill="x", pady=(0, 6))
         ttk.Button(b, text="Reset session stats", command=self.reset).pack(side="left")
         ttk.Button(b, text="Exp chart…", command=app.open_exp_chart).pack(side="left", padx=6)
+        from . import expgraph
+        expgraph.install(app)            # (records once a minute from start-up, open or not: data\expgraph.json)
+        ttk.Button(b, text="📈 Exp graph", command=lambda: expgraph.open_window(app)).pack(side="left", padx=(0, 6))
         ttk.Button(b, text="Rest log…", command=self.rest_log).pack(side="left")
         ttk.Button(b, text="Players seen…", command=self.players_seen).pack(side="left", padx=6)
         top = ttk.Frame(self)
