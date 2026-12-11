@@ -85,6 +85,13 @@ def lead(rev, evo):
     b.partyflags.answer("Revolution", "{DaoLordQuest (134) = %s - next step: …}" % rev)
     b.partyflags.answer("Evolution", "{DaoLordQuest (134) = %s}" % evo)
     b.partyflags.tick()
+    a_ = b.partyflags.asking
+    if a_ and a_.get("recheck_at"):
+        # (12-11: a blocking answer is asked again once their fresh read is in — the same answer then decides)
+        a_["recheck_at"] = time.time() - 1
+        b.partyflags.tick()
+        b.partyflags.answer("Revolution", "{DaoLordQuest (134) = %s - next step: …}" % rev)
+        b.partyflags.tick()
     return asked
 asked = lead(8, 9)
 check(f"asks the party '@flags 134' before going ({asked})", "/Revolution @flags 134" in asked and "/Evolution @flags 134" in asked)

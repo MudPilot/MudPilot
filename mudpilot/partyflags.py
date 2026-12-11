@@ -9,6 +9,7 @@ import re
 import time
 
 ASK_SECS = 12
+RECHECK_SECS = 10        # a blocking answer: ask once more after this long (their fresh 'abil' read is in by then)
 KNOWN_SECS = 1800        # a member's answer counts for routing this long (a quest step done since: asked again)
 # '{DaoLordQuest (134) = 8 - …}', or '{ability 127 = not set - …}' from someone who has never had the flag, so
 # doesn't know its name (Evolution, 2026-11-21: those answers were missed and the party went to Jorah anyway)
@@ -115,6 +116,17 @@ class PartyFlags:
         a = self.asking
         if not a:
             return False
+        ra = a.get("recheck_at")
+        if ra:
+            if time.time() < ra:
+                self.bot.status = "Checking the party's quest flags again…"
+                return True
+            a["recheck_at"] = None
+            a["t"] = time.time()
+            for m, ids in a["q"].items():
+                for aid in ids:
+                    self.bot.send(f"/{m} @flags {aid}")
+            return True
         if any(a["q"].values()) and time.time() - a["t"] < ASK_SECS:
             self.bot.status = "Checking the party's quest flags…"
             return True
@@ -131,6 +143,17 @@ class PartyFlags:
                 continue
             if not self._gets_through(a["target"], aid, v):
                 stuck.append((who, aid, v, mine))
+        if stuck and not a.get("rechecked"):
+            # (Qzyphus 12-11: Grimor answered GuildmasterQuest 'not set' from a read taken before he'd done the step —
+            # the question itself starts a fresh read over there. Before refusing the trip, ask again on that read)
+            who_ = sorted({w_ for w_, _a, _v, _m in stuck})
+            a["rechecked"] = True
+            a["q"] = {m: {aid for w_, aid, _v, _m in stuck if w_ == m} for m in who_}
+            a["recheck_at"] = time.time() + RECHECK_SECS
+            self.asking = a
+            b.log(f"Quest flags: {', '.join(who_)} said no — asking again once their flags are read fresh")
+            b.status = "Checking the party's quest flags again…"
+            return True
         if stuck:
             k = a["target"]
             r = self.s.world.room(k)

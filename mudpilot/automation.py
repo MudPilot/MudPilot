@@ -2769,6 +2769,7 @@ class Automation:
             self.no_route_msg = f"The only way to {where} goes through {ab[0]}, which you're avoiding."
             self.log(f"Not going to {where}: the only way is through {ab[0]} (avoided — Settings → Moving → Routing)")
             self.s.on_alert(f"Can't reach {where} without going through {ab[0]}")
+            self._own_goto_popup(target, self.no_route_msg)   # (Qzyphus 12-11: only logged — no popup)
             return False
         if route is None and not isinstance(target, (set, frozenset)):
             twin = self._reachable_twin(here, target, ask)
@@ -2787,6 +2788,8 @@ class Automation:
                 self.log(f"Not going to {where}: {small}")
                 self.status = "Party too low for the way there"
                 self.s.on_alert(f"Can't reach {where}: members of the party aren't big enough")
+                # (Qzyphus 12-11: "not showing error dialog after first time attempting goto (only logged)")
+                self._own_goto_popup(target, self.no_route_msg)
                 return False
         fe = getattr(self.s.world, "failed_edges", None)
         if route is None and not _retry and fe:
@@ -4067,6 +4070,8 @@ class Automation:
             return
         if self.redress.tick():
             return                             # your gear back on after recovering your corpse
+        if self._corpse_first():
+            return                             # your corpse is here: recover it before any fight starts
         # 2c. attack on room entry: walked into hostile monsters — the attack goes out now, ahead of
         # blesses and the out-of-combat cast cooldown (healing, cures and rank still come first)
         if mobs and not hunted and not st.in_combat and any(e and e[0] == "move" for e in st.pending) and \
@@ -4989,6 +4994,13 @@ class Automation:
             seen = max([v for k, v in hits.items() if name in k or shown.lower() in k] or [0])
             ct = getattr(self, "_cast_target", None)
             fighting = st.in_combat and ct and ct.lower() in shown.lower()
+            mt = (getattr(self, "_melee_target", None) or "").lower()
+            if not fighting and mt and getattr(self, "_melee_on", False) and mt in (name, shown.lower()) and \
+                    (st.in_combat or time.time() - getattr(self, "_attack_sent_at", 0) < 3.5):
+                # (report 12-11, ranger: sat down to wait for the party, a lizard walked in — Eco is off while resting,
+                #  so the backstab went out; standing up turned Eco back on and the walk left mid-fight. A monster we've
+                #  already swung at is in the fight, like one we've cast at: finish it)
+                fighting = True
             # (Dan, 12-10: "in a party, not ignore monsters that can hold, or knock you off your feet" — one held or
             #  knocked down as we run past is left behind; killing it keeps the party together)
             holder = in_party and getattr(self.cfg, "eco_fight_holders", True) and self.mob_holds(rec)
@@ -8336,7 +8348,9 @@ class Automation:
     def carried_count(self, name) -> int:
         from .gamestate import parse_item_list
         low = (name or "").lower().rstrip("s")
-        return sum(q for q, n in parse_item_list(self.st.carrying or "")
+        # (12-11 report: 'black star key: get, max 1' went to 5 — keys are listed on their own line, "You have the
+        #  following keys: orange key, 3 black star key", not in st.carrying, so a key always counted 0)
+        return sum(q for txt in (self.st.carrying, getattr(self.st, "keys", "")) for q, n in parse_item_list(txt or "")
                    if re.sub(r"\s*\([^)]*\)\s*$", "", n).lower().rstrip("s") == low)
 
     def item_weight(self, name) -> int:
@@ -8415,7 +8429,7 @@ class Automation:
         if not self.ready("idle_regen", 6):
             return
         medi = cfg.use_meditate and ma < hp and (cfg.meditate_cmd or "").strip()
-        self._idle_rest = True
+        self._idle_rest, self._idle_rest_over = True, False
         hold = self.s.remote.holding()
         self._rest_reason = why or (f"waiting on {self.s.remote.hold_text(hold)}" if hold else "waiting on the party")
         self.status = ("Meditating" if medi else "Resting") + " while we wait"
@@ -8613,6 +8627,7 @@ class Automation:
         now = time.time()
         self._tick_rest = (now, now + n + 4)
         self._topoff_used, self._topoff, self._rest_end, self._idle_rest = False, None, None, False
+        self._idle_rest_over = False
         self._rest_reason = f"one regen tick ({ma:.0f}% mana)"
         self.status = "Meditating for the regen tick"
         self._begin_swap("med")
@@ -8731,11 +8746,19 @@ class Automation:
             together = (not self.walking) and self.s.partysync.peer_resting()
             if not self.s.remote.holding() and not self.x.waiting_on and not pacing and not together:
                 self._idle_rest = False
+                self._idle_rest_over = True     # still sitting until the walk moves on: not a rest of its own (below)
                 self._rest_end = "lair ahead should be ready" if getattr(self, "_pace_until", 0) else "done waiting"
                 self._pace_until = 0
                 return False
             self.status = "Resting while we wait"
             return True
+        if not st.resting:
+            self._idle_rest_over = False
+        elif getattr(self, "_idle_rest_over", False) and not (low_hp or low_ma or self._fled):
+            # the wait is over but we're still sitting (the walk was waiting on a door — Qzyphus 12-11): that's not
+            # a rest of our own to swap gear for and finish at 'rest until' — it sat on to 95% from 84% HP with
+            # 'Rest below HP' 60. Let the walk stand us up when it moves on
+            return False
         tk = getattr(self, "_tick_rest", None)
         if tk and (st.resting or time.time() > tk[1]):
             if self.regen.srv_last > tk[0] or time.time() > tk[1]:
@@ -8857,7 +8880,7 @@ class Automation:
                 self._begin_swap("med" if medi else "rest")
                 # a real rest now: an old "idle rest" flag (a wait broken by a fight or a move) would end it at
                 # rest-below instead of rest-until (0.8.201, bug hunt: leftover idle-rest flag)
-                self._idle_rest = False
+                self._idle_rest = self._idle_rest_over = False
                 self._rest_room = st.room
                 if not getattr(self, "_rest_begun", False):
                     self._rest_begun = True
@@ -9160,6 +9183,37 @@ class Automation:
             self.log(f"Not {what}: died — nothing walks until you start it yourself (Go to / Loop / Rego)")
         self.status = "Died — waiting for you"
         return True
+
+    def _corpse_first(self) -> bool:
+        """Your own corpse is in this room: 'recover corpse' goes out before any attack, and the attack waits a few
+        seconds for the answer and the redress (Qzyphus, 12-11: walked into the corpse room naked, the entry attack
+        cast pclo and backstabbed a room of 13 before loot() — which recovers corpses — ever ran)."""
+        st, cfg = self.st, self.cfg
+        if not cfg.recover_corpse or not st.view:
+            return False
+        now = time.time()
+        r = self.redress
+        if r.force and r.want_at and now - r.want_at < 6:
+            self.status = "Putting your gear back on"
+            return True                        # corpse recovered: dress (the 'i' is on its way) before fighting
+        me = (cfg.my_name or "").lower()
+        if not me:
+            return False
+        for _q, name in st.view.items or []:
+            mc = re.match(r"^corpse of (.+?)[.!]?$", (name or "").strip(), re.I)
+            if not (mc and me in mc.group(1).lower()):
+                continue
+            if self.ready("corpse", 30):
+                self.log("Your corpse is here — recovering your things before any fight")
+                self.send(f"recover corpse {mc.group(1)}")
+                self._after_corpse = now
+                self.status = "Recovering your corpse"
+                return True
+            if now - (getattr(self, "_after_corpse", 0) or 0) < 5:
+                self.status = "Recovering your corpse"
+                return True                    # asked a moment ago: wait for the answer, not the fight
+            return False
+        return False
 
     def _entry_attack(self, mobs, in_range, being_hit) -> bool:
         st, cfg = self.st, self.cfg
@@ -11736,7 +11790,10 @@ class Automation:
             ex_ = r_.exits.get(d) if r_ else None
             if ex_ is not None and ex_.kind == "text":
                 for d2, e2 in r_.exits.items():
-                    if d2 != d and e2.kind == "text" and tuple(e2.to) == tuple(ex_.to):
+                    # (report 12-11: only the wordings with the same check — 1/160 'ask Lord teleport' needs no quest
+                    #  flag and was failed along with 'ask Lord code', so the Go to stopped with "the only way")
+                    if d2 != d and e2.kind == "text" and tuple(e2.to) == tuple(ex_.to) and \
+                            (getattr(e2, "req", None) or {}) == (getattr(ex_, "req", None) or {}):
                         w.fail_edge(here, d2)
         except Exception:
             pass

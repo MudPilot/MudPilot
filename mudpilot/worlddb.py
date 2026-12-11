@@ -1877,8 +1877,33 @@ class WorldDB:
         ex = Exit(key, a["to"], tag, False, False, "text")
         ex.req = req
         ex.chance = a["chance"] and not req.get("voyage")
+        if not self.talk_gated(ex):
+            # (report 12-11: 1/160 'ask Lord code' (NeutralQuest = 2, alignment) and 'ask Lord teleport' (no check) both
+            #  go to Town Square at the same cost — the planner keeps the first one it meets, so the checked wording
+            #  went first, did nothing, and the Go to stopped. A wording that needs nothing goes ahead of the ones
+            #  that need something)
+            first = next((d for d, e in r.exits.items()
+                          if e.kind == "text" and e.to == ex.to and self.talk_gated(e)), None)
+            if first is not None:
+                new = {}
+                for d, e in r.exits.items():
+                    if d == first:
+                        new[key] = ex
+                    new[d] = e
+                r.exits = new
+                self.teleports += 1
+                return
         r.exits = {**r.exits, key: ex}
         self.teleports += 1
+
+    TALK_GATES = ("abil", "abil_eq", "no_abil", "items", "no_items", "level", "maxlevel", "classes", "races",
+                  "monster", "price")
+
+    def talk_gated(self, ex) -> bool:
+        """A talk/command teleport that checks something first (a quest flag, alignment, items, class…)."""
+        req = getattr(ex, "req", None) or {}
+        return any(req.get(x) for x in self.TALK_GATES) or req.get("good") is not None or \
+            req.get("evil") is not None
 
     def quest_hint(self, ab, want, have=None) -> str:
         """Where MME says quest ability `ab` gets raised toward `want` (the next step from `have`)."""

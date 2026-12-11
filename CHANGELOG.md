@@ -2,6 +2,32 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.94
+- **A party member's quest flag is asked twice before a trip is refused.** A member answers `@flags` from its last
+  quest-flag read and starts a fresh one at the same time, so someone who had just done a quest step answered "not
+  set" and the leader refused the trip. Now a member's answer that would block the trip is asked again about 10 s
+  later, once the fresh read is in, and that answer decides.
+- **The "can't go" popup shows every time.** When the party was too low for the only way there, or the only way went
+  through an area you avoid, a Go to you started only logged it.
+- **Your corpse comes first.** When you walk into the room where your corpse lies, MudPilot now recovers it and puts
+  your gear back on before it attacks anything there. Before, it attacked on entry and fought naked, and 'recover
+  corpse' waited until the room was clear.
+- **No floor grab in the wrong room.** After you recover your corpse, MudPilot picks up the floor of the corpse room.
+  If you've already stepped out (you typed a move right after 'recover corpse'), it now leaves the next room's floor
+  alone.
+- **Item rules' "max" now counts keys.** Keys are listed on their own inventory line, so a rule like
+  `black star key: get, max 1` never saw the keys you carried and picked up another in every room that had one.
+  It now stops at the max.
+- **Eco no longer walks away from a fight it started.** If a monster walked in while you rested on a Go to, the attack
+  or backstab went out (Eco is off while you rest). Standing up turned Eco back on, and the walk left mid-fight. A
+  monster you've already swung at is now finished, just like one you've cast at.
+- **A "rest while we wait" no longer turns into a full rest once the wait is over.** If the walk was still held (by a
+  door, say), MudPilot swapped in the rest gear and rested on to 'Rest until', well above 'Rest below'.
+- **Grey Lord's teleport works as a shortcut again.** In the Floating Citadel Great Hall, a Go to could pick 'ask Lord
+  code'. That only works at one exact step of a quest, and the game says nothing when it fails. Going round it also
+  ruled out 'ask Lord teleport', which needs nothing. Now a talk teleport that needs nothing is planned ahead of a
+  checked one to the same room. Going round a failed wording only rules out wordings with the same check.
+
 ## 0.8.227.93
 - **Exp needed is right when a level is already earned.** With "Exp needed for next level: 0" both exp tables say
   "ready to train", and the Stats window could pick the wrong one (17.8M to L49 when L49 was already earned).

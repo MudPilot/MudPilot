@@ -71,8 +71,19 @@ class Redress:
             self.from_corpse, self.taking = list(self.taking or []), None
             # Dan, 2026-10-30: on PvP some of it lands outside the corpse every time — nearly everything on the
             # floor of the corpse room is yours. Look, pick it all up (not copper / silver), then dress
-            self.grab = (time.time(), self.b.st.view_seq)
+            v = self.b.st.view
+            self.grab = (time.time(), self.b.st.view_seq, self.b.st.room, (v.name if v else "") or "")
             self.b.send("")
+
+    def _moved_on(self, g) -> bool:
+        """Since the recovery we're in another room (Qzyphus, 12-11: typed 'n', 'recover corpse', 's' — the floor grab
+        then picked up the next room's pile)."""
+        st, v = self.b.st, self.b.st.view
+        if len(g) < 4 or not v:
+            return False
+        if g[3] and v.name:
+            return v.name != g[3]              # the room shown (a stale room guess can't make it skip)
+        return bool(g[2] and st.room and st.room != g[2])
 
     def _grab_floor(self):
         """Everything on the floor but small coins: 'get' each (several of one thing: that many times)."""
@@ -101,7 +112,10 @@ class Redress:
         g = self.grab
         if g and (st.view_seq > g[1] or time.time() - g[0] > 4):
             self.grab = None
-            self._grab_floor()
+            if self._moved_on(g):
+                self.b.log("Corpse recovered, but you've moved on since — not picking up this room's floor")
+            else:
+                self._grab_floor()
             self.want_at, self.force = time.time(), True     # then read the pack and dress
             self.seq = st.inv_seq
             self.b.send("i")
