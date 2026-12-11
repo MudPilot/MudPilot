@@ -6077,7 +6077,7 @@ class Automation:
         d = (cfg.mode_defaults or {}).get(mode) or {}
         changed = False
         for k, v in d.items():
-            if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search"):
+            if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search", "pvp_mode"):
                 continue                              # never switched by a mode — only by you (Search: Dan,
                                                       # 2026-12-05 — stays on until you turn it off)
             if k == "auto_combat" and getattr(self, "run_pin", False):

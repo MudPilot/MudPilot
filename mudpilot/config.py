@@ -908,6 +908,14 @@ class Settings:
                 for k in ("drop", "leader"):     # new alerts that matter overnight: on for everyone
                     if k not in s.ntfy_kinds:
                         s.ntfy_kinds.append(k)
+            # (Dan, 12-10: 0.8.227.86's ⚔ PvP went into the manual/auto mode defaults — on — and every loop start
+            # switched PvP on: "everybody running mudpilot is now running around afk with pvp on". PvP is only ever
+            # switched on by you: never a mode default, on every load, every config profile)
+            for md in list((s.mode_defaults or {}).values()) + [
+                    m for p_ in (s.config_profiles or {}).values() if isinstance(p_, dict)
+                    for m in ((p_.get("values") or {}).get("mode_defaults") or {}).values()]:
+                if isinstance(md, dict):
+                    md.pop("pvp_mode", None)
             if int(data.get("settings_version") or 0) < 13:
                 # 'Users' (hang up on any player) came on with the mode defaults — off for everyone; hang
                 # up only on players marked Enemy (Game Data → Players, or right-click their name)

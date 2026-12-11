@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.87
+- **PvP no longer switches itself on.** In 0.8.227.86 the new ⚔ PvP button went into the manual/auto mode defaults,
+  switched on. So whenever a loop or Go to started, PvP came on by itself: fight back, no PvP hang-up, and the log
+  said "you clicked PvP". PvP is now never a mode default and is taken out of every saved set of mode defaults. It
+  only goes on when you click it or attack a player yourself, and it's off every time MudPilot starts.
+
 ## 0.8.227.86
 - **Exp graph.** Session statistics has a new **📈 Exp graph** button:
   - exp/hour over time as a filled area, with rolling trend lines (5 / 15 / 30 / 60 / 120 min, plus 4 / 8 / 12 h);

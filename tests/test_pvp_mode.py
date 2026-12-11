@@ -83,4 +83,18 @@ st2 = copy.deepcopy(st); st2.save = lambda *a, **k: None
 s2 = Session(st2)
 check("start-up: PvP off, usual settings", not st2.pvp_mode and st2.hangup_on_pvp and st2.rest_below_hp == 60
       and st2.pvp_overrides.get("rest_below_hp") == 85)
+# 5. (12-10, .86 bug) PvP is never a manual/auto mode default: a loop starting never switches it on
+x.set_pvp_mode(False, "t")
+st.mode_defaults = {"auto": {"pvp_mode": True, "auto_combat": True}, "manual": {"pvp_mode": True}}
+s.bot._mode = "manual"; s.bot.set_mode("auto")
+check("a loop starting (auto mode) doesn't switch PvP on", not st.pvp_mode and not st.pvp_base)
+import json, tempfile
+d = config.asdict(st) if hasattr(config, "asdict") else __import__("dataclasses").asdict(st)
+d["mode_defaults"] = {"auto": {"pvp_mode": True}}
+d["pvp_mode"] = True
+fd, path = tempfile.mkstemp(suffix=".json"); os.close(fd)
+json.dump(d, open(path, "w", encoding="utf-8"), default=str)
+config.Settings.profile_path = staticmethod(lambda name: path)
+st3 = config.Settings.load("X")
+check(f"saved mode defaults lose pvp_mode on load ({st3.mode_defaults})", "pvp_mode" not in (st3.mode_defaults.get("auto") or {}))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
