@@ -80,6 +80,18 @@ check("the same page twice: once only", not buddy.out)
 buddy.pageback.waiting = None
 recv(buddy, f"miserable1 is paging you from Paradigm: @mpsync enter Buddy 2 Miserable abc123")
 check("not waiting after a hang-up: ignored", not buddy.out)
+# 12-12 (Omni): hung up by hand (Alt+H), connected again, sitting at the MajorMUD menu — a page brings it in
+buddy._entered = False; buddy.hold_realm = True; buddy._menu_seen = True
+buddy.settings.remote_players = {"Miserable": ["party"]}
+recv(buddy, f"miserable1 is paging you from Paradigm: @mpsync enter Buddy 2 Miserable def456")
+check("at the menu after Alt+H, sender can't @relog me: ignored", not buddy.out and buddy.hold_realm)
+buddy.settings.remote_players = {"Miserable": ["hangup"]}
+recv(buddy, f"someoneelse is paging you from Paradigm: @mpsync enter Buddy 2 Miserable def457")
+check("at the menu after Alt+H, wrong user ID: ignored", not buddy.out and buddy.hold_realm)
+recv(buddy, f"miserable1 is paging you from Paradigm: @mpsync enter Buddy 2 Miserable def458")
+check(f"at the menu after Alt+H: the page brings it in ({buddy.out})", buddy.out == [buddy.settings.enter_realm_cmd]
+      and not buddy.hold_realm)
+buddy._menu_seen = False
 
 # nobody pages: after the wait, it logs off
 buddy.pageback.waiting = {"t": time.time() - 4000, "until": time.time() - 1, "why": "x"}

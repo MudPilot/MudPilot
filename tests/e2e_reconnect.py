@@ -56,14 +56,21 @@ check("remembered the loop", getattr(s, "_drop_resume", None) and s._drop_resume
 t0 = time.time()
 back = run(20, lambda: s.telnet.connected and s._entered)
 check("reconnected and back in the realm", back)
-resumed = run(10, lambda: s.bot.walking and s.bot.path is lp)
+# (The two loop rooms are look-alikes and this board has no 'pro'. A drop mid-step leaves it unsure which of the two
+# it's in after logging back in; Rego then looks and, still unsure after 30 s, carries on anyway and the walk re-finds
+# its place (automation._rego_retry, 12-11). So allow that 30 s, not just the 4 s settle.)
+resumed = run(40, lambda: s.bot.walking and s.bot.path is lp)
 check("carrying on with the loop", resumed)
 check("phone told: dropped and back", [k for k, _ in sent_alerts].count("drop") >= 2)
 
-# 2) the line goes silent
+# 2) the line goes silent: the socket stays up but nothing the board sends gets through. (Just backdating
+# _await_reply_since raced the loop walking on: the board's next reply cleared it, as it should on a live line.)
 s.settings.dead_line_secs = 3
-s._await_reply_since = time.time() - 10
-run(1, lambda: not s.telnet.connected)
+_put = s.telnet.events.put
+s.telnet.events.put = lambda ev, *a, **k: None if ev[0] == "data" else _put(ev, *a, **k)
+s.send("", from_bot=True)                    # something sent, and no reply comes
+run(8, lambda: not s.telnet.connected)
+del s.telnet.events.put                      # the reconnect's line works again
 check("silent line dropped", not s.telnet.connected)
 check("…and reconnects", run(20, lambda: s.telnet.connected and s._entered))
 

@@ -286,7 +286,10 @@ class Extras:
         # a pitch-black room shows nobody — that's not the leader gone (Revolution, 2026-11-06, in the Frozen
         # Cavern's Dark Hole with Miserable right there: '@wait', 'Miserable isn't here — left behind')
         dark = st.view.name == "(dark)" or time.time() - (getattr(st, "dark_at", 0) or 0) < 5
-        if dark or fl.lower() in here or any(fl.lower() in p for p in here):
+        # the leader walked in since this room was shown (a party member's arrival asks for no look - party sim 12-12)
+        mv = (getattr(st, "member_moves", None) or {}).get(fl.split()[0].lower())
+        came = bool(mv and mv[1] == "in" and mv[0] >= (st.view.t or 0))
+        if dark or came or fl.lower() in here or any(fl.lower() in p for p in here):
             self._behind_since = 0
             if self._left_behind:
                 self.b.log(f"Back with {fl}")

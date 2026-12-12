@@ -1081,11 +1081,26 @@ class GameState:
             if ps and ps[0].start() == 0:
                 t0 = t0[ps[-1].end():].strip()
             who = (t0.split() or [""])[0].lower()
-            if who not in {n.split()[0].lower() for n in (self.party or {}) if n} and not self.need_refresh:
+            mine = who in {n.split()[0].lower() for n in (self.party or {}) if n}
+            if not mine and not self.need_refresh:
                 self.need_refresh = True
                 self._arrive_refresh = True          # (only this asked for the look: the next room display answers it)
             # (our own party walking in behind us shows us nothing new: looking again for them held every step
             # ~0.33 s — MudPilot-led steps took 2.2 s where MegaMUD's took 1.75, 2026-11-01)
+            if mine:
+                # no look for them, so note who came / went: a left-behind follower never saw its leader come back
+                # for it, never sent its @ok, and the leader stood with it 45 s - "they look ready but never sent @ok"
+                # (party sim 12-12; extras.leader_watch reads this). Not put on the room's list: a member who leaves
+                # with no line we read (a fear run) would stay 'here' and fool comeback (party regroup sim)
+                low = t0.lower()
+                way = "out" if re.search(r"just left|out of the room|\bleaves\b|"
+                                         r"\b(?:moves|runs|wanders) (?:to the )?(?:north|south|east|west|up|down)",
+                                         low) else \
+                    "in" if re.search(r"into the room|just arrived|arrives? from|enters? the room|\bin from\b",
+                                      low) else ""
+                if way:
+                    self.member_moves = dict(getattr(self, "member_moves", None) or {})
+                    self.member_moves[who] = (time.time(), way)
             self._event("arrival", text)
         self._unseen_monster(text.strip())
         mn = NOT_HERE_RE.search(text)

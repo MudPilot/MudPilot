@@ -6568,8 +6568,8 @@ class Automation:
         the party's MudPilots check theirs too for a while (Dan, 2026-11-09: tell me when his flag goes up).
         Only on Paradigm, where 'abil' lists quest flags — a stock board's is race abilities and Coin Handling,
         and re-reading it after every say/drop/read was ~3 'abil's in 90 s for nothing (Dan, 2026-12-08)."""
-        if not getattr(self.s.world, "paradigm", True):
-            return
+        if not getattr(self.s.world, "paradigm", True) and not self._has_quest_flags():
+            return                                # (a stock board that does have quest flags — Omni — still counts)
         if from_bot and re.match(r"^\s*(?:drop|put)\b", cmd or "", re.I):
             return                                # MudPilot's own junk drops / stashing, not a quest step
         if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd) and not self._routine_cmd(cmd):
@@ -6723,6 +6723,13 @@ class Automation:
         w = self.s.world
         return self.st.abil_names.get(int(a)) or (getattr(w, "abil_names", {}) or {}).get(int(a)) or f"ability {a}"
 
+    def _has_quest_flags(self) -> bool:
+        """This character's abil showed at least one quest flag (so this board has them — Omni does)."""
+        try:
+            return any(self.is_quest_flag(k) for k in (self.cfg.known_abils or {}))
+        except Exception:
+            return True
+
     def is_quest_flag(self, a) -> bool:
         # 'granted' also holds things like ManaRegen(145): only quest flags — the ones exit gates check, or
         # named as quests (DaoLordQuest, GoodQuest…)
@@ -6815,8 +6822,12 @@ class Automation:
         if self.abil_off():
             return False
         rd = getattr(self, "_abil_read", None)
-        if rd and rd[0] == "done" and not getattr(self.s.world, "paradigm", True) and getattr(self.st, "abil_seen_at", 0):
+        if rd and rd[0] == "done" and not getattr(self.s.world, "paradigm", True) and getattr(self.st, "abil_seen_at", 0) \
+                and not self._has_quest_flags():
             return False                              # (stock board: one answer a session is plenty — no quest flags)
+            # (12-12, Dan on Omni: "all the boys are on the same quest flag" — but Omni does have quest flags
+            #  (PhoenixQuest 133): the members never read theirs again, answered @flags with PhoenixQuest 1 / 2 from
+            #  hours before, and the leader's Go to Morukai was refused. Only a board whose abil shows none is skipped)
         step = self.flag_step_read_due(now)
         if rd and rd[0] == "done":
             # read again a few seconds after a quest-style command (say / ask / give / push…), or every half hour:

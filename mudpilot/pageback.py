@@ -141,7 +141,11 @@ class PageBack:
         if rk.lower() != mine:
             s.log(f"Page to bring back {target} (realm {rk}) — I'm in realm {mine}, ignoring")
             return
-        if not self.waiting or getattr(s, "_entered", False):
+        # 12-12 (Dan, Omni: hung up by hand with Alt+H, connected again and sat at the MajorMUD menu — Dimebag's
+        # '@bringback' was ignored, "not waiting after a hang-up"). Sitting at the menu after any hang-up counts: the
+        # page still has to come from someone you let @relog you, from their user ID, with a new code
+        at_menu = bool(getattr(s, "hold_realm", False) and s.telnet.connected and getattr(s, "_menu_seen", False))
+        if not (self.waiting or at_menu) or getattr(s, "_entered", False):
             s.log(f"{sender} paged me back in — but I'm not waiting after a hang-up, ignoring")
             return
         if code in self._codes:

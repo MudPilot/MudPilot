@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.104
+- **Quest flags on boards other than Paradigm.** On a board whose `abil` lists quest flags (Omniverse does), party
+  members read theirs again when the leader asks or right after a quest step. Before, they read them once a session,
+  answered with flags from hours before, and trips through quest gates were refused. Boards whose `abil` shows no
+  quest flags still read it once a session.
+- **An invite that didn't reach anyone doesn't block the next one.** After "You don't see X here", inviting X when
+  they walk in is no longer dropped as a repeat.
+- **@bringback works after you hang up by hand.** If you hang up yourself (Alt+H), connect again and sit at the
+  MajorMUD menu, a party member you let @relog you can now bring you in with @bringback. Before, it only worked after
+  an automatic low-HP hang-up. The same checks apply: the page has to come from that member's own BBS user ID, and
+  monsters still in the room mean straight back out.
+- **A follower left behind notices when its leader comes back for it.** A party member walking into the room no
+  longer makes MudPilot look again (that was made quicker a while ago), so a follower waiting where it got left
+  behind never saw the leader arrive. It didn't send its @ok, and the leader stood with it for 45 s before walking
+  on. The follower now counts its leader's arrival line as the leader being back.
+
 ## 0.8.227.103
 - **Quest guide: the phoenix feather quest has all its steps.** It was missing the kills that move the quest on (the
   dread mystic, then the smuggler boss): MME files those under a name the guide didn't read. It now also lists the

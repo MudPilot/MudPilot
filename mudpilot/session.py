@@ -512,6 +512,10 @@ class Session:
             drop = (f"invite {n}", f"/{n} @join")
         elif re.match(r"^your party has been disbanded", t, re.I):
             drop = tuple(k for k in sent if k.startswith("invite ") or k.endswith(" @join"))
+        elif re.match(r"^you don'?t see \w+ here", t, re.I):
+            # 12-12: an invite to someone who wasn't here never reached them — inviting them once they walk in isn't
+            # a repeat (comeback's first invite just after a disband ate the one on arrival: ~20 s lost)
+            drop = ("invite " + t.split()[3].lower(),)   # "You don't see revolution here."
         else:
             return
         self._party_sent = {k: v for k, v in sent.items() if k not in drop}

@@ -72,5 +72,30 @@ r = back_in(False)
 check(f"stock: back from training, no abil again ({r})", r and r[0] == "done")
 r = back_in(True)
 check(f"Paradigm: back in the realm, flags read again ({r})", r is None or r[0] == "sent")
+
+# 12-12, Omni: a stock board that DOES have quest flags (PhoenixQuest 133) — a member asked @flags re-reads them, and a
+# quest-style command counts (the members answered PhoenixQuest 1 / 2 from hours before; everyone was on 4)
+w.paradigm = False
+st.known_abils = {"133": 1}
+w.abil_names = {**(getattr(w, "abil_names", {}) or {}), 133: "PhoenixQuest"}
+s.state.abil_names[133] = "PhoenixQuest"
+check("Omni: PhoenixQuest counts as a quest flag", b._has_quest_flags())
+b._quest_poke = 0
+b.note_quest_cmd("ask talespinner morukai")
+check("Omni: a quest-style command queues a re-read", b._quest_poke)
+b._quest_poke = 0
+b._abil_read = ("done", time.time() - 4000)
+s.state.abil_seen_at = time.time() - 4000
+b._flags_poke = time.time() - 6                    # a party member's @flags, 6 s ago
+b._take_abil_answer = lambda now: False
+b._quiet_for_abil = lambda now, npcs_ok=False: None
+b.ready = lambda *a, **k: True
+sent = []
+b.send = lambda c, *a, **k: sent.append(c)
+check(f"Omni: a member's @flags re-reads abil ({sent})", b._read_quest_flags() is True and sent == ["abil"])
+st.known_abils = {}
+b._abil_read = ("done", time.time() - 4000)
+sent.clear()
+check("stock board with no quest flags: still once a session", b._read_quest_flags() is False and not sent)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
