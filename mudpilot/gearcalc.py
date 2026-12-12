@@ -116,7 +116,7 @@ def usable(world, g, ch: Char) -> tuple[bool, str]:
 def sources(world, g, limit=3) -> list[str]:
     """Readable 'where to get it' from MME's Obtained From field."""
     out = []
-    for m in re.finditer(r"(Shop|Monster|Item|Textblock|Room|Spell) #(\d+)(?:\(([\d.]+)%\))?", g.get("obtained", "")):
+    for m in re.finditer(r"(Shop|Monster|Item|Textblock|Room|Spell|NPC) #(\d+)(?:\(([\d.]+)%\))?", g.get("obtained", "")):
         kind, num, pct = m.group(1), int(m.group(2)), m.group(3)
         if kind == "Shop":
             sh = world.shops.get(num, {})
@@ -127,16 +127,28 @@ def sources(world, g, limit=3) -> list[str]:
             mon = world.monsters.get(num)
             out.append((1, f"drop: {mon['name'] if mon else f'monster #{num}'}" + (f" {pct}%" if pct else ""),
                         tuple(mon["spawn_rooms"][0]) if mon and mon.get("spawn_rooms") else None, float(pct or 0)))
+        elif kind == "NPC":
+            mon = world.monsters.get(num)
+            if mon:
+                out.append((1, f"from: {mon['name']}",
+                            tuple(mon["spawn_rooms"][0]) if mon.get("spawn_rooms") else None))
         elif kind == "Item":
             it = world.items.get(num)
             out.append((2, f"inside: {it['name'] if it else f'item #{num}'}" + (f" {pct}%" if pct else ""), None))
         elif kind == "Textblock":
-            out.append((3, "quest / scripted", None))
+            src = None
+            try:
+                src = world.textblock_source(num)
+            except Exception:
+                pass
+            out.append((1, src[0], src[1]) if src else (3, "quest / scripted", None))
     out.sort(key=lambda x: (x[0], -(x[3] if len(x) > 3 else 0)))
     seen, res = set(), []
+    drops = {o[1].split(": ", 1)[1].rsplit(" ", 1)[0] for o in out if o[1].startswith("drop: ") and "%" in o[1]} | \
+        {o[1].split(": ", 1)[1] for o in out if o[1].startswith("drop: ")}
     for o in out:
-        if o[1] in seen:
-            continue
+        if o[1] in seen or (o[1].startswith("kill: ") and o[1][6:] in drops):
+            continue                                 # (a death script handing out a monster's own drop: said once)
         seen.add(o[1])
         res.append((o[1], o[2]))
     if not res:

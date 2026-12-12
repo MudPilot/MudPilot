@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.103
+- **Quest guide: the phoenix feather quest has all its steps.** It was missing the kills that move the quest on (the
+  dread mystic, then the smuggler boss): MME files those under a name the guide didn't read. It now also lists the
+  steps that don't change the quest flag, from the tutorial players use: the skeleton key from the Thieves' Guild,
+  the wire key from the flesh golem, the potion of levitation and titanium fork from the gnomes, 'destroy barrier' at
+  the haunting spirit, and the golden egg from the necromancer.
+- **Item sources say where scripted items come from.** Items MME lists as coming from a script now name the monster
+  to kill or the room command, e.g. acid gland (kill: white jelly), cave roots ('get roots' at 9/500), golden egg (kill:
+  necromancer), instead of "quest / scripted". Other quests with kill steps filed the same way show them too.
+
 ## 0.8.227.102
 - **Teleport tokens keep the party together.** When the party leader uses a teleport token (token of Silvermere
   and the like) or `sys goto`, typed by hand or by MudPilot, the party breaks. The leader used to answer the

@@ -157,6 +157,49 @@ class ItemHistoryPane(ttk.Frame):
 
 
 # ----------------------------------------------------------------- quest guide
+# Steps the players' tutorials have that don't move the flag (keys and items for the way), so MME can't show them.
+# quest flag → [(flag value it's done at, what, item name or None, note, room or None)]. 12-12 (Dan: the phoenix
+# feather quest "is missing some steps" — Syntax's tutorial, the one everybody uses)
+QUEST_EXTRAS = {
+    133: ("phoenixquest", [
+        (1, "get", "skeleton key", "for the locked doors on the way", None),
+        (1, "get", "wire key", None, None),
+        (7, "get", "potion of levitation", "'ask gnome potion' — 100 gold", None),
+        (7, "get", "titanium fork", "'ask gnome forks'", None),
+        (7, "do", None, "type 'destroy barrier' at the haunting spirit (Mossy Tunnels) — you need a skiff for the "
+                        "river", "haunting spirit"),
+        (7, "get", "golden egg", "north and east past the barrier", None),
+    ]),
+}
+
+
+def _quest_extras(world, state, ab, have) -> list:
+    from . import gearcalc as G
+    name, rows = QUEST_EXTRAS.get(int(ab), ("", []))
+    known = (state.abil_names.get(int(ab)) or "").lower()
+    if known and known != name:
+        return []                                # another board's flag 133
+    out = []
+    for after, what, item, note, mon in rows:
+        where, how = [], ""
+        if item:
+            num = next((k for k, g in (getattr(world, "gear", None) or {}).items()
+                        if (g.get("name") or "").lower() == item), None)
+            src = G.sources(world, world.gear.get(num) or {}, limit=2) if num else []
+            src = [x for x in src if x[0] != "source unknown"]
+            how = f"get the {item}" + (f" ({'; '.join(x[0] for x in src)})" if src else "")
+            where = [x[1] for x in src if x[1]][:1]
+        if mon:
+            m = next((m for m in world.monsters.values() if (m.get("name") or "").lower() == mon
+                      and m.get("spawn_rooms")), None)
+            where = [tuple(m["spawn_rooms"][0])] if m else []
+        how = (how + (" — " if how and note else "") + (note or "")) if item else (note or "")
+        st_ = "done" if have is not None and have > after else ("now" if have == after else "later")
+        out.append({"from": after, "to": after + 1, "how": how, "where": where, "needs": [], "level": 0,
+                    "state": st_, "extra": True})
+    return out
+
+
 def quest_guide(world, state, cfg, ab) -> list:
     """The steps of one quest flag, in order: [{from, to, how, where, needs, level, state}].
     state: done / now / level N / later."""
@@ -202,7 +245,8 @@ def quest_guide(world, state, cfg, ab) -> list:
             st_ = "later"
         out.append({"from": frm, "to": s_["value"], "how": s_["how"], "where": s_["where"][:1], "needs": needs,
                     "level": q.get("level") or 0, "state": st_})
-    out.sort(key=lambda x: (x["to"], x["from"]))
+    out += _quest_extras(world, state, ab, have)
+    out.sort(key=lambda x: (x["to"], not x.get("extra"), x["from"]))
     return out
 
 
@@ -288,7 +332,10 @@ class QuestGuidePane(ttk.Frame):
         for i, x in enumerate(quest_guide(w, self.s.state, self.s.settings, ab), 1):
             tag = "level" if x["state"].startswith("level") else x["state"]
             label = {"done": "✓ done", "now": "► next", "later": "later"}.get(x["state"], f"needs {x['state']}")
-            self.txt.insert("end", f"{i}. [{label}] {x['from']} → {x['to']}: {x['how']}", (tag,))
+            if x.get("extra"):                     # a tutorial step that doesn't move the flag
+                self.txt.insert("end", f"{i}. [{label}] {x['how']}", (tag,))
+            else:
+                self.txt.insert("end", f"{i}. [{label}] {x['from']} → {x['to']}: {x['how']}", (tag,))
             if x["where"]:
                 rk = tuple(x["where"][0])
                 r = w.room(rk)

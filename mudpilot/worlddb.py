@@ -15,6 +15,9 @@ from dataclasses import dataclass, field
 # Planning on a worker thread (bgplan) still holds Python's lock while it crunches: the window stuttered ~2 s on
 # every Go to (Dan, 2026-10-30). Every this many rooms looked at, the search sleeps 2 ms so the window gets a turn.
 YIELD_EVERY = 1500
+# MME death-spell names that don't name their monster ('<x> text' / '<x> death' → the monster it really is). 12-12, the
+# phoenix feather tutorial: the double-terminated quartz is Leo the Quick's
+SPELL_MONSTER_ALIAS = {"brigand lord": "leo the quick"}
 
 DATA_VERSION = 9          # bump when import_mdb stores something new (2: monster Type, 3: exit actions, 4: room commands,
                           # 5: every textblock + which room/monster runs it, 6: monster GameLimit,
@@ -1271,6 +1274,56 @@ class WorldDB:
         """MME 'Not Droppable' (a quest item, a cursed one): dropping it does nothing — don't keep trying."""
         return bool(int(self.gear_named(name).get("Not Droppable") or 0))
 
+    def _spell_monster(self, sn):
+        """The monster whose death casts spell sn — MME names those '<monster> death' or '<monster> text' (it doesn't
+        say which monster casts it; the name does). 'pharaoh' is Pharaoh Rastep, 'dao' the Dao Lord: the monster whose
+        name holds the words, with a lair, most exp. None when it isn't one."""
+        sp = (getattr(self, "spells", None) or {}).get(sn) or {}
+        md = re.match(r"^(.+?) (?:death|text)$", (sp.get("Name") or "").strip(), re.I)
+        if not md:
+            return None
+        word = SPELL_MONSTER_ALIAS.get(md.group(1).lower(), md.group(1).lower())
+        # every word, any order ('ant queen text' is the queen ant); a lair beats none ('smuggler text' is the
+        # smuggler boss's — the plain smuggler has no lair), then the exact name, then exp
+        words = word.split()
+        cands = [m for m in self.monsters.values()
+                 if all(re.search(rf"\b{re.escape(x)}\b", (m.get("name") or "").lower()) for x in words)]
+        # (…then a name that starts with it: 'smuggler boss' (the tutorial's), not the 'dark smuggler' far away)
+        return max(cands, key=lambda m: (bool(m.get("spawn_rooms")), (m.get("name") or "").lower() == word,
+                                         (m.get("name") or "").lower().startswith(word),
+                                         float(m.get("exp") or 0)), default=None)
+
+    def textblock_source(self, num, depth=0):
+        """Where an item MME says comes from 'Textblock #num' really comes from: ('kill: dread mystic', room),
+        ("'get roots' at 9/500", room) or ('ask <npc> <topic>', room) — None when it can't tell. 12-12 (Dan: the
+        quest guide said 'quest / scripted' for every phoenix component)."""
+        tb = (getattr(self, "textblocks", None) or {}).get(int(num))
+        if not tb or depth > 4:
+            return None
+        act, _link, cf = tb
+        cf = cf or ""
+        ms = re.match(r"Spell #(\d+)", cf)
+        if ms:
+            m = self._spell_monster(int(ms.group(1)))
+            if m:
+                sr = list(m.get("spawn_rooms") or [])
+                return f"kill: {m['name']}", (tuple(sr[0]) if sr else None)
+            return None
+        mr = re.match(r"Room (\d+)/(\d+)", cf)
+        if mr:
+            here = (int(mr.group(1)), int(mr.group(2)))
+            trig = next((ln.split(":", 1)[0].strip() for ln in str(act or "").splitlines() if ":" in ln), "")
+            return (f"'{trig}' at {here[0]}/{here[1]}" if trig else f"room {here[0]}/{here[1]}"), here
+        mm = re.match(r"Monster #?(\d+)", cf)
+        if mm:
+            m = self.monsters.get(int(mm.group(1))) or {}
+            sr = list(m.get("spawn_rooms") or [])
+            return f"talk to {m.get('name') or 'monster ' + mm.group(1)}", (tuple(sr[0]) if sr else None)
+        mt = re.match(r"Textblock #(\d+)", cf)
+        if mt:
+            return self.textblock_source(int(mt.group(1)), depth + 1)
+        return None
+
     def item_name(self, num) -> str:
         return (self.items.get(num) or {}).get("name") or f"item #{num}"
 
@@ -1652,15 +1705,10 @@ class WorldDB:
                     self._attach_open(here, tgt, list(a["triggers"]), a["trigger"], a.get("req"))
         # a monster's death spell moving a quest on ('pharaoh death' → DaoLordQuest 10, 'dao death' → 11): MME
         # doesn't say which monster casts it, the name does (Dan, 2026-11-04: the next step said Orfeo, who wants 11)
+        # 12-12 (Dan, the phoenix feather quest): MME also names them '<monster> text' ('dread mystic text' → 133=2,
+        # 'smuggler text' → 3) — those kill steps were missing from the quest guide
         for sn, sp in self.spells.items():
-            md = re.match(r"^(.+?) death$", (sp.get("Name") or "").strip(), re.I)
-            if not md:
-                continue
-            word = md.group(1).lower()
-            # 'pharaoh' is Pharaoh Rastep, 'dao' the Dao Lord: the name holding the word, with a lair, most exp
-            cands = [m for m in self.monsters.values()
-                     if re.search(rf"\b{re.escape(word)}\b", (m.get("name") or "").lower())]
-            m = max(cands, key=lambda m: (bool(m.get("spawn_rooms")), float(m.get("exp") or 0)), default=None)
+            m = self._spell_monster(sn)
             if not m:
                 continue
             for req, _ch, _to, _op in mmetext.run(self.textblocks, self.spells, [f"cast {sn}"], 0):
