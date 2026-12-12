@@ -28,7 +28,7 @@ from .extras import room_text as room_text_
 CATEGORIES = {
     "query": "Health / exp / status",
     "location": "Location (@where @path @who)",
-    "inventory": "Inventory (@inventory @what @wealth @enc @have @deposit-all)",
+    "inventory": "Inventory (@inventory @what @wealth @enc @have @deposit-all @get-all @equip-all)",
     "invite": "Party invite / join",
     "move": "Move me (@goto @loop @reloop @stop @rego @summon)",
     "execute": "Run commands (@do)",
@@ -45,7 +45,7 @@ COMMANDS = {
     "@flags": "query", "@balance": "query",
     "@where": "location", "@path": "location", "@who": "location",
     "@inventory": "inventory", "@inv": "inventory",
-    "@what": "inventory", "@wealth": "inventory", "@deposit-all": "inventory", "@enc": "inventory", "@have": "inventory",
+    "@what": "inventory", "@wealth": "inventory", "@deposit-all": "inventory", "@get-all": "inventory", "@equip-all": "inventory", "@enc": "inventory", "@have": "inventory",
     "@invite": "invite", "@join": "invite", "@disband": "invite",
     "@do": "execute",
     "@goto": "move", "@loop": "move", "@reloop": "move", "@stop": "move", "@rego": "move", "@summon": "move", "@hunt": "move",
@@ -96,6 +96,9 @@ HELP = [
     ("inventory", "@wealth", "Cash carried (in copper)", "/Miserable @wealth"),
     ("inventory", "@enc", "Encumbrance", "/Miserable @enc"),
     ("inventory", "@deposit-all", "Deposit all its cash in the bank it's standing in", "/Miserable @deposit-all"),
+    ("inventory", "@get-all ★", "Pick up everything on the floor here (not copper / silver)", "/Miserable @get-all"),
+    ("inventory", "@equip-all ★", "Put on the gear it last wore that's in its pack (nothing remembered: the armour it "
+     "can use)", "/Miserable @equip-all"),
     ("inventory", "@have", "Is it carrying this item?", "/Miserable @have rope"),
     ("inventory", "@makeroom ★", "Buys 0 of it (the shop swaps its coins for bigger ones), then drops the cheapest "
      "coins (copper, silver, then gold) if it still won't fit — the "
@@ -1028,6 +1031,36 @@ class RemoteControl:
             cmd = (self.s.settings.deposit_cmd or "deposit {copper}").replace("{copper}", str(w))
             self.s.send(cmd, from_bot=True)
             return f"depositing {w:,} copper"
+        return self._defer_until_inv(s, go)
+
+    def c_get_all(self, s, a):
+        """Pick up everything on the floor but copper / silver (Dan, 12-11) — the corpse-recovery floor grab."""
+        b = self.s.bot
+        v = self.s.state.view
+        if not v or not v.items:
+            return "nothing on the floor here"
+        rd = b.redress
+        n = len(v.items)
+        rd._grab_floor()
+        rd.want_at, rd.seq = 0, self.s.state.inv_seq       # (a plain 'i' after, no redress)
+        self.s.send("i", from_bot=True)
+        return f"picking up {n} kind(s) of thing" if n != 1 else "picking it up"
+
+    def c_equip_all(self, s, a):
+        """Put on what it last wore that's in the pack; nothing remembered: the armour it can use (Dan, 12-11)."""
+        def go():
+            from .gamestate import worn_list
+            from .redress import _pack_counts
+            b, st = self.s.bot, self.s.state
+            if not st.carrying:
+                return "still can't read my inventory"
+            rd = b.redress
+            last = list(getattr(self.s.settings, "last_worn", None) or [])
+            if not last:
+                rd.from_corpse = list(_pack_counts(st.carrying))
+            if rd._put_back(worn_list(st.carrying), last):
+                return "putting my gear on"
+            return "nothing to put on"
         return self._defer_until_inv(s, go)
 
     def c_enc(self, s, a):

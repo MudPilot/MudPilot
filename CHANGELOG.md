@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.100
+- **New remote commands `@get-all` and `@equip-all`.** `@get-all` picks up everything on the floor where it's
+  standing (not copper or silver). `@equip-all` puts back on the gear it last wore that's in its pack — handy after
+  a death or a gear mix-up; with nothing remembered yet it wears the armour it can use. Both are in the Inventory
+  group on the Remote tab, like `@deposit-all`.
+
 ## 0.8.227.99
 - **Attack last no longer throws away a backstab.** With attack last on, a party member joining straight after
   your opening backstab got answered with another `bs` — that toggles combat off and on, so the backstab never
