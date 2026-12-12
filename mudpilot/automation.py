@@ -3848,10 +3848,14 @@ class Automation:
         elif rt and (st.room or now - rt > 30):
             if st.room and getattr(self, "resume", None):
                 self.rego()                     # we know where we are now: carry on
+            elif getattr(self, "resume", None):
+                # still unsure after 30 s (stock board, no 'pro', a look-alike room): carry on anyway, as a 2nd Rego
+                # click does — a loop re-finds its step by walking (Dan, 12-11: Dimebag sat 2 h after an
+                # auto-update restart in an Ancient Crypt look-alike; his Rego later re-synced in 2 steps)
+                self.log("Rego: still not sure which room this is — carrying on anyway; the walk re-finds its place")
+                self.rego()
             else:
                 self._rego_retry = None
-                if self.resume:
-                    self.log("Rego: still not sure where we are — press Enter (look), then Rego")
         gr = getattr(self, "_goto_retry", None)
         if gr and self.walking:
             self._goto_retry = None             # a walk started meanwhile: that one wins
@@ -9361,11 +9365,27 @@ class Automation:
         ra_ = getattr(self, "_room_at", (None, 0))
         if any(e and e[0] == "move" for e in (self.st.pending or [])) or ra_[1] > ac[1]:
             return                                    # stepped on since: the fight's in the room behind
+        cmd_ = self._al_resend_cmd(ac[0], now)
+        if not cmd_:
+            return                                    # (a backstab still to land: a re-send would throw it away)
         self._al_last_round = rnd
-        self.send(ac[0])
-        self._attack_cmd = (ac[0], now)
+        self.send(cmd_)
+        self._attack_cmd = (cmd_, now)
         self.log(f"Attack last: one more re-attack just before the round ({lf[0]:.2f} s left)") \
             if self.ready("al_last_call_said", 60) else None
+
+    def _al_resend_cmd(self, cmd, now):
+        """Attack last's re-attack. A backstab is a one-off opener: re-sent before it lands it toggles *Combat Off* /
+        *Engaged* and is thrown away (12-12, a ranger's report) — None while it's still to land; after that the melee
+        command it falls back to, not another 'bs'."""
+        if not self.BS_RE.match(str(cmd or "")):
+            return cmd
+        bw = getattr(self, "_bs_wait", None)
+        bt = getattr(self, "_bs_try", None)
+        if (bw and now - bw < self.BS_LAND_SECS + 1) or (bt and now - bt[1] < self.BS_LAND_SECS + 1):
+            return None
+        plain = getattr(self, "_bs_plain", None)
+        return plain if plain and not self.BS_RE.match(plain) else None
 
     def _al_pending_tick(self, now):
         """Attack last: a party member joined before our own opening cast landed — re-send once it's had the time."""
@@ -9433,6 +9453,12 @@ class Automation:
         # attack') is one join. (No time gap: Evolution joining 1 s after Buddy went unanswered — Dan, 2026-10-31)
         if now - done.get(name.lower(), 0) < self.AL_ECHO_SECS:
             return
+        if self.BS_RE.match(str(ac[0])) and not self._al_resend_cmd(ac[0], now):
+            # (12-12, a ranger's report "switched to non-bs weapon before bs landed": the re-send of 'bs' toggled
+            #  *Combat Off* / *Engaged* — the backstab was thrown away, and the *Combat Off* cleared the wait for it,
+            #  so the usual weapon went straight back on. Answer once the backstab's landed or failed: _al_pending_tick)
+            self._al_pending = (name, ac[1])
+            return
         if self._al_opener_wait(ac[1], now, ac[0]):
             # 0.8.224 (Dan: "fix it please this is big" — PVEREV, 5,781 toggles a week): our attack's first cast lands
             # ~0.4 s after *Combat Engaged*; a re-send before that is *Combat Off* / *Engaged* and the opening cast is
@@ -9450,8 +9476,9 @@ class Automation:
         self._al_times = recent + [now]
         done[name.lower()] = now
         self._al_sent_at = now
-        self.send(ac[0])
-        self._attack_cmd = (ac[0], now)
+        cmd_ = self._al_resend_cmd(ac[0], now) or ac[0]
+        self.send(cmd_)
+        self._attack_cmd = (cmd_, now)
 
     # ---------------------------------------------------------- party
     def party_tick(self):

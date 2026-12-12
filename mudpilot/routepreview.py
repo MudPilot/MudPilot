@@ -194,7 +194,7 @@ class RoutePreview(tk.Toplevel):
             old = getattr(w, "user_avoid", None)
             w.user_avoid = avoid or None
             try:
-                return here, bot.plan_route(here, self.target, None)
+                return here, *preview_route(bot, here, self.target)
             finally:
                 w.user_avoid = old
 
@@ -204,7 +204,7 @@ class RoutePreview(tk.Toplevel):
             if err is not None:
                 self.note.configure(text=f"Couldn't work out a route: {err}")
                 return
-            start, route = res
+            start, route, self.keyed = res
             self.show(start, route)
         bgplan.plan(self.s, fn, done=done, after=self.app.root.after)
 
@@ -248,7 +248,8 @@ class RoutePreview(tk.Toplevel):
                 tags = ("seer",)
             self.tree.insert("", "end", iid=str(i), text=name, values=(len(rooms) if len(rooms) > 1 else "", where,
                                                                         note), tags=tags)
-        warn = ""                                  # (the list of concerns above says it)
+        warn = (" Keys / items for doors on the way get fetched (or the doors picked / bashed) first."
+                if getattr(self, "keyed", False) else "")
         self.note.configure(text=f"{len(route)} rooms, {len(self.rows)} places.{warn}{av} Pick a place you'd rather "
                                  "not go through and 'Avoid' it (or double-click) — it finds another way.")
         self.go_btn.configure(state="normal")
@@ -299,6 +300,18 @@ class RoutePreview(tk.Toplevel):
             self.s.log("Go to: staying out of " + ", ".join(names[:6]) + (" …" if len(names) > 6 else ""))
         self.destroy()
         self.app.goto_room(self.target)
+
+
+def preview_route(bot, here, target):
+    """(route, keyed) — the way Go to would take. Go to falls back to the 'every key' route (keys / openers fetched,
+    doors picked or bashed) when there's no plain way; the preview didn't, so it said 'No route: no way found' for
+    Dark-Elf City from the slums with a level-25 party member, while Go walked it (player report, 2026-12-12)."""
+    r = bot.plan_route(here, target, None)
+    if r is not None or not (bot.cfg.auto_get_items or bot.cfg.bash_key_doors):
+        return r, False
+    bot._avoid_blocked = None
+    k = bot.keyed_route(here, target, None)
+    return k, k is not None
 
 
 def open_preview(app, target, label=""):

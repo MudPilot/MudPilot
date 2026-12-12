@@ -2,6 +2,18 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.99
+- **Attack last no longer throws away a backstab.** With attack last on, a party member joining straight after
+  your opening backstab got answered with another `bs` — that toggles combat off and on, so the backstab never
+  landed and your usual weapon went straight back on. Attack last now waits for the backstab to land (or fail), then
+  re-attacks with your melee command.
+- **Preview route… agrees with Go.** With a lower-level party member, Preview route… could say "No route: no way
+  found" (Dark-Elf City from the slums) while Go walks there by fetching the openers (bloodstone orb, gate key) on
+  the way. The preview now finds that way too and says the keys / items get fetched first.
+- **Rego after a restart doesn't give up.** On a board without `pro`, coming back in (after an update, say) in a
+  room that looks like several others could leave Rego "still not sure where we are" — and the character sat there
+  until someone clicked Rego again. After 30 s it now carries on anyway, and the loop finds its place as it walks.
+
 ## 0.8.227.98
 - **Smart resting keeps to your mana line for heals.** "Only heal when your mana is above… resting / walking, MA %"
   (Settings → Heal & rest; was labelled "out of a fight") now also holds back smart resting's heals, so mana you're

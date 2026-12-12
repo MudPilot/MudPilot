@@ -31,4 +31,19 @@ b.stop("Stopped by you")
 b.rego()
 check(f"rego a Go to → Go to again, loop after ({b.path and b.path.title})",
       b.walking and b.path.title.startswith("Go to") and b.after_goto is lp)
+# back in after a restart, room never pinned down (stock board, look-alike room): after 30 s carry on anyway
+# (12-11: it gave up and sat 2 h)
+import time
+b.stop("Stopped by you")
+s.state.candidates = [(1, 3)]
+b.start_path(lp, loop=True, checked=True)
+b.stop("Stopped by you")
+s.state.candidates = []
+check(f"room unknown → Rego looks first (room {s.state.room})", b.rego() and not b.walking and b._rego_retry)
+b.tick()
+check("…still waiting under 30 s", not b.walking)
+b._rego_retry = time.time() - 31
+b.tick()
+check(f"…30 s on, still unsure → carries on with the loop anyway ({b.path and b.path.title})",
+      b.walking and b.path is lp and not b._rego_retry)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
