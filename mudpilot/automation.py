@@ -3895,6 +3895,7 @@ class Automation:
         self.manual.tick()                     # (ends a hand-fought fight you've walked out of / stopped on)
         self._lair_learn(now)
         self._take_abil_answer(now)            # an 'abil' answer counts wherever you stand (signs, monsters…)
+        self._bs_rearm_tick(now)
         pa = getattr(self, "_pending_abil", None)
         rd_ = getattr(self, "_abil_read", None)
         abil_out = bool(rd_ and rd_[0] == "sent" and rd_[1] >= pa[3] - 1 and now - pa[3] < 10) if pa else False
@@ -5433,6 +5434,14 @@ class Automation:
                     self._bs_follow = None
                     self.flee()
                     return
+            if getattr(self, "_bs_wait", None):
+                self.status = f"Backstabbing {mob[0]}"
+                return                                   # the backstab's still to land: nothing that would cancel it
+            if getattr(self, "_bs_back", None) and time.time() - getattr(self, "_bs_landed_at", 0) > 0.8 \
+                    and self.ready("bs_back", 3.0):
+                # (12-12, Dan: keep the backstab blade after a fight; "switch to melee weapon when it knows it can't
+                #  bs or has just bs'd and has more killing to do") — still fighting after the backstab: usual weapon
+                self._bs_unswap()
             fol = getattr(self, "_bs_follow", None)
             if fol and time.time() - fol[1] < 30 and self.ready("bs_follow", 2.0):
                 # the backstab landed: on with the melee command (bash / smash…) for the rest of the fight
@@ -5463,9 +5472,18 @@ class Automation:
             atk = cfg.attack_cmd.format(target=tgt)
             atk = self._opening_attack(atk, tgt, len(mobs))
             if cfg.backstab_weapon and re.match(r"^\s*(?:bs|backstab)\b", atk, re.I):
-                pre, self._bs_back = self._bs_swap(cfg.backstab_weapon)
-                for c_ in pre:
-                    self.send(c_)                           # the backstab blade for one attack…
+                pre, back_ = self._bs_swap(cfg.backstab_weapon)
+                if pre:
+                    # (12-12) changing gear here ends the sneak, and the game won't let you sneak again with a
+                    # monster in the room — a backstab now would only be a plain attack with the wrong weapon. The
+                    # blade goes on before the sneak, while walking (walk: _bs_ready); this fight's a plain one
+                    self._bs_try, self._bs_follow = None, None
+                    atk = getattr(self, "_bs_plain", None) or f"a {tgt}"
+                    self._bs_unswap()
+                else:
+                    self._bs_back = back_ or getattr(self, "_bs_back", None)
+            else:
+                self._bs_unswap()                           # no backstab this time: the usual weapon first
             self.send(atk)
             self._attack_cmd = (atk, time.time())
             self._al_answered = {}
@@ -5492,14 +5510,70 @@ class Automation:
             return atk
         if self.BS_RE.match(plain):
             plain = f"a {tgt}"
+        self._bs_plain = plain
         lim = int(cfg.bs_max_mobs or 0)
         tried = getattr(self, "_bs_try", None)
         if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
+            return plain
+        st = self.st
+        if not st.sneaking and (getattr(st, "hidden_room", None) is None or st.hidden_room != st.room):
+            # 12-12, a ranger's reports: 'bs' went out right after another kill / with the monster already swinging
+            # — not sneaking, so Paradigm starts a plain fight with the backstab blade in hand (shield off, swapped
+            # back after). Not sneaking or hidden here: the melee command, no swap
             return plain
         self._bs_try = (tgt, time.time())
         if not self.PLAIN_ATTACK_RE.match(plain + " "):
             self._bs_follow = (plain, time.time())   # bash / smash / jumpkick… once the backstab's in
         return bs
+
+    def _bs_rearm_tick(self, now):
+        """(12-12, Dan: "ideally the bs weapon gets eq'd soon as the last fight ended before it even leaves the
+        room") — after *Combat Off*, once the room's clear: the backstab blade back on, ready for the next sneak."""
+        t = getattr(self, "_bs_rearm", 0)
+        if not t or self.st.in_combat or now - t <= 1.0:
+            return
+        v_ = self.st.view
+        if v_ and v_.monsters:
+            if now - t > 120:
+                self._bs_rearm = 0
+            return
+        self._bs_rearm = 0
+        cfg = self.cfg
+        if cfg.auto_sneak and (cfg.bs_attacks or self.BS_RE.match(cfg.attack_cmd or "")):
+            self._bs_ready()
+
+    def _bs_ready(self):
+        """Walking with backstabs on: the backstab blade goes on (off-hand off if it must) before the sneak — in
+        the monster's room the swap would end the sneak, and you can't sneak again with it there (12-12)."""
+        bw = self.cfg.backstab_weapon
+        if not bw or not self.ready("bs_ready", 5):
+            return
+        from .gamestate import wielded
+        held = getattr(self, "_held", None) or wielded(self.st.carrying or "") or ""
+        if held.lower() == bw.lower():
+            return
+        pre, back = self._bs_swap(bw)
+        if pre:
+            for c_ in pre:
+                self.send(c_)
+            self._bs_back = back or getattr(self, "_bs_back", None)
+            self.st.sneaking = False                   # (the 'eq' ends it: sneak again after)
+
+    def _bs_unswap(self):
+        """Holding the backstab blade and about to fight without a backstab: the usual weapon (and off-hand item)
+        back on. The blade stays on between fights — the next fight most likely opens with a backstab."""
+        back = getattr(self, "_bs_back", None)
+        if not back:
+            bw = (self.cfg.backstab_weapon or "").lower()
+            main = self.cfg.main_weapon or getattr(self, "_bs_main", "")
+            if not bw or not main or (getattr(self, "_held", None) or "").lower() != bw:
+                return False
+            off = getattr(self, "_bs_off", "")
+            back = [f"eq {main}"] + ([f"eq {off}"] if off else [])   # (holding it after a restart)
+        self._bs_back = None
+        for c_ in (back if isinstance(back, list) else [f"eq {back}"]):
+            self.send(c_)
+        return True
 
     def _bs_swap(self, bs: str):
         """(commands before a backstab, commands to put things back after). 0.8.227.89, a ranger's report
@@ -5509,7 +5583,7 @@ class Automation:
         attack ("You do not have heartseeker left unequipped") — and the usual weapon still goes back after."""
         from .gamestate import wielded, worn_list
         carrying = self.st.carrying or ""
-        held = wielded(carrying) or getattr(self, "_held", None) or ""
+        held = getattr(self, "_held", None) or wielded(carrying) or ""   # (the last 'You are now holding' wins)
         worn = worn_list(carrying)
         gear = getattr(self.s.world, "gear", None) or {}
         by_name = {(g.get("name") or "").lower(): g for g in gear.values()}
@@ -7795,15 +7869,13 @@ class Automation:
             self._bs_back = None                          # nothing changed hands: nothing to put back
         if low.startswith("you surprise"):
             self._bs_wait = None                          # the backstab landed
-        if getattr(self, "_bs_back", None) and ("combat off" in low or "backstab" in low
-                                                 or low.startswith(("you surprise", "your command had no effect"))):
-            # (a backstab that can't go — "Your command had no effect." — puts the usual weapon back too: it was
-            #  left holding the blade, and the next backstab took the blade for the usual weapon.
-            #  Not on *Combat Engaged*: the 'eq' then ends combat — "*Combat Off*" — before the backstab lands, so it
-            #  never hit; it waits for the backstab itself — "You surprise … for 443 damage!" — or the fight's end)
-            w_, self._bs_back = self._bs_back, None
-            for c_ in (w_ if isinstance(w_, list) else [f"eq {w_}"]):
-                self.send(c_)                              # …then your usual weapon (and off-hand) again
+            self._bs_landed_at = time.time()
+        elif "*combat off*" in low:
+            self._bs_wait = None                          # (a fight that's over: nothing left to land)
+            self._bs_rearm = time.time()                  # (tick: blade back on once the room's clear)
+        # (12-12, Dan: "it should keep the bs weapon equipped after a fight ends (room cleared), assuming that it will
+        #  probably bs next" — the blade no longer comes off on *Combat Off*. fight() puts the usual weapon back when
+        #  the fight goes on after the backstab, or when the next attack isn't a backstab: _bs_unswap)
         lw = getattr(self, "_loot_wait", None)
         if lw and lw[1] > 0 and re.match(r"^(you picked up|you took|you get|you don't see|you can't carry|"
                                         r"you are carrying too much|that is too heavy|you cannot)", low):
@@ -10459,12 +10531,17 @@ class Automation:
         self.status = f"{left} room{'s' if left != 1 else ''} to go  {mp.title}" if not self.loop else \
             f"{left} left this lap  {mp.title}"
         dest_room = self.s.world.room(step.dest) if step.dest else None
-        sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or not dest_room or bool(dest_room.lair)
+        # (12-12, a ranger's report "moving without sneaking when sneak enabled": 'smart' only sneaks into lair rooms
+        #  in a party — but a backstabber wants to be sneaking for every wanderer too, so with backstabs on it's always)
+        bs_on = cfg.bs_attacks or bool(self.BS_RE.match(cfg.attack_cmd or ""))
+        sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or bs_on or not dest_room or bool(dest_room.lair)
                                          or not st.party)) or bool(cfg.sneak_by)
         if sneak_now and ((st.view and st.view.monsters) or getattr(self, "_no_sneak_room", None) == st.room):
             sneak_now = False      # the game won't let you sneak with monsters in the room (even peaceful ones)
         if sneak_now and self._sneak_hopeless():
             sneak_now = False
+        if sneak_now and bs_on and not st.in_combat and not (st.view and st.view.monsters):
+            self._bs_ready()                           # the backstab blade on before sneaking (gear changes end it)
         if sneak_now and not st.sneaking and cfg.sneak_cmd and not st.in_combat:
             if cfg.dont_move_unless_sneaking:
                 if self.ready("sneak_wait", 2):

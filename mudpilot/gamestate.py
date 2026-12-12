@@ -303,6 +303,7 @@ class GameState:
         self.in_combat = False
         self.meditating = False
         self.sneaking = False
+        self.hidden_room = None      # the room an 'Attempting to hide...' answer came in (a backstab works from there)
         self._exp_since_line = 0
         self.last_prompt = 0.0
         self.dead = False
@@ -705,10 +706,17 @@ class GameState:
             self.sneaking = not (ss and sb >= ss and time.time() - sb < 5)
             self.sneak_fails = 0
             self._follow_check = False            # (a follow room before this 'sn' says nothing about now)
-        elif SNEAK_FAIL_RE.search(text) or "*combat engaged*" in low or SIT_RE.search(text):
+        elif "attempting to hide" in low:
+            self.hidden_room = self.room          # hidden here: a backstab can open from this room
+        elif SNEAK_FAIL_RE.search(text) or "*combat engaged*" in low or SIT_RE.search(text) or \
+                low.startswith(("you are now holding", "you are now wearing", "you have removed")):
+            # (12-12, a ranger's report: 'eq heartseeker' after 'Sneaking...' ends the sneak without a word — every
+            #  backstab after it came out as a plain attack. Changing gear = not sneaking any more)
             # (sitting down ends a sneak too — the next move arrives without "Sneaking...": 2026-12-06 rest_heal hunt,
             #  party Miserable's waiting-on-the-party meditates between Sneak by steps, 261 of 270 unsneaked)
             self.sneaking = False
+            if "*combat engaged*" in low:
+                self.hidden_room = None           # a fight shows us: no backstab until we sneak / hide again
             if "don't think you're sneaking" in low:
                 self.sneak_fails += 1
                 self.sneak_fail_at = time.time()

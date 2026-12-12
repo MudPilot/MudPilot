@@ -2,6 +2,21 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.96
+- **Backstab only when it can work:** "Open each fight with a backstab" sent `bs` (shield off, backstab blade on)
+  even when you weren't sneaking — right after another kill, or with the monster already swinging — so the fight
+  started as a plain one with the wrong weapon in hand. Now it backstabs only while sneaking (or hidden in that
+  room); otherwise it opens with your melee command and doesn't swap weapons.
+- **The backstab blade goes on before the sneak.** Changing gear ends a sneak without a word, and you can't sneak
+  again with a monster in the room, so swapping to the backstab blade in the monster's room turned every backstab into
+  a plain attack. The blade now goes on as soon as a fight ends and the room is clear, and stays on between fights.
+  The sneak comes after it. Your usual weapon (and shield) goes back on only when the fight goes on after the backstab
+  lands, or when the next fight can't open with one.
+- **The melee command after a backstab waits for it to land.** A bash or smash set as the melee command went out
+  straight after `bs` and could cancel the backstab.
+- **Smart sneak sneaks everywhere when you backstab.** "Smart" only sneaks into lair rooms when you're in a party, so
+  a backstabber walked unsneaked into rooms with wandering monsters. With backstabs on it sneaks into every room.
+
 ## 0.8.227.95
 - **A party member who only needs to talk to someone here does it.** When a member's quest flag would stop the trip
   and their answer says the next step is a talk to someone in the room you're in ("talk to Guildmaster about

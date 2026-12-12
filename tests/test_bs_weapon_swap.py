@@ -51,11 +51,12 @@ if not mme_two:
 check("shield off, then the blade", pre == ["remove darkwood shield", "eq heartseeker"])
 check("weapon then shield back after", back == ["eq deathcoil", "eq darkwood shield"])
 
-# a backstab that didn't land: the usual weapon and the shield still go back
+# (12-12, Dan: keep the blade on after a fight) a backstab that didn't land leaves the blade in hand; the usual
+# weapon goes back only when the next attack isn't a backstab (test_bs_opener)
 b._bs_back = back; sent.clear()
 feed("Your command had no effect.")
-check("'no effect' puts deathcoil and the shield back", sent == ["eq deathcoil", "eq darkwood shield"])
-check("swap-back used up", not b._bs_back)
+check("'no effect': blade stays in hand", sent == [] and b._bs_back)
+b._bs_back = None
 
 # left holding the blade (e.g. the swap-back got lost): no 'eq heartseeker', and the usual weapon still goes back
 g.carrying = ("ebon mask (Face), heartseeker (Weapon Hand), deathcoil, darkwood shield, "
@@ -75,10 +76,10 @@ b._bs_back = back; sent.clear()
 feed("*Combat Engaged*")
 check("not on *Combat Engaged* (the eq would end combat before the backstab lands)", sent == [] and b._bs_back)
 feed("You surprise loose an arrow and strike nasty thief for 443 damage!")
-check("after the backstab lands: usual weapon back", sent[:1] == ["eq longsword"] and not b._bs_back)
-b._bs_back = back; sent.clear()
+check("the backstab lands: nothing swapped from the line itself (fight() does it if the fight goes on)",
+      sent == [] and b._bs_back)
 feed("*Combat Off*")
-check("fight over: usual weapon back", sent[:1] == ["eq longsword"])
+check("fight over: blade stays on for the next backstab", sent == [] and b._bs_back)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
