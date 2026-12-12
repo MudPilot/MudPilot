@@ -137,6 +137,157 @@ class Comeback:
     def moving_together(self) -> bool:
         return time.time() - self._self_left < 10
 
+    # ------------------------------------------------------------ our own teleport (a token / sys goto)
+    # 12-12 report (a leader typed 'use silverm' — gryphon to the Pier — the party broke, the member's MudPilot sent
+    # '@comeback 2/10111' and the leader walked 364 steps back for them). Dan: after MudPilot (or you) uses a token or
+    # 'sys goto', @comeback from the members is ignored — the leader stays where it landed. Members in the room are
+    # told '@party use <token>' first (MudPilot / MegaMUD followers do it too); anyone who doesn't make it is
+    # telepathed where we are ("come to me") and walks there; each is invited back in when they turn up.
+    TELEPORT_SECS = 300          # the window: @comeback ignored, members come to us
+    TELEPORT_TELL_SECS = 12      # after landing: members not here yet get the "come to me" telepath
+    TELEPORT_NOTE_RE = re.compile(r"\bteleported\b.*\bcome to me\b", re.I)
+
+    def teleport_cmd(self, cmd) -> str:
+        """'use silverm' → 'token of Silvermere'; 'sys goto sil' → 'sys goto sil'; '' = not a teleport."""
+        c = (cmd or "").strip().lstrip(".").strip()
+        m = re.match(r"^sys\s+goto\s+(\w+)\s*$", c, re.I)
+        if m:
+            return f"sys goto {m.group(1).lower()}"
+        w = self.s.world
+        try:
+            name = w.limited_use_item(c, single=False)
+        except Exception:
+            return ""
+        if not name:
+            return ""
+        try:
+            from .tokens import token_table
+            names = {v["name"].lower() for v in token_table(w).values()}
+        except Exception:
+            names = set()
+        names |= {str(k).lower() for k in (getattr(self.cfg, "route_token_dest", None) or {})}
+        return name if name.lower() in names else ""
+
+    def before_send(self, cmd):
+        """Session.send, just before a command goes out: our own teleport while leading a party."""
+        what = self.teleport_cmd(cmd)
+        if not what:
+            return
+        st = self.s.state
+        me = (self.cfg.my_name or "").lower()
+        others = [n for n in (st.party or {}) if n.lower() != me]
+        if not others or not self.leading():
+            return
+        now = time.time()
+        tp = getattr(self, "teleport", None)
+        if tp and now - tp["t"] < 10 and tp["what"] == what:
+            return                                   # (the same use again a moment later: the members were told)
+        self.teleport = {"t": now, "what": what, "from": tuple(st.room) if st.room else None, "seq": st.view_seq,
+                         "members": others, "gone": set(), "told": {}, "invited": {}, "said": set(), "landed": None}
+        here = [n for n in others if self._here(n)]
+        if here and getattr(self.cfg, "party_teleport_bring", True):
+            self.s.send(f"@party {what if what.startswith('sys ') else 'use ' + what.lower()}", from_bot=True)
+        self.s.log(f"Teleporting ({what}) with the party — not walking back for anyone; "
+                   + (f"{', '.join(here)} told to use it too, " if here and getattr(self.cfg, "party_teleport_bring",
+                                                                                     True) else "")
+                   + "anyone who doesn't make it comes to us and is invited back")
+
+    def teleport_active(self) -> bool:
+        tp = getattr(self, "teleport", None)
+        if not tp:
+            return False
+        if time.time() - tp["t"] > self.TELEPORT_SECS:
+            self.teleport = None
+            return False
+        return True
+
+    def _teleport_member(self, name):
+        tp = getattr(self, "teleport", None)
+        return next((n for n in (tp or {}).get("members", []) if n.lower() == (name or "").lower()), None)
+
+    def teleport_left(self, name, why="left the party") -> bool:
+        """A member broke off because of our teleport: no fetching — they come to us."""
+        if not self.teleport_active():
+            return False
+        n = self._teleport_member(name)
+        if not n:
+            return False
+        tp = self.teleport
+        tp["gone"].add(n)
+        if n not in tp["said"]:
+            tp["said"].add(n)
+            self.s.log(f"Comeback: {n} {why} — we teleported ({tp['what']}) on purpose, so not walking back for "
+                       f"them; they come to us and get invited back")
+        return True
+
+    def after_teleport(self, name) -> bool:
+        """remote.c_comeback: their @comeback right after our own teleport — ignored; told where we are instead."""
+        if not self.teleport_left(name, "sent @comeback"):
+            return False
+        n = self._teleport_member(name)
+        self.teleport["told"].pop(n, None)          # (tell them where we are — as soon as we've landed)
+        self.teleport.setdefault("asked", set()).add(n)
+        return True
+
+    def _teleport_tick(self):
+        if not self.teleport_active():
+            return
+        tp, st, now = self.teleport, self.s.state, time.time()
+        if tp["landed"] is None and st.room and tuple(st.room) != tp["from"] and st.view_seq != tp["seq"]:
+            tp["landed"] = now
+        since = tp["landed"] if tp["landed"] is not None else tp["t"] + 20     # (didn't go: tell them where we are)
+        party = st.party or {}
+        for n in sorted(tp["gone"]):
+            if any(p.lower() == n.lower() and (rec or {}).get("t", 0) > tp["t"] for p, rec in party.items()):
+                tp["gone"].discard(n)
+                self.s.log(f"Comeback: {n} is back in the party after the teleport")
+                continue
+            if tp["landed"] is not None and self._here(n):
+                if now - tp["invited"].get(n, 0) > 15:
+                    tp["invited"][n] = now
+                    self.s.send(f"invite {n}", from_bot=True)
+                continue
+            room = st.room
+            wait = 0 if n in tp.get("asked", ()) and tp["landed"] is not None else self.TELEPORT_TELL_SECS
+            if room and now >= since + wait and n not in tp["told"]:      # (once; again after another @comeback)
+                tp["told"][n] = now
+                r = self.s.world.room(tuple(room))
+                self.s.send(f"/{n} {{teleported - come to me: {r.name if r else 'here'} - map {room[0]} room "
+                            f"{room[1]}}}", from_bot=True)
+        if tp["landed"] is not None and not tp["gone"] and now - tp["landed"] > 30:
+            self.teleport = None                     # everyone's back (or nobody left): window over
+
+    def teleport_note(self, sender, msg) -> bool:
+        """Following: our (just broken-off) leader telepathed '{teleported - come to me: … map 1 room 1813}' — walk
+        there, then ask to be invited back (session._rejoin)."""
+        if not self.TELEPORT_NOTE_RE.search(msg or "") or self.leading():
+            return False
+        now = time.time()
+        rj = getattr(self.s, "_rejoin", None) or {}
+        ll = getattr(self, "_left_leader", None)
+        known = {(rj.get("leader") or "").lower(), (getattr(self.s.bot.x, "_followed", None) or "").lower(),
+                 (getattr(self.s.bot.x, "_following", None) or "").lower()}
+        if ll and now - ll[1] < 600:
+            known.add((ll[0] or "").lower())
+        if sender.lower() not in known - {""}:
+            return False                             # only the leader we were just following
+        m = WHERE_RE.search(msg)
+        room = (int(m.group(1) or m.group(3)), int(m.group(2) or m.group(4))) if m else None
+        if not room or not self.s.world.room(room):
+            return False
+        if (rj.get("leader") or "").lower() != sender.lower():
+            self.s._rejoin = {"leader": sender, "t": now, "asked": now - 15, "tries": 0, "joined": False,
+                              "ask_first": True, "no_rego": True, "went": now}
+        else:
+            rj["went"] = now
+        if tuple(self.s.state.room or ()) == room or self._here(sender):
+            return True                              # already there: the rejoin asks for the invite
+        self.s.log(f"Comeback: {sender} teleported to {room[0]}/{room[1]} — walking there to rejoin")
+        self._ask_where(sender, ask=False)
+        self.fetch["no_invite"] = True
+        self.answer(sender, msg)
+        return True
+
     def _training(self, name=None) -> bool:
         """0.8.200 auto-train: training is a realm excursion ("X just left the Realm." … "just entered the Realm."),
         drops a follower from the party and disbands the leader's. On a training trip that's expected: the trip
@@ -172,6 +323,19 @@ class Comeback:
                 if time.time() - rw[1] < self.AWAY_SECS and not self.s.bot.walking:
                     self.s.log(f"Everyone's back — carrying on ({rw[0]}'s @rego)")
                     self.s.bot.rego()
+        ml_ = LEFT_LEADER_RE.match(t)
+        if ml_ and not self.leading():
+            # (who we were following: their "teleported - come to me" telepath is believed — teleport_note)
+            self._left_leader = (ml_.group(1) or getattr(self.s.bot.x, "_followed", None), time.time())
+        if self.teleport_active():
+            # our own token / sys goto broke the party: nobody's fetched, they come to us (12-12 report)
+            mu_ = UNFOLLOW_RE.match(t)
+            if mu_ and self.teleport_left(mu_.group(1), "stopped following"):
+                return
+            if re.match(r"^your party has been disbanded", t, re.I):
+                for n in list(self.teleport["members"]):
+                    self.teleport_left(n, "left the party")
+                return
         if not self.cfg.party_comeback:
             return
         me = (self.cfg.my_name or "").lower()
@@ -580,6 +744,9 @@ class Comeback:
             return None
         now = time.time()
         lim = float(self.cfg.comeback_wait_mins or 0) * 60
+        tp = getattr(self, "teleport", None)
+        if tp and tp.get("gone") and tp.get("landed") is not None and self.teleport_active():
+            return sorted(tp["gone"])[0]             # our own teleport: stay where we landed till they're back
         f = self.fetch
         if f and f["phase"] in ("asked", "invite", "invited") and f["name"] in self.missing:
             return f["name"]                         # finding / inviting them back: stay put
@@ -709,6 +876,7 @@ class Comeback:
 
     def tick(self):
         self._rego_check()
+        self._teleport_tick()
         ca = getattr(self, "_comeback_ask", None)
         if ca and (self.s.state.locate_ok > ca[2] or time.time() - ca[1] > 6):
             self._comeback_ask = None               # the room number's in (or never came): now ask the leader

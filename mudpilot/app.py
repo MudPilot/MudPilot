@@ -5931,8 +5931,9 @@ Good to know
                                 font=("Segoe UI", 8, "bold"), padx=5, pady=0, cursor="hand2")
         self.sb_skip.bind("<ButtonRelease-1>", lambda e: self._skip_rest_click())
         Tip(self.sb_skip, "Skip the rest: get up now and carry on instead of resting up to 'Rest until'.\n"
-                          "Only when you're over the rest lines (Rest below HP / MA %) — under them it keeps resting.\n"
-                          "Switching Rest off and back on does the same.")
+                          "Works even under the rest lines (Rest below HP / MA %): it says so in the log and won't sit\n"
+                          "back down for that same reason until the next fight ends or a minute passes.\n"
+                          "Switching Rest off and back on also skips, but only over the rest lines.")
         _f, self.sb_mode = cell(None)
         _f, self.sb_mana = cell(7, "e", side="right")
         self.sb_busy_f, self.sb_busy = cell(None, "e", side="right")

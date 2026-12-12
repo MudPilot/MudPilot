@@ -747,7 +747,7 @@ class Session:
             # cursor-drawn box may never send its marker as a line (0.8.200)
             self.begin_form_hold()
             self.leave_realm("training stats")
-        breaks = self._casts(cmd) or self._sits(cmd) or SEARCH_CMD_RE.match(cmd or "")
+        breaks = self._casts(cmd) or self._sits(cmd) or SEARCH_CMD_RE.match(cmd or "") or self._bashes(cmd)
         if breaks:
             # casting breaks a sneak: sneak again before the next step. So does searching (12-08 report: after
             # 'search' x2 the next step went without 'sn' — every other room unsneaked). Noted with the time, so an
@@ -756,6 +756,11 @@ class Session:
             self.state.sneak_broken_at = time.time()
         elif (cmd or "").strip().lower() in {"sn", "sneak", (self.settings.sneak_cmd or "sn").strip().lower()}:
             self.state.sneak_sent_at = time.time()
+        if hasattr(self, "comeback") and not (cmd or "").lstrip().startswith(("/", "@", ".@")):
+            try:
+                self.comeback.before_send(cmd)       # a token / sys goto while leading: the party's told first
+            except Exception as ex:                  # (never in the way of the command itself)
+                self.log(f"Comeback: teleport check failed ({ex})")
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
         self.routerec.note_sent(cmd)
@@ -789,6 +794,16 @@ class Session:
         cfg = self.settings
         return bool(w) and w in {(getattr(cfg, "rest_cmd", "") or "").strip().lower(),
                                  (getattr(cfg, "meditate_cmd", "") or "").strip().lower(), "rest", "meditate"}
+
+    def _bashes(self, cmd) -> bool:
+        """Bashing a door breaks a sneak (12-12, a ranger's report "moving without sneaking when sneak enabled": 'sn' →
+        'Attempting to sneak...' → 'bash west' → the move through arrived without "Sneaking...", and the walker,
+        still thinking it sneaked, didn't sneak again)."""
+        w = (cmd or "").strip().lower().split()[:1]
+        if not w:
+            return False
+        bw = ((getattr(self.settings, "bash_cmd", "") or "bash").strip().lower().split() or ["bash"])[0]
+        return w[0] in {"bash", "bas", bw}
 
     def _casts(self, cmd) -> bool:
         """A spell from your own spell list ('flux', 'magm crab', 'ston') — casting breaks a sneak (Sneak by, Dan

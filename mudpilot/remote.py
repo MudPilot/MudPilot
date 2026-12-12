@@ -225,7 +225,8 @@ class RemoteControl:
                 return True
             if channel == "telepath" and msg.startswith("{") and (self.summon_asked(sender, msg) or
                                                                   self.s.partysync.answer(sender, msg) or
-                                                                  self.s.comeback.answer(sender, msg)):
+                                                                  self.s.comeback.answer(sender, msg) or
+                                                                  self.s.comeback.teleport_note(sender, msg)):
                 return True
             # '@have log raft' → '{no}' / '{yes: 1}' (MegaMUD answers the way it was asked: telepath or say)
             if channel in ("telepath", "say") and msg.startswith("{") and \
@@ -1557,6 +1558,8 @@ class RemoteControl:
             if self.s.bot.ready(f"cb_dismissed_{s.lower()}", 60):
                 self.s.log(f"{s} sent @comeback — you uninvited them, so not going to get them")
             return None
+        if self.s.comeback.after_teleport(s):
+            return None                      # we used a token / sys goto on purpose: they come to us (comeback.py)
         if self.s.comeback.moving_together():
             self.s.log(f"{s} sent @comeback while the party goes through together — ignored")
             return None

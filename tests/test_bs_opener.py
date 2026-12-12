@@ -38,11 +38,9 @@ check(f"plain attack as melee: backstab, nothing to send after ({atk}, {b._bs_fo
 # off: as before
 st.bs_attacks = False; b._bs_try = None
 check("off: the melee command as it is", b._opening_attack("bash orc", "orc", 1) == "bash orc")
-# the old way, 'bs {target}' as the melee command: still opens with it, plain attack as the fallback
+# 'bs {target}' as the melee command with the box unticked: the box wins — a plain attack (12-12, Dan)
 atk = b._opening_attack("bs orc", "orc", 1)
-check(f"old 'bs' melee command still backstabs ({atk})", atk == "bs orc")
-check(f"…and falls back to a plain attack ({b._opening_attack('bs orc', 'orc', 1)})",
-      b._opening_attack("bs orc", "orc", 1) == "a orc")
+check(f"'bs' melee command with backstabs off = plain attack ({atk})", atk == "a orc" and b._bs_try is None)
 
 # -- the real fight(): a backstab first, then once it lands (*Combat Engaged*) 'bash' goes out once
 sent = []
@@ -90,9 +88,9 @@ b._bs_try = ("orc", time.time()); b._attack_cmd = ("bs orc", time.time()); b._bs
 g.in_combat, b._melee_on = True, True
 b.fight([mob])
 check("backstab started the fight: waiting to see it land", getattr(b, "_bs_wait", None) and not fled)
-b._bs_wait = time.time() - 5
+b._bs_wait = time.time() - 6.5     # (a round + 1 s: it lands on the next round, up to 5 s away)
 b.fight([mob])
-check(f"no 'You surprise' in 5 s: runs ({fled})", fled)
+check(f"no 'You surprise' in a round and a second: runs ({fled})", fled)
 fled.clear()
 b._bs_try = ("orc", time.time()); b._attack_cmd = ("bs orc", time.time())
 b.fight([mob])

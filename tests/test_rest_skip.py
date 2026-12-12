@@ -1,6 +1,7 @@
 """Dan, 2026-12-08: "Sometimes you don't want to wait for rest to full" — the ⏩ next to Rest (Bot.skip_rest), or
-Rest switched off and back on, gets up and carries on when you're over the rest lines (Rest below HP / MA %). Under
-a line it keeps resting as usual. Rest off still lets it go on regardless."""
+Rest switched off and back on, gets up and carries on when you're over the rest lines (Rest below HP / MA %). Rest
+off-and-on under a line keeps resting as usual; a ⏩ click under a line gets up anyway (12-12). Rest off still lets it
+go on regardless."""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["MUDPILOT_NO_RECORD"] = "1"
@@ -47,14 +48,13 @@ g.resting = False
 b._last_spell_at = time.time()           # a buff right after: the own-spell rule mustn't sit it back down
 check("a buff straight after doesn't sit it back down", not b.should_rest([], False))
 
-# under a line: ⏩ does nothing
+# under a line: ⏩ still gets up (12-12 report: players read ⏩ as 'get up now') — see test_rest_skip_force.py
 resting(200, 120)                        # 50% HP — under 'Rest below HP' 60
 logs.clear()
-check("under 'Rest below HP': not skipped", not b.skip_rest())
-check(f"…says why ({logs[-1:]})", logs and "Not skipping the rest" in logs[-1] and "HP 50%" in logs[-1])
-check("…keeps resting", b.should_rest([], False))
-resting(360, 40)                         # 20% mana — under 'Rest below MA' 30
-check("under 'Rest below MA': not skipped", not b.skip_rest() and b.should_rest([], False))
+check("under 'Rest below HP': skipped anyway", b.skip_rest())
+check(f"…says so ({logs[-1:]})", logs and "skipping anyway" in logs[-1] and "HP 50%" in logs[-1])
+check("…gets up", not b.should_rest([], False))
+g.resting = False; b._rest_skip, b._rest_skip_force = 0, None
 
 # not resting at all: nothing to skip
 g.resting = False; b._rest_begun = False; b._rest_skip = 0; g.hp, g.ma = 400, 200

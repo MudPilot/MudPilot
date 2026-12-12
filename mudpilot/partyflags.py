@@ -9,7 +9,7 @@ import re
 import time
 
 ASK_SECS = 12
-RECHECK_SECS = 10        # a blocking answer: ask once more after this long (their fresh 'abil' read is in by then)
+RECHECK_SECS = 12        # a blocking answer: ask once more after this long (their fresh 'abil' read is in by then: 2 s + 4 s)
 KNOWN_SECS = 1800        # a member's answer counts for routing this long (a quest step done since: asked again)
 # '{DaoLordQuest (134) = 8 - …}', or '{ability 127 = not set - …}' from someone who has never had the flag, so
 # doesn't know its name (Evolution, 2026-11-21: those answers were missed and the party went to Jorah anyway)

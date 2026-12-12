@@ -2,6 +2,67 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.102
+- **Teleport tokens keep the party together.** When the party leader uses a teleport token (token of Silvermere
+  and the like) or `sys goto`, typed by hand or by MudPilot, the party breaks. The leader used to answer the
+  members' @comeback by walking all the way back, hundreds of steps. Now, for 5 minutes after its own teleport,
+  the leader ignores @comeback and stays where it landed. Members in the room are told `@party use <token>` first,
+  so MudPilot and MegaMUD followers use theirs too. A member who doesn't make it (no token, too low a level) gets a
+  telepath with the leader's room and walks there. Each one is invited back into the party when they arrive. The
+  log now says the leader teleported, not that the member "stopped following".
+- **No more resting in rooms that hurt you.** Some rooms hurt you every few seconds (the Black Moat and the Rancid
+  Underwater Passage in Dark-Elf City take 10-15 HP a tick). MudPilot used to rest there, or stand there waiting
+  for a party member's @wait, so most of the regen was lost, and it cast heals on itself until mana ran out. Now,
+  when the party leader (or a solo player) needs to rest or wait in such a room, it first steps to the nearest
+  room next door that doesn't hurt. It tries the next room on the path first, then the room it came from. It rests
+  or waits there, then carries on. It doesn't heal itself in the hurting room while it's about to step out, unless
+  HP is under 30%. Followers stay with their leader. If nothing next door is safe, it rests where it is as before.
+  It moves out at most 3 times in 5 minutes, so it can't go back and forth.
+- **⏩ skip always gets you up.** The ⏩ skip button used to do nothing when HP or mana was under your *Rest below*
+  lines. Now a click always ends the rest. If you're under a line, the log says it's skipping anyway. It won't sit
+  back down for that same reason until the next fight ends or a minute passes. If something new comes up (HP
+  drops under its line when you skipped for mana), it rests as usual. Switching Rest off and back on still only
+  skips when you're over the lines.
+- **Key doors: the far side gets bashed or picked.** Most key doors take their key from one side only. On the
+  other side (MME has it as a plain locked door) MudPilot tried the key anyway and got "Your command had no
+  effect.". If you or the party can bash or pick that side, it now does that straight away. It still tries the key
+  where nobody can. A key that gets "no effect" at a door is remembered and not tried there again.
+- **Eco travel fights monsters that attack on sight.** MME has no flag for this, so MudPilot learns it: a monster
+  that swings at you or a party member before any of you went for it attacks on sight. Eco never walks past those
+  again, and the log says so. Monsters that only hit back once you've hit them are still walked past.
+- **Search each room searches rooms with harmless monsters.** Rooms with shopkeepers, town NPCs or monsters set not
+  to be attacked are now searched. Before, only empty rooms were. Anything you'd fight (Eco's walk-pasts too) is
+  still cleared first, then the room is searched. A room that still isn't searched gets one log line saying which monster is holding it. A search that's due
+  also goes out before a quest-flag re-read, so a fast leader doesn't leave the room first.
+- **Damage taken counts every hit.** Hits worded with the adverb after "you" ("rips you savagely for 3 damage!")
+  were missed in the round summary and the Combat totals. They're counted now.
+- **A backstab gets a full round to land.** A backstab goes off on the next combat round, which can be a whole
+  round (5 s) away, but MudPilot gave up on it after 4 s: your usual weapon went back on (which ends the fight)
+  and attack last answered with a plain attack before the backstab could land. It now waits a round plus a second.
+- **"Open each fight with a backstab" decides.** With the box unticked, a melee command of `bs {target}` still
+  counted as backstabs on and swapped to the backstab blade. It's now a plain attack with no weapon swap. Unticking
+  the box puts your usual weapon back on straight away (once you're out of a fight), not at the next fight.
+- **Sneak by doesn't walk away from your own backstab.** With Sneak by on, the walk could step out of the room
+  after `bs` had started the fight but before the backstab went off, throwing it away. It now waits for the
+  backstab to land (or fail) first.
+- **Sneaks again after bashing a door.** Bashing a door ends a sneak, but MudPilot still thought it was sneaking, so
+  the step through the door went out unsneaked. It now sneaks again before that step.
+- **Party quest-flag check sees the step a member has just done.** Leading to a quest-gated spot (the Small
+  Pyramid entrance needs DaoLordQuest 2), MudPilot has a member whose flag is one short talk to the NPC there,
+  then asks their flags again. The member didn't re-read them: the NPC and its guards counted as "monsters
+  here", and the last read was under two minutes old. So the old value came back and the trip was refused,
+  though the member could now get through. A member now re-reads its flags straight after that talk.
+- **"Show my damage at the end of each round" now shows the round that kills the monster.** The killing round's
+  lines end in *Combat Off*, which cleared the round before its `» Round: …` line was due, so the last round of
+  every fight had no line.
+- **Two-handed backstab blade takes the shield off even when you put the shield on yourself.** If you wore your
+  shield by hand after MudPilot last read your inventory, it didn't know the shield was on and kept sending `eq`
+  for the blade ("You may not ready a 2-handed weapon with your … worn!") every fight. It now follows what you
+  wear and remove between inventory reads, and the item the game names in that message.
+- **Fewer `par`s while you get your health back.** Standing idle after a fight, a character above its rest line
+  but not at full health still sent `par` every 5 seconds for minutes. Your own health and mana come from the
+  prompt, so only the other members' health now decides: everyone else full and nothing on them = every 30 s.
+
 ## 0.8.227.101
 - **No new firewall prompt every update (Windows download).** Each update ran MudPilot from a new
   `app\<version>\` folder, so Windows Firewall saw a new program and asked again (or added another rule) whenever

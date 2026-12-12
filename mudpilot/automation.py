@@ -3824,6 +3824,8 @@ class Automation:
         if cfg.auto_rest and was is False:
             # Rest off then back on (Dan, 12-08): "go ahead and proceed if it's above the rest trigger"
             self.skip_rest("you turned Rest back on", quiet=True)
+        if getattr(self, "_rest_skip_force", None) is not None and st.in_combat:
+            self._rest_skip_fight = True       # a ⏩ under the rest lines lasts until this fight's over (should_rest)
         if not self.s.telnet.connected or self.paused:
             return
         now = time.time()
@@ -4091,7 +4093,8 @@ class Automation:
         # 2a. learn the spell list (once per session), before the first fight
         if cfg.auto_spells and not st.in_combat and self.maybe_read_spells():
             return
-        if not mobs and not (st.view and st.view.items) and self._read_quest_flags():
+        if not mobs and (not (st.view and st.view.items) or self.flag_step_read_due(now)) and \
+                self._read_quest_flags():
             return
         if cfg.auto_regen_gear and (not st.carrying or getattr(self, "_inv_stale", False)) and not mobs and \
                 not st.in_combat and not st.pending and st.last_prompt and \
@@ -4906,6 +4909,9 @@ class Automation:
                 return self._follow_sneak_filter(mobs, being_hit, leader) if mobs else mobs
         if not mobs or not cfg.sneak_by or not cfg.auto_combat or not self.walking:
             return mobs
+        if self._bs_pending():
+            self._sneak_run = None
+            return mobs                              # our own backstab's on its way in: see this fight through
         key = (st.view_seq, st.room)
         names = ", ".join(sorted({sh for sh, _r in mobs}))
         if being_hit:
@@ -4991,7 +4997,7 @@ class Automation:
             return mobs
         hits = getattr(self, "_eco_hits", {})
         in_party = len(st.party or {}) > 1
-        held_names = set()
+        held_names, aggr_names = set(), set()
         keep, skip = [], []
         for shown, rec in mobs:
             name = (rec["name"] if rec else shown).lower()
@@ -5011,8 +5017,11 @@ class Automation:
             holder = in_party and getattr(self.cfg, "eco_fight_holders", True) and self.mob_holds(rec)
             if holder:
                 held_names.add(f"{shown} ({holder})")
+            aggr = self.is_aggressive(rec, shown)    # (12-12 report: attacks on sight — never walked past)
+            if aggr:
+                aggr_names.add(shown)
             if self._is_hunted(rec) or fighting or (rec and rec["exp"] >= worth) or avg >= hit or seen >= hit \
-                    or holder or time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30:
+                    or holder or aggr or time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30:
                 keep.append((shown, rec))           # (one already swinging at you is in the fight: finish it)
             else:
                 skip.append((shown, rec))
@@ -5030,6 +5039,9 @@ class Automation:
             self._holder_said = st.room
             self.log("Eco: fighting " + ", ".join(sorted(held_names)) + " — it can hold or knock someone down, and "
                      "the party stays together")
+        if aggr_names and getattr(self, "_aggr_said", None) != st.room:
+            self._aggr_said = st.room
+            self.log("Eco: fighting " + ", ".join(sorted(aggr_names)) + " — it attacks on sight")
         if keep and skip:
             # stopping here anyway (the leader's worth it): take the whole room — an area spell gets them all
             # for the price of one, and the rest would only keep swinging at you while you fight
@@ -5131,6 +5143,10 @@ class Automation:
                     self._aggro[sl] = time.time()
                     self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
                     self._note_npc_turned(sl)
+                    rest_ = low[low.index(sl) + len(sl):].split()
+                    if '"' not in low and not NPC_REPLY_RE.search(low) and \
+                            not (rest_ and rest_[0] in self.FRIENDLY_VERBS):
+                        self._learn_aggressive(shown, _rec)
             return
         if not re.search(r"\byou\b.*(?:damage|!)|attacks you|at you", low):
             return
@@ -5149,11 +5165,87 @@ class Automation:
                 self._aggro[sl] = time.time()
                 self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
                 self._note_npc_turned(sl)
+                self._learn_aggressive(shown, _rec)
                 # (0.8.227.11, Dan: meditating, a crab walked in and swung for three rounds before MudPilot fought
                 #  back — every swing missed, and 'being hit' was only an HP drop; with min mobs 3 a lone crab
                 #  wasn't worth starting on.) A swing at you, hit or miss, is being attacked.
                 self._attacked_at = time.time()
                 self._attacked_room = self.st.room
+
+    # ---- monsters that attack on sight (12-12 report: Eco walked past ones that then swung). MME has no such flag
+    #  (evil alignment covers nearly everything Eco is for), so: learned — one that swings at us or a party member
+    #  before any of us went for it. Kept per board (aggressive_monsters.json); Eco never walks past those.
+    PROVOKE_SECS = 60
+
+    def _aggr_file(self):
+        from . import config as _cfgmod
+        return os.path.join(_cfgmod.board_dir(self.s.settings.board), "aggressive_monsters.json")
+
+    def _aggr_names(self) -> dict:
+        d = self.__dict__.get("_aggr_set")
+        if d is None:
+            d = {}
+            try:
+                import json
+                with open(self._aggr_file(), encoding="utf-8") as f:
+                    d = {str(k).lower(): v for k, v in (json.load(f) or {}).items()}
+            except Exception:
+                d = {}
+            self._aggr_set = d
+        return d
+
+    def is_aggressive(self, rec, shown="") -> bool:
+        """Learned: this monster has attacked us / the party unprovoked."""
+        nm = ((rec or {}).get("name") or shown or "").lower()
+        return bool(nm) and nm in self._aggr_names()
+
+    def _note_provoke(self, text):
+        """We or a party member went for a monster here ('You swing at …', 'Grimor moves to attack …', an area
+        spell): its swing back isn't 'attacks on sight'."""
+        st = self.st
+        if not st.view or not st.view.monsters or not text:
+            return
+        low = text.lower().strip()
+        me = (self.cfg.my_name or "").lower()
+        first = re.sub(r"'s$", "", low.split()[0].rstrip(",.!")) if low.split() else ""
+        ours = first in ("you", "your") or first == me or \
+            any(first == n.lower() for n in (st.party or {}))
+        if not ours:
+            return
+        pv = self.__dict__.setdefault("_provoked_at", {})
+        now = time.time()
+        if re.search(r"\beveryone\b|sweeping gesture|your foes|\bgestures\b|\bchants\b|\binvokes\b", low):
+            pv[("*", st.room)] = now
+        for m in st.view.monsters:
+            shown, rec = m if isinstance(m, tuple) else (str(m), None)
+            for nm in {shown.lower(), ((rec or {}).get("name") or "").lower()} - {""}:
+                if nm in low:
+                    pv[(shown.lower(), st.room)] = now
+
+    def _provoked(self, sl) -> bool:
+        pv = getattr(self, "_provoked_at", None) or {}
+        now, room = time.time(), self.st.room
+        return any(now - pv.get((k, room), 0) < self.PROVOKE_SECS for k in (sl, "*"))
+
+    def _learn_aggressive(self, shown, rec):
+        """shown swung at us / a party member: if none of us went for it first, it attacks on sight."""
+        sl = shown.lower()
+        if self._provoked(sl) or self._quest_npc(rec):
+            return
+        nm = ((rec or {}).get("name") or shown).lower()
+        d = self._aggr_names()
+        if nm in d:
+            return
+        d[nm] = int(time.time())
+        try:
+            import json
+            p = self._aggr_file()
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=0, sort_keys=True)
+        except Exception:
+            pass
+        self.log(f"{nm} attacks on sight — Eco won't walk past it")
 
     FRIENDLY_VERBS = FRIENDLY_VERBS
     HURT_HINT_RE = re.compile(r"\byou\b.*(?:damage|!)|attacks? you|at you|\byour?\b.*\b(?:burn|sear|scorch|poison|"
@@ -5431,7 +5523,7 @@ class Automation:
                 self._bs_wait = time.time()              # the backstab started the fight: did it land?
             self._bs_try = None                          # (the backstab — or the attack — got the fight going)
             bw = getattr(self, "_bs_wait", None)
-            if bw and time.time() - bw > self.BS_LAND_SECS:
+            if bw and time.time() - bw > self._bs_land_secs():
                 self._bs_wait = None
                 if cfg.bs_run_on_fail:
                     self.log(f"Backstab on {mob[0]} didn't land — running (Run if the backstab fails)")
@@ -5495,21 +5587,31 @@ class Automation:
 
     BS_LAND_SECS = 4.0        # no "You surprise …" this long after the backstab started the fight: it failed
 
+    def _bs_land_secs(self) -> float:
+        """How long a backstab gets to land. It goes off on the next combat round, which can be a whole round away
+        (12-12, a ranger's report "still not always waiting for bs to land": Paradigm's rounds are 5 s, so a 'bs' sent
+        just after a round gave up at 4 s, the usual weapon went on — ending the fight — and attack last sent a plain
+        'a'). At least a round plus a second's slack."""
+        period = float(getattr(getattr(self.s, "clock", None), "period", 5.0) or 5.0)
+        return max(self.BS_LAND_SECS, period + 1.0)
+
     BS_RE = re.compile(r"^\s*(?:bs|backstab)\b", re.I)
     PLAIN_ATTACK_RE = re.compile(r"^\s*(?:a|at|att|atta|attack|k|ki|kil|kill)\s", re.I)
 
     def _opening_attack(self, atk: str, tgt: str, n_mobs: int) -> str:
         """The attack that starts a fight. With 'Open with a backstab' on: the backstab command (when the room's
         small enough), and the melee command — bash, smash… — once it lands. A backstab that didn't start a fight
-        (not sneaking, seen coming) falls back to the melee command for that monster. An old 'bs {target}' set as
-        the melee command itself still opens with it, with a plain attack as the fallback."""
+        (not sneaking, seen coming) falls back to the melee command for that monster. The box decides: with it
+        unticked, a melee command of 'bs {target}' is a plain attack (12-12, a ranger's report "equipping bs weapon
+        when bs is off" — it used to count as backstabs on and swapped to the backstab blade)."""
         cfg = self.cfg
         self._bs_follow = None
         plain = atk
         if cfg.bs_attacks:
             bs = (cfg.bs_cmd or "bs {target}").format(target=tgt)
         elif self.BS_RE.match(atk):
-            bs, plain = atk, f"a {tgt}"
+            self._bs_try = None
+            return f"a {tgt}"
         else:
             return atk
         if self.BS_RE.match(plain):
@@ -5533,6 +5635,7 @@ class Automation:
     def _bs_rearm_tick(self, now):
         """(12-12, Dan: "ideally the bs weapon gets eq'd soon as the last fight ended before it even leaves the
         room") — after *Combat Off*, once the room's clear: the backstab blade back on, ready for the next sneak."""
+        self._bs_off_tick(now)
         t = getattr(self, "_bs_rearm", 0)
         if not t or self.st.in_combat or now - t <= 1.0:
             return
@@ -5543,8 +5646,43 @@ class Automation:
             return
         self._bs_rearm = 0
         cfg = self.cfg
-        if cfg.auto_sneak and (cfg.bs_attacks or self.BS_RE.match(cfg.attack_cmd or "")):
+        if cfg.auto_sneak and cfg.bs_attacks:
             self._bs_ready()
+
+    def _bs_off_tick(self, now):
+        """(12-12, a ranger's report "equipping bs weapon when bs is off") — "Open each fight with a backstab" just
+        unticked: the usual weapon goes back on now, out of a fight, not at the next fight in the monster's room."""
+        on = bool(self.cfg.bs_attacks)
+        was = getattr(self, "_bs_was_on", None)
+        self._bs_was_on = on
+        if was and not on:
+            self._bs_off_at = now
+        t = getattr(self, "_bs_off_at", 0)
+        if not t:
+            return
+        if on or now - t > 300:
+            self._bs_off_at = 0
+            return
+        if self.st.in_combat or self._bs_pending(now):
+            return                                     # (mid-fight a gear change ends it: after the fight)
+        self._bs_off_at = 0
+        self._bs_rearm = 0
+        if self._bs_unswap():
+            self.log("Backstabs off — your usual weapon back on")
+
+    def _bs_pending(self, now=None) -> bool:
+        """Our own backstab is still to land (sent, or started the fight, under a round and a second ago). Walking on
+        now throws it away (12-12, a ranger's report: Sneak by stepped out of the room between 'bs small sandworm' /
+        *Combat Engaged* and the backstab going off)."""
+        now = now or time.time()
+        lim = self._bs_land_secs()
+        bw = getattr(self, "_bs_wait", None)
+        if bw and now - bw < lim:
+            return True
+        bt = getattr(self, "_bs_try", None)
+        ac = getattr(self, "_attack_cmd", None)
+        return bool(bt and ac and self.BS_RE.match(str(ac[0] or "")) and now - bt[1] < lim
+                    and (self.st.in_combat or now - bt[1] < 3.5))
 
     def _bs_ready(self):
         """Walking with backstabs on: the backstab blade goes on (off-hand off if it must) before the sneak — in
@@ -5599,7 +5737,14 @@ class Automation:
             off = getattr(self, "_bs_off", "") if (two or self.cfg.bs_remove_shield) else ""
         else:
             main = self.cfg.main_weapon or held
-            off = next((n for n, sl in worn if "off" in sl.lower()), "") if (two or self.cfg.bs_remove_shield) else ""
+            # (12-12, the same ranger on 0.8.227.101: the shield went on by hand after the last 'i', so the listing
+            #  said it wasn't worn and every swap sent a bare 'eq heartseeker' into "You may not ready a 2-handed
+            #  weapon with your darkwood shield worn!". Wear/remove lines since that 'i' count, and so does the item
+            #  the game named in that refusal)
+            seen = getattr(self, "_wear_seen", None) or {}
+            off = next((n for n, sl in worn if "off" in sl.lower() and seen.get(n.lower()) is not False), "") or \
+                next((n for n in getattr(self, "_off_items", ()) if seen.get(n.lower()) is True), "")
+            off = off if (two or self.cfg.bs_remove_shield) else ""
             if off:
                 pre.append(f"remove {off}")          # a two-hander won't go on over an off-hand item
             pre.append(f"eq {bs}")
@@ -6250,6 +6395,46 @@ class Automation:
             self.send(self._attack_cmd[0])
         self._melee_on = False
 
+    def _search_blockers(self) -> list:
+        """Monsters here that stop Search each room (shown names): one we'd fight, one attacking us, or one that
+        attacks on sight. Shopkeepers, town NPCs and ones set not to be attacked don't; Eco's walk-pasts do — clear first (12-12
+        report: the Nekojin village's tent was never searched — its elder and guardians never get fought)."""
+        st = self.st
+        mons = [m if isinstance(m, tuple) else (str(m), None)
+                for m in ((st.view.monsters if st.view else None) or [])]
+        if not mons:
+            return []
+        try:
+            # (Dan, 12-12: clear the room first, then search — searching with monsters standing there loses rounds. So
+            #  anything we could fight blocks it, Eco's walk-pasts too: only ones we never fight don't)
+            fight = {sh for sh, _r in (self.attackable() or [])}
+            return [sh for sh, rec in mons if sh in fight or self._attacked_me(sh) or self.is_aggressive(rec, sh)]
+        except Exception:
+            return [sh for sh, _r in mons]          # (can't tell: as before — not with monsters here)
+
+    def _search_blocked(self) -> bool:
+        """Search each room can't go here yet: monsters that count (above) — said once a room, in the log."""
+        st = self.st
+        bl = self._search_blockers()
+        if not bl:
+            return False
+        if getattr(self, "_search_why_room", None) != st.room:
+            self._search_why_room = st.room
+            self.log("Search each room: not searching here yet — " + ", ".join(sorted(set(bl))) + " here")
+        return True
+
+    def _search_due(self) -> bool:
+        """Search each room has a search to send in this room now (an 'abil' re-read waits for it)."""
+        st, cfg = self.st, self.cfg
+        if not (cfg.auto_search and st.room) or st.in_combat:
+            return False
+        if st.room == self._searched_room and not getattr(self, "_search_left", 0):
+            return False
+        try:
+            return not self.x.in_any_stash(st.room) and not self._search_blockers()
+        except Exception:
+            return False
+
     def misc_tick(self) -> bool:
         """Auto-light in dark rooms, auto-hide while resting, auto-search rooms MME says hide an exit."""
         st, cfg = self.st, self.cfg
@@ -6267,8 +6452,10 @@ class Automation:
             self._hidden_seq = st.room
             self.send(cfg.hide_cmd)
             return True
-        if cfg.auto_search and st.room and not self.x.in_any_stash(st.room) and not st.in_combat                 and not (st.view and st.view.monsters):
-            # (Dan, 12-08: search a room only once it's cleared — not with monsters still standing in it)
+        if cfg.auto_search and st.room and not self.x.in_any_stash(st.room) and not st.in_combat \
+                and not self._search_blocked():
+            # (Dan, 12-08: search a room only once it's cleared — not with monsters still standing in it. 12-12: the
+            #  ones we'd never fight and that won't attack us — shopkeepers, town NPCs — don't count; Eco's walk-pasts do)
             # (never a stash room: searching turns the hidden stash into loot — 0.8.201, bug hunt)
             # every room, once (Search each room × times): hidden gold and items (Dan, 2026-11-07). Hidden exits on
             # the way are searched by the walker whatever this says ('search north' till it's found — _search_gate)
@@ -6493,20 +6680,38 @@ class Automation:
     LOGIN_QUIET = 20              # the first read of a session: not before this long in the game...
     LOGIN_LATE = 300              # ...and say so once if no quiet moment has come by now
 
-    def _quiet_for_abil(self, now):
+    def flag_step_read_due(self, now=None) -> bool:
+        """A quest-style command of ours since the last 'abil' read, with a party member's '@flags' question around
+        it: the leader had us do the step ('/Grimor @do ask sergeant saracen') and asks again ~10 s later. Read now,
+        whatever the gaps, and with the NPC standing here. Qzyphus 12-12, Small Pyramid entrance: the guard sergeant
+        and his guards counted as 'monsters here' (and the 120 s gap since the last read) so the follower never
+        re-read, answered DaoLordQuest 1 again, and the trip was refused — it walked straight in on the next try."""
+        rd = getattr(self, "_abil_read", None)
+        if not (rd and rd[0] == "done"):
+            return False
+        now = now or time.time()
+        poke = getattr(self, "_quest_poke", 0) or 0
+        asked = getattr(self, "_flags_poke", 0) or 0
+        return poke > rd[1] and asked > 0 and asked > poke - 60 and 2 < now - poke < 120
+
+    def _quiet_for_abil(self, now, npcs_ok=False):
         """A dull moment to type 'abil': nothing to fight, nobody strange here, not hurt, not resting, not running.
-        None = quiet, else why not (Dan: not straight after hanging up on PvP or getting in with low HP)."""
+        None = quiet, else why not (Dan: not straight after hanging up on PvP or getting in with low HP).
+        npcs_ok: monsters standing here don't count (the quest NPC just talked to; nothing to fight — see
+        flag_step_read_due)."""
         st = self.st
         if st.in_combat or st.pending or st.resting or not st.last_prompt or now - st.last_prompt > 3:
             return "busy"
         v = st.view
-        if v and v.monsters:
+        if v and v.monsters and not npcs_ok:
             return "monsters here"
         party = {n.lower() for n in (st.party or {})} | {(self.cfg.my_name or "").lower()}
         if v and any((p or "").split()[0].lower() not in party for p in (v.players or []) if (p or "").split()):
             return "a stranger here"
         if st.max_hp and st.hp_pct() < 80:
             return "hurt"
+        if self._search_due():
+            return "searching first"                  # (12-12: a follower's search went out after the abil, one room on)
         try:
             if self.hurrying():
                 return "hurrying"
@@ -6612,6 +6817,7 @@ class Automation:
         rd = getattr(self, "_abil_read", None)
         if rd and rd[0] == "done" and not getattr(self.s.world, "paradigm", True) and getattr(self.st, "abil_seen_at", 0):
             return False                              # (stock board: one answer a session is plenty — no quest flags)
+        step = self.flag_step_read_due(now)
         if rd and rd[0] == "done":
             # read again a few seconds after a quest-style command (say / ask / give / push…), or every half hour:
             # that's how a new quest flag gets noticed
@@ -6621,7 +6827,7 @@ class Automation:
             #  every FLAGS_ASK_GAP) or a quest-style command of yours (at most every QUEST_POKE_GAP))
             poke = getattr(self, "_quest_poke", 0)
             asked = getattr(self, "_flags_poke", 0)
-            if not ((asked > rd[1] and now - asked > 4 and now - rd[1] > self.FLAGS_ASK_GAP) or
+            if not (step or (asked > rd[1] and now - asked > 4 and now - rd[1] > self.FLAGS_ASK_GAP) or
                     (poke > rd[1] and now - poke > 4 and now - rd[1] > self.QUEST_POKE_GAP)):
                 return False
             rd = None
@@ -6631,7 +6837,7 @@ class Automation:
         inside = now - max(self.s._connected_at, getattr(self.s, "_entered_at", 0) or 0)
         if first and inside < self.LOGIN_QUIET:
             return False                              # just in (a hang-up, a relog): not straight away
-        why = self._quiet_for_abil(now)
+        why = self._quiet_for_abil(now, npcs_ok=step)
         if why:
             if first and inside > self.LOGIN_LATE and not getattr(self, "_abil_late_said", 0):
                 self._abil_late_said = now
@@ -7828,6 +8034,7 @@ class Automation:
             #  something hurting it; its disease took 2 HP a moment later beside two stitched zombies, so it was
             #  'being attacked', cast infe at one and broke the party's Sneak by)
             self._hurt_line_at = time.time()       # an HP drop with no such line near it is a regen tick, not a hit
+        self._note_provoke(text)
         self._note_aggro(text)
         self._search_line(text)
         self._disarm_line(text)
@@ -7867,6 +8074,11 @@ class Automation:
             self._wpn_try = None
             self.log(f"Couldn't wield {wt[1]} — not trying it on {wt[0]} again")
         m2h = re.match(r"^you may not ready a 2-handed weapon with your (.+?) worn", low)
+        if m2h:
+            # whatever the game says is in the way is worn right now, and is an off-hand item (_bs_swap)
+            blk = m2h.group(1).strip()
+            self._off_items = getattr(self, "_off_items", set()) | {blk}
+            self._wear_seen = {**(getattr(self, "_wear_seen", None) or {}), blk.lower(): True}
         if m2h and getattr(self, "_bs_back", None) and self.cfg.backstab_weapon:
             # the blade is a two-hander MME didn't say was: next backstab takes the off-hand item off first
             self._bs_two = getattr(self, "_bs_two", set()) | {self.cfg.backstab_weapon.lower()}
@@ -7891,9 +8103,15 @@ class Automation:
             mh = re.match(r"^you are now holding (?:an? |the )?(.+?)\.?$", text.strip(), re.I)
             if mh:
                 self._held = mh.group(1)
+            mw = re.match(r"^you (are now wearing|have removed|remove) (?:an? |the )?(.+?)[.!]?$", text.strip(), re.I)
+            if mw:
+                # gear changed since the last 'i': remember what's on / off until the next listing (_bs_swap)
+                self._wear_seen = {**(getattr(self, "_wear_seen", None) or {}),
+                                   mw.group(2).lower(): mw.group(1).lower() == "are now wearing"}
             self._inv_stale = True                    # the gear changed: re-read 'i' before auto regen gear plans
         elif low.startswith("you are carrying ") and not low.startswith("you are carrying too"):
             self._inv_stale = False                   # the post-rest 'i' (sent after the swap back) is in
+            self._wear_seen = {}                      # (the listing says what's worn now)
         mz = re.match(r"^you picked up 0 (.+?)[.!]?$", low)
         if mz:
             # 'You picked up 0 gold crown': too heavy to carry another coin (hauling). Read the inventory again and
@@ -7993,6 +8211,18 @@ class Automation:
                 if self.locate_now("no exit where the path expects one"):
                     self.log("'No exit in that direction' — checking where we really are")
                 self._drop_bad_learned()
+        kt_ = getattr(self, "_key_try", None)
+        if kt_ and low.strip() == "your command had no effect." and time.time() - kt_[3] < 4:
+            # our 'use <key> <dir>' at a locked door did nothing: the wrong side for that key (12-12 report) —
+            # remember it, and the next try at this door is a bash / pick
+            self._key_try = None
+            self._note_key_dud(kt_[0], kt_[1], kt_[2])
+            self._lock_tries.pop(kt_[1], None)
+            (self.__dict__.setdefault("_lock_keys", {})).pop((kt_[0], kt_[1]), None)
+            if st.room and tuple(st.room) == tuple(kt_[0]) and not self._locked_dir:
+                self._locked_dir = kt_[1]
+                self._door_wait_until = 0
+            return
         lc_ = getattr(self, "_last_cmd", None) or ("", False)
         said_ = re.match(r'^you say "(.+)"$', low.strip())
         loc_ = (self.cfg.locate_cmd or "").strip().lower()
@@ -8491,10 +8721,92 @@ class Automation:
                 return True
         return False
 
+    # rooms whose room spell hurts you every tick (12-12 report: the Black Moat / Rancid Underwater Passage, MME room
+    # spell 453, ~10-15 a tick): rest and @wait holds step to a neighbour that doesn't hurt first
+    HURT_MOVE_CAP = 3            # moves out of a hurting room to rest / wait, per HURT_MOVE_SECS
+    HURT_MOVE_SECS = 300
+
+    def _room_hurts(self, room=None) -> int:
+        """What this room's room spell does to you each tick (0 = nothing; drowning rooms are in_deadly())."""
+        room = room or self.st.room
+        w = self.s.world
+        if not room or not (getattr(w, "room_spells", None) or {}).get(tuple(room)):
+            return 0
+        try:
+            return int(w.room_damage(tuple(room), self.held_items() or set()) or 0)
+        except Exception:
+            return 0
+
+    def _hurt_exit(self):
+        """Walking (leading, or solo) and standing in a room that hurts: (command, dest, 'on'/'back'/'') for the
+        nearest neighbour that doesn't — the next room on the path first, then the one we came from, then any other
+        plain exit. None = stay (followers follow; nothing near is safe; moved out HURT_MOVE_CAP times lately)."""
+        st, w = self.st, self.s.world
+        here = tuple(st.room) if st.room else None
+        if not here or not self.walking or st.in_combat or st.pending:
+            return None
+        if self.x.leader() or (st.party and not self.x.leading()):
+            return None                       # following someone: the leader picks where the party stands
+        if not self._room_hurts(here):
+            return None
+        rr = w.room(here)
+        if not rr:
+            return None
+        now = time.time()
+        self._hurt_moves = [t for t in (getattr(self, "_hurt_moves", None) or []) if now - t < self.HURT_MOVE_SECS]
+        if len(self._hurt_moves) >= self.HURT_MOVE_CAP:
+            return None
+        order = []
+        steps = self.path.steps if self.path else []
+        if steps:
+            k = self.idx if 0 <= (self.idx or 0) < len(steps) else 0
+            nxt = next((steps[(k + i) % len(steps)] for i in range(len(steps))
+                        if getattr(steps[(k + i) % len(steps)], "room", None) == here), None)
+            if nxt is not None and getattr(nxt, "dest", None):
+                order.append((tuple(nxt.dest), "on"))
+        prev = next((r for r in reversed(list(st.history)[:-1]) if r != here), None) if st.history else None
+        if prev:
+            order.append((tuple(prev), "back"))
+        deadly = {n.lower() for n in (getattr(self.cfg, "deadly_rooms", None) or [])}
+        exits = list(rr.exits.values())
+        for ex in exits:
+            order.append((tuple(ex.to) if ex.to else None, ""))
+        seen = set()
+        for dest, how in order:
+            if not dest or dest in seen or dest == here:
+                continue
+            seen.add(dest)
+            ex = next((e for e in exits if e.to and tuple(e.to) == dest and e.kind == "normal"), None)
+            if ex is None or self._room_hurts(dest):
+                continue
+            dr = w.room(dest)
+            if dr is not None and (getattr(dr, "name", "") or "").lower() in deadly:
+                continue
+            return ex.dir.lower(), dest, how
+        return None
+
+    def _step_out_of_hurt(self, why) -> bool:
+        """Step out of a hurting room before resting / waiting there (see _hurt_exit). True = the move went out."""
+        out = self._hurt_exit()
+        if out is None or not self.ready("hurt_move", 3):
+            return False
+        cmd, dest, how = out
+        dr = self.s.world.room(dest)
+        name = getattr(dr, "name", "") or f"{dest[0]}/{dest[1]}"
+        self._hurt_move_at = time.time()
+        self._hurt_moves.append(self._hurt_move_at)
+        self.log(f"This room hurts (~{self._room_hurts()} a tick) — stepping "
+                 + ({"on": "on ", "back": "back "}.get(how, "")) + f"{DIR_WORDS.get(cmd.upper(), cmd)} to {name} to {why}")
+        self.status = f"Stepping out of a room that hurts to {why}"
+        self.send(cmd)
+        return True
+
     def idle_regen(self, mobs, why=None):
         """Standing around waiting on the party anyway? Then rest or meditate — whichever is lower,
         HP or mana — unless both are full. Getting up again is automatic when we walk on."""
         st, cfg = self.st, self.cfg
+        if not st.in_combat and not mobs and self._step_out_of_hurt("wait"):
+            return                  # held in a room whose spell hurts every tick: wait next door (12-12)
         if not cfg.auto_rest:
             return                  # Rest is off: no resting at all — not while waiting, not with the party
         if st.resting or st.in_combat or (mobs and cfg.auto_combat) or not st.max_hp or self._sneak_passing_here():
@@ -8728,14 +9040,29 @@ class Automation:
             return f"mana {st.ma_pct():.0f}% is under 'Rest below MA' ({cfg.rest_below_ma}%)"
         return ""
 
+    def _under_kinds(self) -> frozenset:
+        """Which rest lines we're under right now: {'hp', 'ma'} (Rest below HP / MA %)."""
+        st, cfg = self.st, self.cfg
+        out = set()
+        if st.max_hp and st.hp_pct() < cfg.rest_below_hp:
+            out.add("hp")
+        if cfg.rest_below_ma and st.max_ma and st.ma_pct() < cfg.rest_below_ma:
+            out.add("ma")
+        return frozenset(out)
+
+    SKIP_HOLD_SECS = 60     # a ⏩ under the rest lines: no new rest for the same reason for this long (or a fight)
+
     def skip_rest(self, why="you clicked ⏩", quiet=False) -> bool:
         """Get up and carry on now instead of resting up to 'Rest until' (the ⏩ next to Rest, or Rest switched off
-        and back on — Dan, 12-08). Only over the rest lines: under one, it keeps resting as usual."""
+        and back on — Dan, 12-08). A click always gets up (12-12, a player: "skip button wouldn't skip resting for
+        mana" — players read ⏩ as 'get up now'): under a rest line it says so in the log and doesn't sit back down
+        for that same reason until the next fight ends or SKIP_HOLD_SECS pass. Rest switched back on (quiet) still
+        only skips over the lines."""
         st = self.st
         under = self._under_rest_line()
         resting = st.resting or getattr(self, "_rest_begun", False)
-        if under:
-            if not quiet or resting:
+        if under and quiet:
+            if resting:
                 self.log(f"Not skipping the rest: {under}")
             return False
         if not resting:
@@ -8743,8 +9070,12 @@ class Automation:
                 self.log("Not resting — nothing to skip")
             return False
         self._rest_skip = time.time()
+        self._rest_skip_force = self._under_kinds() if under else None
+        self._rest_skip_fight = False
         self.log(f"Rest skipped ({why}) — carrying on at HP {st.hp_pct():.0f}%"
-                 + (f", mana {st.ma_pct():.0f}%" if st.max_ma else ""))
+                 + (f", mana {st.ma_pct():.0f}%" if st.max_ma else "")
+                 + (f" ({under}: skipping anyway — you clicked ⏩; no new rest for that until the next fight ends "
+                    f"or {self.SKIP_HOLD_SECS} s pass)" if under else ""))
         return True
 
     def should_rest(self, mobs, in_range) -> bool:
@@ -8791,10 +9122,17 @@ class Automation:
                 # 41-56% mana with rest-until 70 and the walk went on — 22 times in 7 h; Revolution 66 a day, each
                 # with an early @ok to the leader). HP short as well: as above, the rest carries on as it was
                 low_ma = True
+        force = getattr(self, "_rest_skip_force", None)
+        if force is not None and getattr(self, "_rest_skip", 0):
+            # ⏩ clicked under a rest line (12-12): stay up for that same reason until a fight's over (tick notes the
+            # fight) or SKIP_HOLD_SECS pass; under a new line (HP now as well as mana) rests as usual
+            if time.time() - self._rest_skip > self.SKIP_HOLD_SECS or \
+                    (getattr(self, "_rest_skip_fight", False) and not st.in_combat) or not self._under_kinds() <= force:
+                self._rest_skip, self._rest_skip_force = 0, None
         if getattr(self, "_rest_skip", 0):
-            if self._under_rest_line():
+            if self._under_rest_line() and getattr(self, "_rest_skip_force", None) is None:
                 self._rest_skip = 0               # back under the rest line: rests as usual from here
-            elif st.resting or time.time() - self._rest_skip < 30:
+            elif st.resting or time.time() - self._rest_skip < 30 or getattr(self, "_rest_skip_force", None) is not None:
                 # ⏩ / Rest off-and-on (Dan, 12-08): don't wait to fill up — get up and carry on. Over the rest
                 # lines only (checked when it was pressed, and here); everything that would keep us down
                 # (rest-until, a danger top-up, rest to full, the regen tick, one more tick, the own-spell rule)
@@ -8920,12 +9258,14 @@ class Automation:
                 self.status = f"Mana {st.ma_pct():.0f}% — walking on, meditating in {wait:.0f} s for the regen tick"
                 return False
             if self.walking and not st.resting and any(p[0] == "move" for p in st.pending) and \
-                    time.time() - (self._step_sent_at or 0) < 3:
+                    time.time() - max(self._step_sent_at or 0, getattr(self, "_hurt_move_at", 0)) < 3:
                 # (hunt 12-06 gear_items: a cast just after the step dropped mana under the line, and it sat down —
                 #  regen set and all — in the room it was leaving: 39 of 2,876 PVE swaps, 13 woke up in a fight in
                 #  the next room's crabs. Arrive and look first)
                 self.status = "Arriving — then resting"
                 return True
+            if not mobs and self._step_out_of_hurt("rest"):
+                return True   # a room whose spell hurts every tick: rest next door (12-12, the Black Moat)
             if self._rest_elsewhere(mobs):
                 return False  # a lair room: rest a step or two on, where nothing spawns on you
             act = self._smart_act(dh, full, mobs)
@@ -9077,6 +9417,12 @@ class Automation:
                 act = self._smart_act(getattr(self, "_danger_hp", 0) if self.walking else 0, False, [])
                 if act is not None and act != "heal":
                     mine = None
+            if mine and not st.in_combat and hp >= 30 and self._room_hurts() \
+                    and ((cfg.auto_rest and self._under_kinds()) or self.s.remote.holding() or self.x.waiting_on) \
+                    and self._hurt_exit() is not None:
+                # a room whose spell hurts every tick and a safe room next door: heal there, not here (12-12: greater
+                # mend on yourself against the Rancid Underwater Passage took mana from 44 to 1)
+                mine = None
             if mine:
                 cands.append(mine)
         hurt = 0
@@ -9382,7 +9728,8 @@ class Automation:
             return cmd
         bw = getattr(self, "_bs_wait", None)
         bt = getattr(self, "_bs_try", None)
-        if (bw and now - bw < self.BS_LAND_SECS + 1) or (bt and now - bt[1] < self.BS_LAND_SECS + 1):
+        lim_ = self._bs_land_secs() + 1
+        if (bw and now - bw < lim_) or (bt and now - bt[1] < lim_):
             return None
         plain = getattr(self, "_bs_plain", None)
         return plain if plain and not self.BS_RE.match(plain) else None
@@ -9529,12 +9876,14 @@ class Automation:
 
     def _party_all_well(self) -> bool:
         st = self.st
+        me = (self.cfg.my_name or "").lower()
         try:
-            if not st.max_hp or st.hp is None or st.hp < st.max_hp:
-                return False                  # (not read yet = not known to be well: par as usual)
-            if st.max_ma and st.ma is not None and st.ma < st.max_ma:
-                return False
-            for m in (st.party or {}).values():
+            # (our own HP / mana come from the prompt on every line, so 'par' tells us nothing new about us: a leader
+            #  regenerating from 81% after a fight sent 'par' every 5 s for minutes, standing idle — report, 12-12.
+            #  Under the rest line we're resting, which is the normal pace anyway)
+            for n, m in (st.party or {}).items():
+                if me and n.lower() == me:
+                    continue
                 if "hp" not in m or int(m.get("hp", 0)) < 100 or int(m.get("ma", 100)) < 100 \
                         or (m.get("flags") or "").strip():
                     return False
@@ -10068,6 +10417,12 @@ class Automation:
         if getattr(self, "_planning", False):
             self.status = "Calculating route — one moment please…"
             return                             # the new route is on its way (bgplan): don't walk the old one
+        if self._bs_pending(now):
+            # our own backstab is still to land: a step now throws it away (12-12, Sneak by walked out of the room
+            # between 'bs small sandworm' / *Combat Engaged* and the backstab going off)
+            self.status = "Backstabbing — waiting for it to land"
+            self._last_progress = now
+            return
         jw = getattr(self.s, "_join_watch", None) or {}
         waiting = [n for n, w in jw.items() if now - w.get("t0", w["t"]) < self.JOIN_WAIT]
         if waiting and self.x.leading():
@@ -10266,6 +10621,8 @@ class Automation:
             sent_cmd = "open {dir}" if (cmd == cfg.bash_cmd and getattr(self, "_bash_by", None)) else cmd
             for part in sent_cmd.format(dir=DIR_WORDS.get(d, d)).split("^M"):
                 self.send(part)               # (your own bash would only hurt you: try the door while they bash)
+            if key and sent_cmd.startswith("use ") and getattr(self, "_door_key_num", None):
+                self._key_try = (tuple(st.room), d, self._door_key_num, now)   # its 'no effect' → _note_key_dud
             self._opening_dir = d
             self._door_wait_until = now + 3.0
             return
@@ -10566,7 +10923,7 @@ class Automation:
         dest_room = self.s.world.room(step.dest) if step.dest else None
         # (12-12, a ranger's report "moving without sneaking when sneak enabled": 'smart' only sneaks into lair rooms
         #  in a party — but a backstabber wants to be sneaking for every wanderer too, so with backstabs on it's always)
-        bs_on = cfg.bs_attacks or bool(self.BS_RE.match(cfg.attack_cmd or ""))
+        bs_on = bool(cfg.bs_attacks)          # (the box decides — a 'bs …' melee command alone isn't backstabs on)
         sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or bs_on or not dest_room or bool(dest_room.lair)
                                          or not st.party)) or bool(cfg.sneak_by)
         if sneak_now and ((st.view and st.view.monsters) or getattr(self, "_no_sneak_room", None) == st.room):
@@ -11645,7 +12002,9 @@ class Automation:
             if not st.in_combat and self.ready("task_attack", 3):
                 self.status = f"Killing the {task['monster']} (melee) for its {task['item_name']}"
                 self.log(self.status)
-                self.send(self.cfg.attack_cmd.format(target=self.target_word((mob, None))))
+                tw_ = self.target_word((mob, None))
+                atk_ = self.cfg.attack_cmd.format(target=tw_)
+                self.send(f"a {tw_}" if self.BS_RE.match(atk_) and not self.cfg.bs_attacks else atk_)
             return True
         if st.in_combat:
             return True
@@ -11765,6 +12124,53 @@ class Automation:
                 self.log(f"The door {DIR_WORDS.get(d, d).lower()} didn't open by itself — trying it")
         return False
 
+    def _key_dud_file(self):
+        from . import config as _cfgmod
+        return os.path.join(_cfgmod.board_dir(self.s.settings.board), "key_no_effect.json")
+
+    def _key_duds(self) -> set:
+        """(map, room, dir, key number): a key that got 'Your command had no effect.' at that door — the far side of
+        a key door MME has as a plain locked one (1/1810 W, the large iron key; 12-12 report). Kept per board."""
+        kd = self.__dict__.get("_key_dud_set")
+        if kd is None:
+            kd = set()
+            try:
+                import json
+                with open(self._key_dud_file(), encoding="utf-8") as f:
+                    for m_, r_, d_, n_ in json.load(f) or []:
+                        kd.add((int(m_), int(r_), str(d_), int(n_)))
+            except Exception:
+                pass
+            self._key_dud_set = kd
+        return kd
+
+    def _key_dud(self, room, d, num) -> bool:
+        try:
+            return (int(room[0]), int(room[1]), str(d), int(num)) in self._key_duds()
+        except Exception:
+            return False
+
+    def _note_key_dud(self, room, d, num):
+        """Remember a door that doesn't take this key (and don't plan on fetching it for that door any more)."""
+        try:
+            k = (int(room[0]), int(room[1]), str(d), int(num))
+        except Exception:
+            return
+        kd = self._key_duds()
+        if k in kd:
+            return
+        kd.add(k)
+        try:
+            import json
+            p = self._key_dud_file()
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(sorted(list(x) for x in kd), f)
+        except Exception:
+            pass
+        self.log(f"The {self.s.world.item_name(num) or 'key'} doesn't work on the door "
+                 f"{DIR_WORDS.get(d, d).lower()} here ('Your command had no effect.') — bashing / picking it from now on")
+
     def _door_key(self, room, d):
         """The key MME says opens this door, if you're carrying it (its name, as you'd type it)."""
         r = self.s.world.room(room) if room else None
@@ -11776,11 +12182,30 @@ class Automation:
             # (0.8.223, regr222 #3: the inside of a key door, typed as a plain locked door — the same door, same key)
             tw = self.s.world.key_twin(ex)
             need = self.s.world.exit_need(tw) if tw is not None else None
+            if need:
+                # most key doors take the key from one side only (Dan, 12-12: 1/1810 W said 'Your command had no
+                # effect.' to the large iron key, and bashes open). The far side you can bash / pick: do that; the
+                # twin key only where nobody can (the Fiery Lair's inside door for a weak walker)
+                try:
+                    held_ = set(self.held_items() or ()) - {need[0]}
+                    b_ = self.s.world.door_beaten(ex, held_)
+                    if b_ is None:                   # (door power not synced yet: your own strength / picklocks)
+                        st_, dm_ = self.s.state, self.DOOR_NEED_RE.search(ex.etype or "")
+                        if dm_ and dm_.group(1).isdigit() and int(dm_.group(1)) < 1000:
+                            nn_ = int(dm_.group(1))
+                            b_ = (st_.picklocks or 0) >= nn_ or bool(dm_.group(2) and (st_.strength or 0) >= nn_)
+                    if b_ is True:
+                        return None
+                except Exception:
+                    pass
         if not need:
             return None
         have = self.held_items() or set()
         if need[0] not in have:
             return None
+        if self._key_dud(room, d, need[0]):
+            return None                              # 'Your command had no effect.' last time: bash / pick it (12-12)
+        self._door_key_num = need[0]
         name = self.s.world.item_name(need[0]) or ""
         # the whole name, always: 'use large iron key e', never 'use iron key e' - a shortened name clashes with
         # something else you carry sooner or later (the iron keyring at Thrag's door, Revolution; Dan, 2026-11-21:
@@ -12498,6 +12923,9 @@ class Automation:
         if time.time() < getattr(self, "_no_rest_until", 0) and not self._fled and self.st.hp_pct() > 30:
             return True
         sk = getattr(self, "_rest_skip", 0)
+        force = getattr(self, "_rest_skip_force", None)
+        if sk and force is not None and time.time() - sk < self.SKIP_HOLD_SECS and self._under_kinds() <= force:
+            return True                       # ⏩ clicked under a rest line (12-12): see should_rest
         if sk and time.time() - sk < 30 and not self._under_rest_line():
             # (Grimor, 12-10: "skip rest button not working" — ⏩ during 'Danger ahead — resting to 100% HP first'
             #  was taken, but this step hold kept him sitting till full. The ⏩ lets the danger top-up go as well)

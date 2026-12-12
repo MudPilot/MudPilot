@@ -36,7 +36,7 @@ b._cool["par"] = time.time() - 6; sent.clear(); b.party_tick()
 check(f"a member hurt: every 5 s again ({sent})", "par" in sent)
 par(full); s.state.hp = 500
 b._cool["par"] = time.time() - 6; sent.clear(); b.party_tick()
-check(f"me hurt: every 5 s ({sent})", "par" in sent)
+check(f"me hurt (prompt has it, 12-12): still every 30 s ({sent})", "par" not in sent)
 s.state.hp = 600; s.state.in_combat = True
 b._cool["par"] = time.time() - 6; sent.clear(); b.party_tick()
 check(f"in a fight: every 5 s ({sent})", "par" in sent)

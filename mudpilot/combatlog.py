@@ -30,8 +30,8 @@ MY_MISS_RE = re.compile(r"^You (?:swing|lunge|slash|stab|thrust|punch|kick|lash|
                         r"(.+?)(?:,? but miss(?:es)?)?[!.]$", re.I)
 # "The orc smashes you for 120 damage!" · "The guardsman lunges at you with his halberd for 12 damage!"
 MON_SPELL_RE = re.compile(r"^(?:The |An? )(.+?) casts? (.+?) (?:on|at|upon) you for (\d+) damage!", re.I)
-MON_HIT_RE = re.compile(r"^(?:The |An? )((?:(?!\bcasts?\b).)+?) (?!casts\b)(?:[a-z]+ly )?[a-z'-]+ (?:at )?you(?: with [^!]*?)?"
-                        r" for (\d+) damage!", re.I)
+MON_HIT_RE = re.compile(r"^(?:The |An? )((?:(?!\bcasts?\b).)+?) (?!casts\b)(?:[a-z]+ly )?[a-z'-]+ (?:at )?you(?: [a-z]+ly)?(?: with [^!]*?)?"
+                        r" for (\d+) damage!", re.I)      # adverb before or after: "savagely rips you" / "rips you savagely"
 # "The large giant scorpion lunges at you!" · "The orc swings at you with a club!"
 MON_MISS_RE = re.compile(r"^(?:The |An? )(.+?) (?:[a-z]+ly )?(?:swings|lunges|lashes|strikes|snaps|claws|bites|"
                          r"stabs|slashes|thrusts|punches|kicks|whips|hacks|chops|smashes|swipes|charges|"
@@ -55,6 +55,7 @@ class CombatLog:
         self.spells: dict = {}          # spell name -> {"casts", "dmg", "min", "max"}
         self.rounds = deque(maxlen=10)  # last rounds: {t, mon, done, taken, hp0, hp1}
         self._round = None
+        self._note_round = None     # last closed round, until round_note has shown it
         self.items = deque(maxlen=500)  # item history: (t, what, qty, item, room, note)
         self._pending_drop = None
         self.drops: dict = {}           # monster name -> {"kills": n, "items": {item: [count, last_t]}}
@@ -95,6 +96,7 @@ class CombatLog:
         self.spells.clear()
         self.rounds.clear()
         self._round = None
+        self._note_round = None
         self.reset_t = time.time()
 
     # ------------------------------------------------------------------ lines
@@ -129,6 +131,7 @@ class CombatLog:
         self._round = None
         if not r:
             return
+        self._note_round = r            # (12-12: the killing round ends in *Combat Off* — round_note still owes its line)
         self.rounds.append(r)
         if r["done"] > 0 or r.get("taken", 0) > 0:     # (0.8.225, #17: a round you missed in counts too)
             # 0.8.224 (Dan): what you really do a round, for danger.my_dpr — a melee character was guessed at 60 a round
@@ -148,6 +151,11 @@ class CombatLog:
         half a second after its last line (None = nothing to show yet)."""
         r = self._round
         now = time.time() if now is None else now
+        if r is None:
+            # a round closed by *Combat Off* (the one where the monster died) before its half second was up
+            r = getattr(self, "_note_round", None)
+            if r is not None and now - r["last"] > ROUND_GAP:
+                self._note_round = r = None     # long gone (setting was off, or already past): don't show it late
         if not r or now - r["last"] < self.NOTE_AFTER:
             return None
         sig = (r["done"], r["taken"], r.get("hits", 0), r.get("misses", 0))
