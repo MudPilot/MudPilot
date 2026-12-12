@@ -56,4 +56,18 @@ check("own party line 0 = any mana", go(1000, 20, False, {"Miserable": {"hp": 50
 st.party_heal_ma_same = True
 check("ticked again: back on the Heal & rest line",
       go(1000, 200, False, {"Miserable": {"hp": 50, "t": t}}) == [])
+
+# (12-11, Dan) smart resting's heal keeps to the out-of-a-fight line too
+b_ = s.bot
+st.smart_rest, st.heal_min_ma_rest, st.heal_cmd = True, 60, "mihe"
+g_ = s.state
+g_.in_combat = False; b_._fled = False
+g_.max_hp, g_.max_ma = 1000, 500
+b_.smart.next_action = lambda *a, **k: "heal"
+g_.hp, g_.ma = 600, 200
+check(f"smart rest, 40% mana (line 60): no heal ({b_._smart_act(0, False, [])})", b_._smart_act(0, False, []) is None)
+g_.ma = 400
+check("smart rest, 80% mana: heals", b_._smart_act(0, False, []) == "heal")
+g_.hp, g_.ma = 200, 100
+check("smart rest, under 30% HP: heals whatever the mana", b_._smart_act(0, False, []) == "heal")
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

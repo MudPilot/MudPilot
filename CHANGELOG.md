@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.98
+- **Smart resting keeps to your mana line for heals.** "Only heal when your mana is above… resting / walking, MA %"
+  (Settings → Heal & rest; was labelled "out of a fight") now also holds back smart resting's heals, so mana you're
+  saving for fights isn't spent healing while you rest. Under 30% HP you're still healed whatever the mana.
+
 ## 0.8.227.97
 - **A boss hunt looks before it gives up.** A long walk to a boss, with rests on the way, could run past the hunt's
   time limit just as it arrived, and it turned back without looking for the boss. The time limit now only counts once

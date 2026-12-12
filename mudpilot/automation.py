@@ -8530,7 +8530,13 @@ class Automation:
             return None
         tgt_hp = 100 if full else max(cfg.rest_until_hp, dh)
         tgt_ma = 100 if full else (cfg.rest_until_ma if cfg.rest_below_ma else 0)
-        return self.smart.next_action(st.hp, st.max_hp, st.ma, st.max_ma, tgt_hp, tgt_ma)
+        act = self.smart.next_action(st.hp, st.max_hp, st.ma, st.max_ma, tgt_hp, tgt_ma)
+        line = int(cfg.heal_min_ma_rest or 0)
+        if act == "heal" and line and 100 * st.ma < line * st.max_ma and st.hp_pct() >= 30:
+            # (12-11, Dan: "heal while resting above 70% or 60% and save the rest to heal during combat") — smart
+            # resting's heal keeps to Heal & rest → "resting / walking, MA %" like every other heal: the usual resting
+            return None
+        return act
 
     def _smart_cast(self, act) -> bool:
         """Cast the heal / regeneration smart resting picked (one a round). True = this tick is used."""

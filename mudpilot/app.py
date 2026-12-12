@@ -2337,7 +2337,7 @@ class App:
         mh.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ttk.Label(mh, text="Only heal when your mana is above (party: Party tab)", style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
         self._pct_row(mh, 1, "  in a fight, MA %", "heal_min_ma_fight", "ma")
-        self._pct_row(mh, 2, "  out of a fight, MA %", "heal_min_ma_rest", "ma")
+        self._pct_row(mh, 2, "  resting / walking, MA %", "heal_min_ma_rest", "ma")
         ttk.Label(hl, text="Party heals: Party tab.", style="Muted.TLabel").grid(row=4, column=0, columnspan=4,
                                                                                  sticky="w", pady=(4, 0))
         ot = ttk.LabelFrame(f, text="Cures", padding=8)
