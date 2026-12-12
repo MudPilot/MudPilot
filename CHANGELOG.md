@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.101
+- **No new firewall prompt every update (Windows download).** Each update ran MudPilot from a new
+  `app\<version>\` folder, so Windows Firewall saw a new program and asked again (or added another rule) whenever
+  the phone page started listening. MudPilot now runs from one of two fixed folders, `app\current-1` and
+  `app\current-2`, with a copy of the version to run — one is refreshed while the other may still be open in another
+  character on the same install. Allow those two once and updates stop asking. (Costs ~200 MB of disk for the two
+  copies; if a copy can't be made it runs from the version's own folder as before.)
+
 ## 0.8.227.100
 - **New remote commands `@get-all` and `@equip-all`.** `@get-all` picks up everything on the floor where it's
   standing (not copper or silver). `@equip-all` puts back on the gear it last wore that's in its pack — handy after

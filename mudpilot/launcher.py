@@ -331,9 +331,88 @@ def vtuple(v: str) -> tuple:
 
 def running_version() -> str:
     if FROZEN:
-        return os.path.basename(os.path.dirname(EXE))   # its app\<version>\ folder (what the newest is judged by)
+        d = os.path.dirname(EXE)
+        name = os.path.basename(d)                      # its app\<version>\ folder (what the newest is judged by)
+        if not VER_RE.match(name):
+            name = _slot_version(d) or name             # (opened from app\current-N\: its version.txt says which)
+        return name
     from mudpilot import __version__
     return __version__
+
+
+# (0.8.227.101, a player's report 12-11) Windows' firewall makes a rule for each program path that listens (the phone
+# page) — every update ran from a new app\<version>\ and asked again. MudPilot itself now runs from one of two fixed
+# folders, app\current-1 and current-2, holding a copy of the version to run: one is refreshed while the other may
+# still be open in another character on this install (Windows won't rename or replace a folder a running program is
+# in), so the firewall only ever sees two paths. Windows compiled builds only; anything that can't be done → the
+# version's own folder, as before.
+SLOTS = ("current-1", "current-2")
+
+
+def _slot_version(d) -> str:
+    try:
+        with open(os.path.join(d, "version.txt"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _slot_busy(d) -> bool:
+    """A MudPilot is running from this folder: Windows won't open a running program's file for writing (it does let
+    the folder be renamed, so that's no test)."""
+    exe = os.path.join(d, EXE_NAME)
+    if not os.path.exists(exe):
+        return False
+    try:
+        open(exe, "r+b").close()
+        return False
+    except OSError:
+        return True
+
+
+def run_exe(root=None, version=None, win=None) -> str:
+    """The MudPilot program to run for this version: app/current-N (made / refreshed here if need be), else the
+    version's own app/<version>."""
+    root = root or ROOT
+    version = version or running_version()
+    src = os.path.join(root, "app", version)
+    own = os.path.join(src, EXE_NAME)
+    if win is None:
+        win = FROZEN and os.name == "nt"
+    if not win or not os.path.exists(own):
+        return own if os.path.exists(own) else EXE
+    slots = [os.path.join(root, "app", n) for n in SLOTS]
+    for d in slots:
+        if _slot_version(d) == version and os.path.exists(os.path.join(d, EXE_NAME)):
+            return os.path.join(d, EXE_NAME)
+    if not _take_lock(root):
+        return own                                   # (another character is busy with app\: next time)
+    try:
+        for d in sorted(slots, key=lambda d: os.path.exists(d)):     # an empty slot first
+            old = d + ".old"
+            shutil.rmtree(old, ignore_errors=True)
+            if os.path.exists(d):
+                if _slot_busy(d):
+                    continue                         # a MudPilot runs from it: try the other one
+                try:
+                    os.rename(d, old)
+                except OSError:
+                    continue
+                shutil.rmtree(old, ignore_errors=True)
+            part = d + ".part"
+            shutil.rmtree(part, ignore_errors=True)
+            try:
+                shutil.copytree(src, part)
+                os.replace(part, d)
+            except OSError as ex:
+                shutil.rmtree(part, ignore_errors=True)
+                log(f"Couldn't copy {version} to app\\{os.path.basename(d)} ({ex}) — running it from its own folder")
+                return own
+            log(f"{version} copied to app\\{os.path.basename(d)} (one fixed path for the firewall)")
+            return os.path.join(d, EXE_NAME)
+        return own
+    finally:
+        _drop_lock(root)
 
 
 def app_versions(root=None) -> list:
@@ -743,7 +822,12 @@ def run_mudpilot() -> int:
         env["MUDPILOT_DATA_DIR"] = DATA
     if DATA_ROOT:
         env["MUDPILOT_DATA_ROOT"] = DATA_ROOT        # (the same folder MudPilot would work out; this makes sure)
-    return subprocess.call([EXE, "-m", "mudpilot"], cwd=ROOT, env=env)
+    exe = EXE
+    try:
+        exe = run_exe()
+    except Exception as ex:                          # (never stops MudPilot opening)
+        log(f"Running from the version's own folder ({ex})")
+    return subprocess.call([exe, "-m", "mudpilot"], cwd=ROOT, env=env)
 
 
 def _relaunch(*args):
