@@ -61,6 +61,22 @@ b.walking = False; b.status = "Stopped by you"
 s.bosshunt.active["t"] = time.time() - 10
 s.bosshunt.tick()
 check("you stopped it → no dragging back to the loop", s.bosshunt.active is None and not any(c[0] == "loop" for c in calls))
+# (12-11) a long walk there that runs past the time budget: still walking = not 'too long'; just arrived = looks first
+rec["hunt_tried"] = None; b.walking = True; b.status = ""; calls.clear()
+s.state.candidates = [list(w.rooms)[5]]
+s.bosshunt.tick()
+ah = s.bosshunt.active
+if ah:
+    ah["t"] = time.time() - 99999
+    s.bosshunt.tick()
+    check("over the budget but still walking there: carries on", s.bosshunt.active is ah)
+    s.state.candidates = [tuple(ah["room"])]; b.walking = False
+    s.bosshunt.tick()
+    check("…arrives over the budget: looks for it before giving up", s.bosshunt.active is ah and ah["arrived"])
+    s.bosshunt.active = None
+else:
+    check("long-walk hunt started", False)
+b.walking = True
 b.plan_route = lambda a, c, ask=None: [1] * 500
 rec["hunt_tried"] = None; b.walking = True; calls.clear()
 s.bosshunt.tick()

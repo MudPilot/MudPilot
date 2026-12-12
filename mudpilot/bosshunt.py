@@ -348,7 +348,11 @@ class BossHunt:
             s.log("Boss hunt: cancelled (you stopped it)")
             self.note(a["num"], "cancelled (you stopped it)", a["t"])
             return
-        if now - a["t"] > GIVE_UP + SWEEP_LEG_SECS * a.get("lairs", 0) + a.get("trip", 0):
+        on_way = b.walking or getattr(b, "_planning", False) or (st.room == a["room"] and not a["arrived"])
+        if now - a["t"] > GIVE_UP + SWEEP_LEG_SECS * a.get("lairs", 0) + a.get("trip", 0) and not on_way:
+            # (12-11, Buddy: 563 steps to the guardian golem with rests on the way took 38 min — the budget ran out
+            #  the moment he arrived and he turned round without a look. A walk that's still going, or one that's
+            #  just got there, isn't 'too long': the walk has its own stuck checks; this is for waiting about)
             return self._done("took too long")
         if st.in_combat or st.resting:
             return

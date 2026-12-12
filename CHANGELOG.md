@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.97
+- **A boss hunt looks before it gives up.** A long walk to a boss, with rests on the way, could run past the hunt's
+  time limit just as it arrived, and it turned back without looking for the boss. The time limit now only counts once
+  the walk is over, and a hunt that has just arrived always looks first.
+
 ## 0.8.227.96
 - **Backstab only when it can work:** "Open each fight with a backstab" sent `bs` (shield off, backstab blade on)
   even when you weren't sneaking — right after another kill, or with the monster already swinging — so the fight
