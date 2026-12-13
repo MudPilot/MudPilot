@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.123
+- "@goto <monster>" with a monster's exact name now walks to that monster (where it stands or spawns), even when your Goto list has a room with the same name. An imported room list had a different room called "Necromancer", so "@goto necromancer" walked there instead of to the necromancer.
+- No more false "Couldn't wield …" after a weapon swap. A second "eq" for a weapon already in hand gets "You do not have … left unequipped", which was read as "can't use this weapon", so that weapon wasn't tried on that monster again.
+
 ## 0.8.227.122
 - Party members answered "@have" from the inventory they read before buying something from an NPC (the shop line is just "Here's one. That will be 100 gold, please."), so a party carrying several levitation potions each kept being sent back to the shop for more. Members now re-read their inventory after anything the leader has them do, or after an NPC sale, before answering.
 - Sneaking up to a boss: the stop outside its room no longer waits on blesses. While you're sneaking a bless never goes out (it would end the sneak), so "Outside …: blessing" just stood there for the whole wait with nothing being cast.

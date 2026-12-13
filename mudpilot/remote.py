@@ -1629,6 +1629,21 @@ class RemoteControl:
                 self.s.send(part.strip(), from_bot=True)
         return "ok"
 
+    @staticmethod
+    def _monster_hits(w, q) -> list:
+        """Rooms for a monster named exactly q: where it stands / its set spawn room first (the boss), its lair
+        rooms only when there's nothing better — another monster sharing the name only lairs elsewhere."""
+        try:
+            mons = [m for m in w.search_monsters(q, limit=20) if (m.get("name") or "").strip().lower() == q]
+        except Exception:
+            return []
+        fixed, lairs = [], []
+        for m in mons:
+            for k, how in w.monster_rooms(m["num"]):
+                (lairs if "lair" in (how or "").lower() else fixed).append(k)
+        keys = list(dict.fromkeys(fixed or lairs))
+        return [w.room(k) for k in keys if w.room(k)]
+
     def c_goto(self, s, a):
         if not a:
             return "@goto requires a destination"
@@ -1656,7 +1671,12 @@ class RemoteControl:
         clean = lambda n: re.sub(r"[\s\-+]*\d{1,3}[ /]\d{1,5}\s*$", "", re.sub(r"\s+", " ", (n or "").lower())).strip()
         exact = [(n, k) for n, k in named if clean(n) == q and w.room(k)]
         part = exact or [(n, k) for n, k in named if q in clean(n) and w.room(k)]
-        if part:
+        mon = self._monster_hits(w, q) if len(q) >= 3 else []
+        if mon:
+            # a monster's exact name goes to the monster, not to a place named after it (Dan, 12-13: '@goto
+            # necromancer' walked to a Catacombs room an imported Rooms.md line called "Necromancer")
+            part, hits = [], mon
+        elif part:
             names = list(dict.fromkeys(clean(n) for n, _k in part))
             if len(names) > 1 and not exact:
                 return f"'{a}' matches {len(names)} places: " + ", ".join(n for n in names[:4]) + \

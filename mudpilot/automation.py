@@ -8303,8 +8303,12 @@ class Automation:
             # ending — treating it as the end sent the spell again, which toggled it again: Evolution, 2026-11-01,
             # 5 'swar's for one bat)
         wt = getattr(self, "_wpn_try", None)
-        if wt and time.time() - wt[2] < 5 and re.match(r"^you (?:may not|can ?not|can't|are not (?:strong|able)|"
-                                                        r"don't have|do not have)\b", low):
+        if wt and time.time() - wt[2] < 5 and re.search(r"^you (?:do not|don't) have .+ left unequipped", low):
+            # "You do not have wit left unequipped." = it's in hand already (a second 'eq' after the first worked:
+            # omni party 12-12, a false "Couldn't wield witchwood spear"), not a weapon we can't use
+            self._wpn_try = None
+        elif wt and time.time() - wt[2] < 5 and re.match(r"^you (?:may not|can ?not|can't|are not (?:strong|able)|"
+                                                          r"don't have|do not have)\b", low):
             # the game wouldn't let us wield it (two-hander with a shield on, too weak, class…): not for this one
             self._wpn_failed = getattr(self, "_wpn_failed", set()) | {(wt[0], wt[1])}
             self._wpn_try = None

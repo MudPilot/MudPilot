@@ -57,6 +57,11 @@ b._swap_weapon_for(cw, "copsewight")
 b.note_line("You may not ready a 2-handed weapon with your shield worn!")
 b._cool.pop("weapon_swap", None); sent.clear()
 check(f"refused once: not again ({sent})", not b._swap_weapon_for(cw, "copsewight") and not sent)
+# "You do not have X left unequipped" = already in hand (12-12): not a refusal
+b._wpn_failed = set(); b._cool.pop("weapon_swap", None); sent.clear()
+b._swap_weapon_for(cw, "copsewight")
+b.note_line("You do not have ice left unequipped.")
+check(f"already in hand isn't 'couldn't wield' ({b._wpn_failed})", not b._wpn_failed)
 # switched off
 st.auto_weapon_swap = False; b._wpn_failed = set(); b._cool.pop("weapon_swap", None)
 check("setting off: no swap", not b._swap_weapon_for(cw, "copsewight"))
