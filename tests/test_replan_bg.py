@@ -18,7 +18,7 @@ st.auto_spells = st.auto_bless = st.auto_rest = st.auto_heal = False
 st.check_needed_items = False; st.stop_before_boss = False; st.danger_check = False
 s = Session(st, world_path=os.path.join(here_, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 from mudpilot.automation import Automation as _A
-_A.DEFAULT_PROMPT_AREAS = ()
+_A.DEFAULT_PROMPT_AREAS = (); _A.DEFAULT_PROMPT_MAP_AREAS = ()
 class Tel:
     connected = True
     events = __import__("queue").Queue()

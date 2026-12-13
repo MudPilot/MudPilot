@@ -22,7 +22,7 @@ st.check_needed_items = False; st.stop_before_boss = False; st.danger_check = Fa
 st.locate_cmd = ""                    # a stock board: no 'pro'
 s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 from mudpilot.automation import Automation as _A
-_A.DEFAULT_PROMPT_AREAS = ()
+_A.DEFAULT_PROMPT_AREAS = (); _A.DEFAULT_PROMPT_MAP_AREAS = ()
 b, w, g = s.bot, s.world, s.state
 q = []
 class Tel:

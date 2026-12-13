@@ -18,7 +18,7 @@ st.auto_spells = st.auto_bless = st.auto_rest = st.auto_heal = False
 st.check_needed_items = False; st.stop_before_boss = False; st.danger_check = False
 s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 from mudpilot.automation import Automation as _A
-_A.DEFAULT_PROMPT_AREAS = ()          # this file tests pilot/vortex mechanics, not the default avoid areas
+_A.DEFAULT_PROMPT_AREAS = (); _A.DEFAULT_PROMPT_MAP_AREAS = ()          # this file tests pilot/vortex mechanics, not the default avoid areas
 b, w, g = s.bot, s.world, s.state
 q = []
 class Tel:

@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.108
+- Go to now keeps out of the graveyard beside Blackwood Forest by default, like the Black Wasteland and the Webbed Mine. Almost every Go to into Blackwood used to cut through it; the way round is only a couple of rooms longer. Graveyards on other maps aren't affected. A Go to into the graveyard itself still goes there, and "allow" in Settings → Other → Routing turns this off.
+
 ## 0.8.227.107
 - No phone alerts for an update's restart: for 10 minutes after MudPilot restarts to update, "line dropped", "back in" and "leader gone" alerts are held (for every character in the same install). Deaths, player attacks and hang-ups still come through.
 - No bless goes out while a step is on its way and its room hasn't shown yet (it could break the sneak in front of a monster).

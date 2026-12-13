@@ -5,7 +5,7 @@ from mudpilot import config
 from mudpilot.session import Session
 st = config.Settings(); st.save = lambda: None
 s = Session(st)
-s.bot.DEFAULT_PROMPT_AREAS = ()          # isolate the generic avoid logic (defaults covered by test_default_prompt)
+s.bot.DEFAULT_PROMPT_AREAS = (); s.bot.DEFAULT_PROMPT_MAP_AREAS = ()          # isolate the generic avoid logic (defaults covered by test_default_prompt)
 w = s.world
 ok = True
 def check(n, c):

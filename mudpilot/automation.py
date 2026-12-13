@@ -1279,6 +1279,15 @@ class Automation:
     # more in Settings → Other → Routing; avoid_mode "allow" turns the prompting off.
     DEFAULT_PROMPT_AREAS = ("negative power plane", "black wasteland",
                             "webbed mine")    # Dan: rooms of wraith spiders — too much for a couple of level 45s
+    # the same, on one map only (the name's used elsewhere for safe places). Dan, 12-13: the graveyard beside
+    # Blackwood Forest "gets people killed" — 56 of 60 Go tos from Town Square into Blackwood cut through 15 of its
+    # rooms; the way round is 2 rooms longer
+    DEFAULT_PROMPT_MAP_AREAS = (("graveyard", 17),)
+
+    def _prompt_area_names(self) -> list:
+        """Every built-in prompt area's name (the map-limited ones too) and the character's own avoid names."""
+        return (list(self.DEFAULT_PROMPT_AREAS) + [n for n, _m in self.DEFAULT_PROMPT_MAP_AREAS] +
+                [x.lower() for x in (self.cfg.avoid_names or []) if x.strip()])
 
     NPP_SAFE_LEVEL = 50
 
@@ -1299,13 +1308,16 @@ class Automation:
         (e.g. Negative Power Plane) and listed map/rooms."""
         cfg, w = self.cfg, self.s.world
         npp_ok = self._npp_level_ok()
-        key = (id(w), tuple(cfg.avoid_names or []), tuple(cfg.avoid_rooms or []), npp_ok)
+        key = (id(w), tuple(cfg.avoid_names or []), tuple(cfg.avoid_rooms or []), npp_ok,
+               tuple(self.DEFAULT_PROMPT_AREAS), tuple(self.DEFAULT_PROMPT_MAP_AREAS))
         if getattr(self, "_avoid_key", None) != key:
             names = [n for n in list(self.DEFAULT_PROMPT_AREAS) + [x.lower() for x in (cfg.avoid_names or []) if x.strip()]
                      if not (npp_ok and "negative power plane" in n)]   # (the shipped avoid list has NPP too)
             rooms = set()
             if names:
                 rooms = {k for k, r in w.rooms.items() if any(n in r.name.lower() for n in names)}
+            for n, m in self.DEFAULT_PROMPT_MAP_AREAS:
+                rooms |= {k for k, r in w.rooms.items() if k[0] == m and n in r.name.lower()}
             for t in cfg.avoid_rooms or []:
                 m = re.match(r"^\s*(\d+)\s*/\s*(\d+)", str(t))
                 if m:
@@ -1328,8 +1340,7 @@ class Automation:
         w, adj = self.s.world, {}
         # only the target's own area: the Negative Power Plane touches Black Wasteland, which stays avoided
         tn = (w.room(target).name if w.room(target) else "").lower()
-        names = [n for n in list(self.DEFAULT_PROMPT_AREAS) + [x.lower() for x in (self.cfg.avoid_names or []) if x.strip()]
-                 if n in tn]
+        names = [n for n in self._prompt_area_names() if n in tn]
         area = {k for k in avoid if w.room(k) and (any(n in w.room(k).name.lower() for n in names) if names
                                                     else w.room(k).name.lower() == tn)}
         for k in area:
@@ -1461,7 +1472,7 @@ class Automation:
         15/10025 was "only through Black Wasteland" — there's a 330-step way round it; it's the Webbed Mine that can't
         be avoided — and a Yes walked you through all three). (area name, route through only that one) or None."""
         w = self.s.world
-        names = list(self.DEFAULT_PROMPT_AREAS) + [n.lower() for n in (self.cfg.avoid_names or []) if n.strip()]
+        names = self._prompt_area_names()
         seen, best = [], None
         for ex in thru or ():
             r = w.room(ex.to)
