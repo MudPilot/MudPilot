@@ -124,6 +124,21 @@ class Picker(tk.Toplevel):
         if mode == "goto":
             ttk.Button(b, text="Add a room…", command=self.add_here).pack(side="left", padx=(0, 6))
             self.tree.bind("<Button-3>", self._menu)
+            # Multi Go to (12-13): the rooms you've picked (Ctrl-click several) go on the list; the list's own window
+            # puts them in order and gives each one commands
+            b2 = ttk.Frame(self)
+            b2.pack(fill="x", padx=8, pady=(0, 8), before=b)
+            mb = ttk.Button(b2, text="+ Multi Go to", command=self.add_multi)
+            mb.pack(side="left")
+            ttk.Button(b2, text="Multi Go to list…", command=self.open_multi).pack(side="left", padx=(6, 0))
+            self.multi_note = ttk.Label(b2, text="", style="Muted.TLabel")
+            self.multi_note.pack(side="left", padx=8)
+            try:
+                from .app import Tip
+                Tip(mb, "Add the selected rooms (Ctrl-click several) to the Multi Go to list: walked one after "
+                        "another, with commands to type at each")
+            except Exception:
+                pass
         self.note = ttk.Label(b, text="", style="Muted.TLabel")
         self.note.pack(side="left", padx=8)
         self.bind("<Escape>", lambda ev: self.destroy())
@@ -200,15 +215,58 @@ class Picker(tk.Toplevel):
         self._add_dlg = d
         return d
 
+    def add_multi(self, iids=None):
+        """The selected room / 'outside' rows → the Multi Go to list."""
+        mg = self.s.multigoto
+        mg.load()
+        added = []
+        for iid in iids or self.tree.selection():
+            it = self._items.get(iid)
+            if not it or it[0] not in ("room", "outside"):
+                continue
+            room = tuple(it[1])
+            label = re.sub(r"^\W+", "", self.tree.item(iid, "text")).strip()
+            label = re.sub(r"^outside\s+", "", label, flags=re.I) if it[0] == "outside" else label
+            if not label:
+                r = self.s.world.room(room)
+                label = r.name if r else f"{room[0]}/{room[1]}"
+            mg.add(room, label, outside=it[0] == "outside")
+            added.append(label)
+        if added:
+            try:
+                from . import uilog
+                uilog.you(f"added to Multi Go to: {', '.join(added)}")
+            except Exception:
+                pass
+        try:
+            self.multi_note.configure(text=(f"Added {', '.join(added)} — {len(mg.stops)} stop(s) on the list"
+                                            if added else "Pick a room first (Ctrl-click for several)"))
+        except (tk.TclError, AttributeError):
+            pass
+        return added
+
+    def open_multi(self):
+        from .multigotodlg import open_window
+        open_window(self.app)
+
     def _menu(self, ev):
         iid = self.tree.identify_row(ev.y)
         item = self._items.get(iid)
+        if item and item[0] == "outside":
+            self._select(iid)
+            m = tk.Menu(self, tearoff=0)
+            m.add_command(label="Go", command=self.go)
+            m.add_command(label="Add to Multi Go to", command=lambda: self.add_multi([iid]))
+            m.tk_popup(ev.x_root, ev.y_root)
+            return
         if not item or item[0] != "room":
             return
-        self._select(iid)
+        if iid not in self.tree.selection():
+            self._select(iid)
         key = item[1]
         m = tk.Menu(self, tearoff=0)
         m.add_command(label="Go", command=self.go)
+        m.add_command(label="Add to Multi Go to", command=self.add_multi)
         m.add_command(label="Add to my list as…", command=lambda: self.add_here(key))
         m.add_command(label="Rename…", command=lambda: self._rename(iid, key))
         m.add_command(label="Remove from the list", command=lambda: (self.s.place_remove(key), self.fill()))

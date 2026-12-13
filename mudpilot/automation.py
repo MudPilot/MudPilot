@@ -3569,6 +3569,9 @@ class Automation:
         return True
 
     def stop(self, why="Stopped"):
+        mg = getattr(self.s, "multigoto", None)
+        if mg is not None:
+            mg.note_stop(why)                        # (your Stop ends a Multi Go to too)
         self._route_warn_until = 0
         getattr(self, "holds", {}).pop("route warning", None)
         self._expect_dest = None                     # (a step in flight when stopped: not 'placed by the path' later)
@@ -11257,6 +11260,8 @@ class Automation:
             return
         if self._resend_guard(here, move):
             return
+        if self._item_step_missing(move, now):
+            return
         self._bring_party(step, move, force=party_form)
         self._boat_check(here, move, step)
         self._expect_move()
@@ -11898,6 +11903,37 @@ class Automation:
         self._step_sent_at = now
         return True
 
+    ITEM_USE_RE = re.compile(r"^(?:use|drink|quaff|eat|read)\s+(.+?)\s*$", re.I)
+
+    def _item_use(self, move):
+        """'use potion of levitation' → 'potion of levitation' when it names an item on the map, else None."""
+        m = self.ITEM_USE_RE.match(str(move or "").strip())
+        if not m:
+            return None
+        nm = m.group(1).lower()
+        return nm if nm in getattr(self.s.world, "item_names", {}) else None
+
+    def _item_step_missing(self, move, now) -> bool:
+        """A step that uses up an item (the levitation potion up the waterfall): never take it — or tell the party to —
+        without one in the pack (12-13: the leader had drunk his, said '@party use potion of levitation', the other
+        two floated up and he stayed below: 'You may not cast that spell on an item!'). Re-reads 'i' once first."""
+        item = self._item_use(move)
+        carrying = (self.st.carrying or "").lower()
+        if not item or not carrying or item in re.sub(r"\s+", " ", carrying):
+            self._item_chk = None
+            return False
+        ck = getattr(self, "_item_chk", None)
+        if not ck or ck.get("item") != item or now - ck["t"] > 30:
+            self._item_chk = {"item": item, "t": now}
+            self.send("i")
+            self.status = f"Checking for a {item} before '{move}'"
+            return True
+        if now - ck["t"] < 4:
+            return True
+        self._item_chk = None
+        self.stop(f"Stopped: no {item} left for '{move}' — get one (and one for each member), then Rego")
+        return True
+
     # ---------------------------------------------------------- portals: bring the party through
     def _bring_party(self, step, move, force=False):
         """Followers walk after you on n/e/s/w — but not through 'go portal' / 'dive sinkhole'. Leading:
@@ -11916,7 +11952,10 @@ class Automation:
         r = self.s.world.room(st.room) if st.room else None
         ex = next((e for e in (r.exits.values() if r else []) if e.kind == "text" and e.accepts(m)), None)
         teleport = bool(ex is not None and "(Teleport)" in (ex.etype or ""))
-        if force or teleport or m.lower() in [c.lower() for c in (cfg.party_say_cmds or [])]:
+        item = self._item_use(m)
+        if force or teleport or item or m.lower() in [c.lower() for c in (cfg.party_say_cmds or [])]:
+            # (an item that's used up — the levitation potion: followers never follow it by themselves, and finding
+            #  that out the hard way costs the leader's potion — 12-13)
             # a room command that moves you by magic (dive sinkhole, go vortex): followers don't follow those
             # — 'go path' / 'go hole' / 'go crack' they do — so say it for them first, then check they made it
             self.log(f"Bringing the party through '{m}'")
@@ -11925,7 +11964,7 @@ class Automation:
         else:
             said = False
         self._bring = {"dest": step.dest, "names": members, "t": time.time(), "from": st.room, "cmd": m,
-                       "said": said}
+                       "said": said, "item": item}
 
     def _bring_to_comeback(self, missing) -> bool:
         """Hand members who didn't make it to the comeback: it holds the walk, asks them @where, walks there,
@@ -12003,6 +12042,24 @@ class Automation:
                 self.send(f"/{n} @do {b['cmd']}")
             self.log(f"'{b['cmd']}' broke the party — asked {', '.join(missing)} to come through")
             b["t"] = now                            # give them the full wait from here
+        if b.get("item"):
+            # used up an item to get here (potion up the waterfall): walking back down to fetch them would cost
+            # another potion and leave them stranded again (12-13). Ask each one to use theirs, and wait here
+            if now - b["t"] > 8 and not b.get("pulled"):
+                b["pulled"] = now
+                for n in missing[:5]:
+                    self.send(f"/{n} @do {b['cmd']}")
+                self.log(f"{', '.join(missing)} didn't come up with '{b['cmd']}' — asked them to use theirs; "
+                         f"waiting here (not going back down: that costs another {b['item']})")
+            if now - b["t"] > 45:
+                self._bring = None
+                self.stop(f"Stopped: {', '.join(missing)} didn't come through '{b['cmd']}' — waiting here. Send "
+                          f"them up by hand (each needs a {b['item']}), then Rego")
+                return True
+            self.status = f"Waiting for {', '.join(missing)} to use their {b['item']}"
+            if self.ready("bring_look", 4):
+                self.send("")
+            return True
         if now - b["t"] > 8 and not b.get("broke") and b.get("cmd") and b["cmd"].lower() not in [c.lower() for c in (self.cfg.party_say_cmds or [])]:
             # they didn't follow this one: next time say '@party <cmd>' first; this time go and get them
             self.cfg.party_say_cmds = list(self.cfg.party_say_cmds or []) + [b["cmd"]]

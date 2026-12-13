@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.112
+- **Multi Go to**: a list of stops walked one after another. In the Goto window, pick rooms (Ctrl-click several) and click **+ Multi Go to** (or right-click → Add to Multi Go to); **Multi Go to list…** opens the list. Drag the stops (or Up / Down) into the order you want, tick "Stop next door" for a boss's room, and click a stop to give it commands to type once you're there. A command can have "wait for this text" and a number of tries: it's sent again until that text shows up (for things that don't always work, like perusing a book), and the trip stops and says so if it never does. Fights come first; your Stop ends the trip. The list is kept for next time.
+- Party steps that use up an item (the levitation potion up the waterfall): the leader now always says "@party use …" first so everyone goes up together. If someone doesn't come up, they're asked to use theirs and the leader waits at the top, instead of walking back down to fetch them (which cost the leader's potion and split the party). The leader also checks it still has one before the step, and stops saying so if not, instead of telling everyone else to drink theirs.
+
 ## 0.8.227.111
 - A party Go to no longer refuses with "no shop sells it" when a member really does carry the item. The game drops some telepaths in a burst ("--- Telepath Not Sent ---"), and only the last refused one used to be sent again, so a member's "yes" to @have could get lost. Every refused telepath is now sent again, spaced out. Questions nobody answered are asked a second time before deciding, and a "yes" from the last few minutes counts if the new answer gets lost.
 - The leader doesn't ask @have about an item it handed that member a moment ago. A member who's just been given something ("X just gave you …") reads their pack again before answering.

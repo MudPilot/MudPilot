@@ -83,6 +83,8 @@ class Session:
         self.bosses = BossTracker(self)
         from .bosshunt import BossHunt
         self.bosshunt = BossHunt(self)
+        from .multigoto import MultiGoto
+        self.multigoto = MultiGoto(self)        # Multi Go to: several stops, commands at each (12-13)
         from .gearmodes import GearModes
         self.gearmodes = GearModes(self)
         from .shoptrips import ShopTrips
@@ -1106,6 +1108,11 @@ class Session:
             self.events.tick()
         self.bosses.tick()
         self.bosshunt.tick()
+        try:
+            self.multigoto.tick()
+        except Exception as ex:
+            self.multigoto.run = None
+            self.log(f"Multi Go to stopped ({ex})")
         self.lair_camp.tick()
         self.gearmodes.tick()
         self.trips.tick()
@@ -1731,6 +1738,7 @@ class Session:
             self.log(f"Combat summary: {ex}")
         self._party_sent_used(text)
         self.comeback.feed_line(text)
+        self.multigoto.feed_line(text)
         self.hangup_items.note_line(text)
         self._disband_then_join(text)
         self._late_joiner(text)
