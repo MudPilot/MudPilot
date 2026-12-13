@@ -1730,12 +1730,12 @@ class Automation:
         except Exception:
             return True
 
-    def room_risk(self, room):
+    def room_risk(self, room, hp=None):
         """(% of your max HP this room's lair is expected to take, how many, the worst monster's name) for Preview
         route (Dan, 2026-12-07: "risky rooms based on level/hitpoints") — lair_danger, the same estimate the routing
         uses (your HP, AC/DR, kill speed, the party). None when it's under RISKY_PCT or can't be judged yet."""
         st = self.st
-        hp = st.max_hp or self._weakest_hp() or 0
+        hp = hp or st.max_hp or self._weakest_hp() or 0
         known = st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class
         if not hp or not known:
             return None
@@ -3569,6 +3569,8 @@ class Automation:
         return True
 
     def stop(self, why="Stopped"):
+        self._route_warn_until = 0
+        getattr(self, "holds", {}).pop("route warning", None)
         self._expect_dest = None                     # (a step in flight when stopped: not 'placed by the path' later)
         self._opening_dir = None
         lc = getattr(self.s, "lair_camp", None)
@@ -4817,23 +4819,60 @@ class Automation:
         self.log(f"Heads up: {len(places)} place(s) on the way have monsters that see hidden — Sneak by won't get "
                  f"you past them: {txt}. Preview route… shows them in red")
 
+    ROUTE_WARN_SECS = 10
+
     def _risk_heads_up(self, mp):
+        """Lairs on the way expected to take at least route_danger_pct of the weakest member's max HP (Dan, 12-13:
+        "warn if a route is deemed unsafe for any member of the party. Typical ten second cancel otherwise it
+        proceeds"). The walk waits ROUTE_WARN_SECS on the warning: Cancel stops the Go to, Go now / no answer walks."""
         lim = int(getattr(self.cfg, "route_danger_pct", 60) or 0)
         if not lim:
             return
+        own = self.st.max_hp or 0
+        weak = self._weakest_hp() or own
+        hp = min(h for h in (own, weak) if h) if (own or weak) else 0
+        who = self._weakest_name() if weak and (not own or weak < own) else None
+        whose = f"{who}'s" if who else "your"
         w, out, seen = self.s.world, [], set()
         for stp in mp.steps or []:
             k = tuple(stp.room) if getattr(stp, "room", None) else None
             if not k or k in seen:
                 continue
             seen.add(k)
-            rk = self.room_risk(k)
+            rk = self.room_risk(k, hp=hp)
             if rk and rk[0] >= lim:
                 r = w.room(k)
-                out.append(f"{r.name if r else k} {k[0]}/{k[1]} ({rk[1]} × {rk[2]}, ~{rk[0]}% of your HP)")
-        if out:
-            self.log(f"Heads up: {len(out)} dangerous lair(s) on the way that couldn't be routed round: "
-                     + "; ".join(out[:4]) + (" …" if len(out) > 4 else "") + ". Preview route… shows them in red")
+                out.append(f"{r.name if r else k} {k[0]}/{k[1]} ({rk[1]} × {rk[2]}, ~{rk[0]}% of {whose} HP)")
+        if not out:
+            return
+        msg = (f"{len(out)} dangerous lair(s) on the way" + (f" for {who}" if who else "") + ": "
+               + "; ".join(out[:4]) + (" …" if len(out) > 4 else ""))
+        self.log(f"Heads up: {msg}. Preview route… shows them in red")
+        end = tuple(mp.steps[-1].room) if mp.steps and getattr(mp.steps[-1], "room", None) else None
+        wk, now = (end, frozenset(seen)), time.time()
+        last = getattr(self, "_route_warned", None)
+        if last and last[0] == end and now - last[1] < 600:
+            return                      # (a re-plan of the same Go to: warned once already)
+        self._route_warned = (end, now)
+        ui = getattr(self.s, "on_route_warn", None)
+        if ui is None or self.hurrying() or self._rushing():
+            return
+        self.hold("route warning", f"dangerous route — {self.ROUTE_WARN_SECS} s to cancel")
+        self._route_warn_until = time.time() + self.ROUTE_WARN_SECS
+        try:
+            ui(msg, self.ROUTE_WARN_SECS)
+        except Exception:
+            self._route_warn_until = 0
+            self.release("route warning")
+
+    def route_warn_answer(self, go: bool):
+        """The route warning's buttons (or its timer): Go now / no answer → walk on; Cancel → stop the Go to."""
+        if not getattr(self, "_route_warn_until", 0):
+            return
+        self._route_warn_until = 0
+        self.release("route warning")
+        if not go:
+            self.stop("Stopped: you cancelled the Go to at the dangerous-route warning")
 
     def _sneak_mode(self) -> bool:
         """Sneaking by: leading with Sneak by on, or following a leader that's sneaking by (or with our own auto-sneak)."""
@@ -10590,6 +10629,9 @@ class Automation:
         if getattr(self, "_drift_release_at", 0) and now >= self._drift_release_at:
             self._drift_release_at = 0
             self.release("drift")
+        if getattr(self, "_route_warn_until", 0) and now >= self._route_warn_until:
+            self.log("Route warning: not cancelled — walking on")
+            self.route_warn_answer(True)        # (the window's timer missed it: no answer = go)
         if getattr(self, "_member_down_until", 0) and now >= self._member_down_until:
             self._member_down_until = 0
             self.release("member down")

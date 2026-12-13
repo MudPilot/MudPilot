@@ -4681,6 +4681,7 @@ Good to know
         e.bind("<Return>", lambda ev: self._boss_track())
         self.s.bosses.on_change = lambda: self.root.after(0, self.refresh_bosses)
         self.s.on_alert = lambda msg: self.root.after(0, self._alert, msg)
+        self.s.on_route_warn = lambda msg, secs: self.root.after(0, self._route_warn, msg, secs)
         self.s.on_no_route = lambda msg: self.root.after(0, lambda: messagebox.showinfo(
             "No route", msg.replace(" — blocked by ", "\n\nBlocked by:\n• ").replace("; the ", "\n• the "),
             parent=self.root))
@@ -7776,6 +7777,59 @@ Good to know
         return self._timed_yesno(f"The short way goes through {area}.\n\nYes = take {area} ({short} steps)\n"
                                  f"No = the safe way round ({scenic} steps, {scenic - short} more)",
                                  "No answer → the safe way round")
+
+    def _route_warn(self, msg, secs):
+        """A Go to whose way has lairs dangerous for someone in the party (Dan, 12-13): the walk waits here — Cancel
+        stops it (route round by hand), Go now or no answer walks on. Not modal: the window stays usable."""
+        bot = self.s.bot
+        old = getattr(self, "_route_warn_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.destroy()
+        except Exception:
+            pass
+        d = tk.Toplevel(self.root)
+        self._route_warn_win = d
+        d.title("MudPilot — dangerous route")
+        d.configure(background=PANEL)
+        d.transient(self.root)
+        d.attributes("-topmost", True)
+        fr = ttk.Frame(d, padding=14)
+        fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text=f"This Go to passes {msg}.\n\nCancel to stop and route round it yourself.",
+                  justify="left", wraplength=440).pack(anchor="w")
+        left = ttk.Label(fr, text="", style="Muted.TLabel")
+        left.pack(anchor="w", pady=(8, 0))
+        n = {"t": int(secs)}
+
+        def done(go, timed=False):
+            if not timed:
+                self.s.log(f"Route warning: you clicked {'Go now' if go else 'Cancel'}")
+            bot.route_warn_answer(go)
+            try:
+                d.destroy()
+            except Exception:
+                pass
+        b = ttk.Frame(fr)
+        b.pack(fill="x", pady=(10, 0))
+        ttk.Button(b, text="Go now", command=lambda: done(True)).pack(side="right", padx=(6, 0))
+        ttk.Button(b, text="Cancel", style="Accent.TButton", command=lambda: done(False)).pack(side="right")
+        d.protocol("WM_DELETE_WINDOW", lambda: done(True))
+
+        def tick():
+            if not d.winfo_exists():
+                return
+            if not getattr(bot, "_route_warn_until", 0):
+                d.destroy()                 # (stopped / answered elsewhere)
+                return
+            if n["t"] <= 0:
+                self.s.log("Route warning: not cancelled — walking on")
+                done(True, True)
+                return
+            left.configure(text=f"Walking on in {n['t']} s")
+            n["t"] -= 1
+            d.after(1000, tick)
+        tick()
 
     def _timed_yesno(self, text, timeout_note, secs=None) -> bool:
         """Yes / No that answers No by itself after a few seconds."""
