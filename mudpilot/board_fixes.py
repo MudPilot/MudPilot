@@ -119,6 +119,10 @@ def prefer_via(world, start, route, route_fn):
 # exits MME doesn't have: (room, dir) → (to, raw MME-style suffix, item every walker uses up on the way)
 # Dan, 2026-10-28: into the Necromancer's catacombs — drink a potion of levitation in Mossy Cave, Waterfall
 ADD_EXITS = {((3, 1), "U"): ((9, 1009), "(Text: use potion of levitation)", 992)}
+# the ones that are the plain game's, not Paradigm's: added on any board whose map has these rooms by these names
+# (Dan, 12-13: Miserable on another BBS's stock map — "No walkable route… MME's map has no way into that area" to the
+# Necromancer, because the levitation step was only added on Paradigm)
+STOCK_EXITS = {((3, 1), "U"): ("Mossy Cave, Waterfall", "Waterfall, Dirt Path")}
 
 # rooms nobody attacks in, walking or following (Dan, 2026-12-08): the jungle's snake pit, Abandoned Temple hallway —
 # it spawns up to 3 snakes a round, you'll never clear it, and every walk to the far side has to go through. Run
@@ -164,6 +168,7 @@ def apply(world, realm=None) -> int:
         world.segments, world.room_tasks, world.seg_progress = [], {}, {}
         world.segment_exits, world.shut_doors, world.carry_exits = set(), set(), {}
         world.timed_doors = set()
+        _add_exits(world, stock_only=True)
         return 0
     ok = []
     for seg in SEGMENTS:
@@ -196,22 +201,32 @@ def apply(world, realm=None) -> int:
     world.shut_doors = {id(e) for (m, n), r in world.rooms.items() if m == mp and lo <= n <= hi
                         for e in r.exits.values()
                         if e.kind == "door" and "1000 picklocks" in (e.etype or "").lower() and id(e) not in opens}
-    from .worlddb import parse_exit
     world.carry_exits = {}
-    for (room, d), (to, raw, item) in ADD_EXITS.items():
-        r = world.rooms.get(room)
-        if r is None or to not in world.rooms:
-            continue
-        e = r.exits.get(d)
-        if e is None:
-            e = r.exits[d] = parse_exit(d, f"{to[0]}/{to[1]} {raw}")
-        if e is not None and e.to == to and item:
-            world.carry_exits[id(e)] = item
+    _add_exits(world)
     for (room, d), cmds in EXIT_ACTIONS.items():
         e = world.rooms.get(room).exits.get(d) if world.rooms.get(room) else None
         for a in (getattr(e, "actions", None) or []):
             a["cmds"] = list(cmds)
     return len(ok)
+
+
+def _add_exits(world, stock_only=False):
+    """ADD_EXITS onto this map. stock_only (not Paradigm): only STOCK_EXITS, and only where both rooms carry the
+    names they have in the plain game's map."""
+    from .worlddb import parse_exit
+    for (room, d), (to, raw, item) in ADD_EXITS.items():
+        r = world.rooms.get(room)
+        if r is None or to not in world.rooms:
+            continue
+        if stock_only:
+            names = STOCK_EXITS.get((room, d))
+            if not names or (r.name, world.rooms[to].name) != names:
+                continue
+        e = r.exits.get(d)
+        if e is None:
+            e = r.exits[d] = parse_exit(d, f"{to[0]}/{to[1]} {raw}")
+        if e is not None and e.to == to and item:
+            world.carry_exits[id(e)] = item
 
 
 def note_move(world, frm, to):

@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.110
+- Go to the Necromancer's catacombs works on other boards that use the plain game's map, not only one. The levitation-potion step up from Mossy Cave, Waterfall was added on that one board alone, so everywhere else Go to said MME's map had no way in. It's now added on any map with those rooms (the potion, titanium fork and quartz rod are still needed).
+
 ## 0.8.227.109
 - Dangerous-route warning: when a Go to's way passes lairs too dangerous for anyone in the party (measured on the weakest member's HP), a warning names them and the walk waits 10 seconds. Cancel stops the trip so you can route round it yourself; Go now or no answer walks on. A re-planned trip isn't warned twice, and timed walks (pyramid timer, lever gates) aren't held.
 
