@@ -30,7 +30,7 @@ g.set_room((6, 924)); g.level, g.enc = 21, None
 b.note_line("1 silver drops to the ground.")
 check(f"silver noble 'get' off: no 'get silver' ({sent})", not any("silver" in c for c in sent))
 sent.clear(); b.note_line("3 gold drop to the ground.")
-check(f"gold still grabbed at once ({sent})", sent == ["g g"])
+check(f"gold still grabbed at once, by its full name ({sent})", sent == ["g gold crown"])
 cfg.cash_rules["silver noble"]["get"] = True; cfg.cash_rules["silver noble"]["skip_at"] = 0
 sent.clear(); b._cool.pop("fast_coin_silver", None); b.note_line("1 silver drops to the ground.")
 check(f"silver wanted: 'get silver' ({sent})", sent == ["get silver"])

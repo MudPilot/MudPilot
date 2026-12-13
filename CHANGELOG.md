@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.105
+- Sneak by with a party member who isn't sneaking (seen walking in 3 times in 2 minutes): the monsters see the party anyway, so it fights like combat on.
+- A backstab that's still to land isn't thrown away by a bless or an attack sent in the same round: they wait until it lands (a heal under half HP still goes).
+- While sneaking, blesses and gear swaps wait for the next kill (both end a sneak); under half HP they go at once.
+- Show my damage at the end of each round: the round that kills the monster gets its line right under *Combat Off*, not after the look and the pick-ups.
+- **Grabbing gold takes only gold.** When gold crowns hit the floor MudPilot sent `g g`, which takes whatever item
+  starts with "g". If another player got the gold first, it picked up trash instead. It now sends `g gold crown`.
+
 ## 0.8.227.104
 - **Quest flags on boards other than Paradigm.** On a board whose `abil` lists quest flags (Omniverse does), party
   members read theirs again when the leader asks or right after a quest step. Before, they read them once a session,

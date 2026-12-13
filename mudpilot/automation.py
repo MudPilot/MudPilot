@@ -245,6 +245,10 @@ class Automation:
             return
         w = (cmd or "").split()
         sp_ = self._cmd_spell(cmd, w)
+        if (sp_ or (w and w[0].lower() in COMBAT_WORDS)) and not self.BS_RE.match(cmd or "") and self._bs_holds(cmd):
+            return
+        if w and w[0].lower() in ("eq", "equip", "wear", "wield", "rem", "remove") and self._sneak_holds_gear(cmd):
+            return
         if sp_ and not late_ok and self._late_round(cmd, sp_):
             return
         if sp_:
@@ -259,7 +263,7 @@ class Automation:
             if w[0].lower() in ("st", "stat"):
                 self._st_tx_at = time.time()          # (a bless cast after this: the answer shows the old one — _st_stale)
             if w[0].lower() in ("get", "g", "drop", "hide", "stash", "deposit", "withdraw") and (
-                    self.COIN_WORD_RE.search(cmd) or cmd.strip().lower() == "g g"):
+                    self.COIN_WORD_RE.search(cmd) or cmd.strip().lower() in ("g g", "g gold crown")):
                 self._coin_cmd_at = time.time()       # coins carried change when it's answered (drop_unwanted waits)
         self.s.send(cmd, from_bot=True)
 
@@ -4829,6 +4833,20 @@ class Automation:
             return mf[0]
         return mf[0] if mf[2] == st.room else None
 
+    def _loud_member(self):
+        """A party member walking in seen — 3 times in the last 2 minutes — isn't sneaking (Dan, 12-12: a ranger
+        sneaking by with a cleric that walked in 491 times — the monsters see the party anyway, so sneak by fights
+        everything, like combat on). One failed sneak now and then isn't enough."""
+        st = self.st
+        party = {n.lower() for n in (st.party or {})}
+        me = (self.cfg.my_name or "").lower()
+        now = time.time()
+        for who, ts in (getattr(st, "member_loud", None) or {}).items():
+            if who.lower() != me and (not party or who.lower() in party) and \
+                    sum(1 for x in ts if now - x < 120) >= 3:
+                return next((n for n in (st.party or {}) if n.lower() == who.lower()), who.capitalize())
+        return None
+
     def _member_broke(self):
         """A party member whose sneak broke in this room in the last 30 s ('You notice X sneak…'), else None."""
         sb = getattr(self, "_sneak_broke", None)
@@ -4916,6 +4934,8 @@ class Automation:
         names = ", ".join(sorted({sh for sh, _r in mobs}))
         if being_hit:
             why = "being attacked"
+        elif self._loud_member():
+            why = f"{self._loud_member()} isn't sneaking (walks in seen) — the party can't sneak by"
         elif self._member_broke():
             why = f"{self._member_broke()}'s sneak broke (noticed sneaking in)"
         elif self._member_fighting():
@@ -5669,6 +5689,36 @@ class Automation:
         self._bs_rearm = 0
         if self._bs_unswap():
             self.log("Backstabs off — your usual weapon back on")
+
+    def _sneak_holds_gear(self, cmd) -> bool:
+        """Swapping gear ends a sneak (Dan, 12-12): while sneaking out of a fight, gear changes wait for the next kill
+        (the fight ends the sneak anyway). Under half HP they go — a regen swap or a heal item can't wait."""
+        st = self.st
+        if not st.sneaking or st.in_combat:
+            return False
+        if st.max_hp and st.hp_pct() < 50:
+            return False
+        if getattr(self, "_sneak_gear_said", None) != st.room:
+            self._sneak_gear_said = st.room
+            self.log(f"Sneaking — holding '{cmd}' till the next kill (changing gear ends a sneak)")
+        return True
+
+    def _bs_holds(self, cmd) -> bool:
+        """A spell or an attack while our backstab is still to land throws it away (12-12, a ranger's report "bless
+        interrupted bs": 'bs tunnel horror' → 'grze' → *Combat Off*; then 'bs' again → 'a tunnel horror' → lost again).
+        Held — it goes out on a later tick — unless we're under half HP (a heal can't wait)."""
+        try:
+            if not self._bs_pending():
+                return False
+        except Exception:
+            return False
+        st = self.st
+        if st.max_hp and st.hp_pct() < 50:
+            return False
+        if getattr(self, "_bs_hold_said", None) != getattr(self, "_bs_wait", None):
+            self._bs_hold_said = getattr(self, "_bs_wait", None)
+            self.log(f"Backstab still to land — holding '{cmd}' till it does")
+        return True
 
     def _bs_pending(self, now=None) -> bool:
         """Our own backstab is still to land (sent, or started the fight, under a round and a second ago). Walking on
@@ -7332,6 +7382,11 @@ class Automation:
             return False
         if st.view and st.view.monsters:
             return True
+        if st.max_hp and st.hp_pct() >= 50:
+            # (Dan, 12-12: "blessing does break sneak, as does swapping gear… only do that when a monster dies, before
+            #  trying to sneak and exit the room" — while sneaking, none at all: after a kill the fight has ended the
+            #  sneak anyway, the room's clear, and blesses go before the walker's next 'sn')
+            return True
         # a step's gone out and its room isn't in yet: what's there is unknown (12-08 report: 'nw', "Sneaking...",
         # then 'dfav' before the room came in — a hill giant shaman and a war dog, and the sneak was gone)
         ms = getattr(st, "move_sent_at", 0)
@@ -7714,12 +7769,14 @@ class Automation:
 
     COIN_DROP_RE = re.compile(r"(?:^|\]:\s*)(\d+) (runic|platinum|gold|silver|copper)\b[\w ]* drops? to the ground\.",
                               re.I)
-    FAST_COIN_CMD = {"gold": "g g"}             # (Dan: "if mudpilot sees gold hit the ground g g will grab it all")
+    FAST_COIN_CMD = {"gold": "g gold crown"}    # (Dan: "if mudpilot sees gold hit the ground g g will grab it all")
+    # (12-12, Dan: 'g g' picks up trash when another player got the gold first — it takes whatever starts with g.
+    #  "g gold crown" only ever takes the coins — plain "gold" could still match a golden lion key)
 
     def _fast_coin(self, text):
         """Grimor, 2026-12-09 (vs a MegaMUD partner): "pick up gold after combat is too slow… eliminate enter/return
         sent in between mob death and get". The drop line itself says coins are there — grab them at once, before
-        the look; the look-and-get afterwards finds nothing left (or what the 'g g' didn't take)."""
+        the look; the look-and-get afterwards finds nothing left (or what the "g gold crown" didn't take)."""
         m = self.COIN_DROP_RE.search(text)
         if not m:
             return

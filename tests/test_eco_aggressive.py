@@ -75,5 +75,24 @@ try:
     os.remove(b._aggr_file())
 except OSError:
     pass
+
+# the 14:45 report's screen ("wouldn't attack"): fighting a dark paladin, two dark cultists lunge at us; the paladin dies,
+# *Combat Off* — the cultists are still here and must not be walked past
+cult = dict(w.monster_names.get("large dark cultist") or {"name": "large dark cultist", "exp": 100})
+pal = dict(w.monster_names.get("small dark paladin") or {"name": "small dark paladin", "exp": 100})
+for r in (cult, pal):
+    r["attack_data"] = {}
+room2 = (1, 1461)
+g.candidates = [room2]
+g.view = RoomView("Dark Cavern", ["northeast", "southwest"])
+g.view.monsters = [("small dark paladin", pal), ("large dark cultist", cult)]
+b.send("a small dark paladin")
+b.note_line("You lash small dark paladin for 26 damage!")
+b.note_line("The large dark cultist lunges at you with their shortsword!")
+g.view.monsters = [("large dark cultist", cult)]
+b.note_line("*Combat Off*")
+b._eco_said = None
+kept = [sh for sh, _r in b._eco_filter(list(g.view.monsters))]
+check(f"report case: the cultist that lunged at us is fought after the paladin dies ({kept})", kept == ["large dark cultist"])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

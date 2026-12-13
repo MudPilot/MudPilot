@@ -962,6 +962,12 @@ class Session:
                 self._probe_at = 0
                 for segs in self.ansi.feed(data):
                     self._line(segs)
+                    if getattr(self, "_round_note_now", False):
+                        # the killing round's '» Round:' line right under its *Combat Off* — not after the look and
+                        # the pick-ups that come in the same burst (12-12 report: "printing too late for killing rounds")
+                        self._round_note_now = False
+                        if getattr(self.settings, "show_round_damage", False):
+                            self._round_note(time.time())
                 while self.ansi.screen.replies:      # a terminal's answers (ESC[6n cursor position — BBS logon checks)
                     self.telnet.send_raw(self.ansi.screen.replies.pop(0).encode("ascii"))
                 if self.ansi.clear_requested:
@@ -1712,6 +1718,8 @@ class Session:
         self.spelltune.feed_line(text)
         try:
             self.combatlog.feed_line(text)
+            if text.strip().lower().startswith("*combat off*"):
+                self._round_note_now = True
         except Exception as ex:
             self.log(f"Combat summary: {ex}")
         self._party_sent_used(text)

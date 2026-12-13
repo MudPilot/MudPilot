@@ -156,8 +156,9 @@ class CombatLog:
             r = getattr(self, "_note_round", None)
             if r is not None and now - r["last"] > ROUND_GAP:
                 self._note_round = r = None     # long gone (setting was off, or already past): don't show it late
-        if not r or now - r["last"] < self.NOTE_AFTER:
-            return None
+        if not r or (now - r["last"] < self.NOTE_AFTER and r is not getattr(self, "_note_round", None)):
+            return None                     # (a round *Combat Off* closed is over now: no half-second wait — 12-12
+            #  report: the killing round's line came several lines late, after the look and the gold pickup)
         sig = (r["done"], r["taken"], r.get("hits", 0), r.get("misses", 0))
         if r.get("noted") == sig or not (r["done"] or r.get("hits") or r.get("misses")):
             return None                     # (only monsters swinging at you: not your round)

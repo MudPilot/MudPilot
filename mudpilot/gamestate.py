@@ -1101,6 +1101,13 @@ class GameState:
                 if way:
                     self.member_moves = dict(getattr(self, "member_moves", None) or {})
                     self.member_moves[who] = (time.time(), way)
+                if way == "in" and re.search(r"\b(?:walks|wanders|runs|stomps|marches|strolls|limps|crawls|flies|"
+                                             r"swims|moves|scuttles|lumbers)\b", low):
+                    # seen coming in: not sneaking (a sneaker's arrival shows nothing) — automation's sneak by
+                    # reads this (Dan, 12-12: dragging a non-sneaker, sneak by is just combat on)
+                    self.member_loud = dict(getattr(self, "member_loud", None) or {})
+                    self.member_loud[who] = [x for x in self.member_loud.get(who, []) if time.time() - x < 120] + \
+                        [time.time()]
             self._event("arrival", text)
         self._unseen_monster(text.strip())
         mn = NOT_HERE_RE.search(text)

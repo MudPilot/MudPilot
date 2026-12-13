@@ -25,8 +25,9 @@ for ln in ("The large dire wolf bites you for 3 damage!", "Grimor clobbers dire 
     cl.feed_line(ln)
 now = time.time()
 check("round closed by *Combat Off*", cl._round is None)
-check("not yet: half a second after the last line", cl.round_note(now) is None)
-s._round_note(now + 0.6)
+# (12-12, 0.8.227.104 report: "printing too late for killing rounds" — a round *Combat Off* closed is over: no
+#  half-second wait, and the session shows it right under the *Combat Off* line, before the look in the same burst)
+s._round_note(now)
 check(f"the killing round gets its line ({shown})", shown == ["» Round: 100 damage · 1 hit (1 crit) · took 3"])
 s._round_note(now + 1.0)
 check("only once", len(shown) == 1)
@@ -46,5 +47,22 @@ cl.feed_line("You whip the orc for 60 damage!")
 cl.feed_line("*Combat Off*")
 s._round_note(time.time() + 10)
 check(f"stale closed round: nothing ({shown})", not shown)
+# the whole burst through the session: the line comes right after *Combat Off*, before the room look
+order = []
+s.on_line = lambda segs: None
+s._round_note = (lambda f: (lambda now: order.append(("note", f(now)))))(lambda now: s.combatlog.round_note(now))
+from mudpilot.ansi import plain
+burst = ("You surprise loose an arrow and strike fierce wererat for 427 damage!\r\n"
+         "The wererat squeals in agony, and dies!\r\n*Combat Off*\r\nDragon's Teeth Hills, Lookout\r\n"
+         "Also here: Grimor.\r\nObvious exits: north, east\r\n")
+for segs in s.ansi.feed(burst):
+    s._line(segs)
+    order.append(("line", plain(segs).strip()))
+    if getattr(s, "_round_note_now", False):     # (what Session.poll does after each line)
+        s._round_note_now = False
+        s._round_note(time.time())
+i_off = order.index(("line", "*Combat Off*"))
+check(f"right under *Combat Off*, before the look ({order[i_off:i_off + 2]})",
+      order[i_off + 1][0] == "note" and (order[i_off + 1][1] or "").startswith("» Round: 427 damage"))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

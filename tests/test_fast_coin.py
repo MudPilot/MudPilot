@@ -18,7 +18,7 @@ b.send = lambda c, *a, **k: sent.append(c)
 g.set_room((1, 866)); g.level, g.enc = 30, None
 cfg.loot_cash = True
 b.note_line("[HP=198/198,MA=94/94]: 1 gold drops to the ground.")
-check(f"gold hits the ground: 'g g' at once ({sent})", sent == ["g g"])
+check(f"gold hits the ground: 'g gold crown' at once — never 'g g', which takes trash ({sent})", sent == ["g gold crown"])
 sent.clear(); b.note_line("1 gold drops to the ground.")
 check("…not twice in the same second", sent == [])
 sent.clear(); cfg.loot_cash = False; b._ready = {}
