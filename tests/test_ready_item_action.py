@@ -40,6 +40,12 @@ check("a key is used from the pack", itemspells.ready_use(w, "use lion key w", i
 check("an item we don't carry: as written", itemspells.ready_use(w, "use sceptre north", inv) is None)
 check("'#etc' item spells still expand", itemspells.expand(w, "#zz", inv) is None)
 
+# 'aim fork', not 'use fork' (Dan tried them all) — on every board
+ex_ = w.room((9, 1034)).exits.get("W") if w.room((9, 1034)) else None
+if ex_ is not None and ex_.action_cmds():
+    check(f"the Catacombs fork wall: 'aim fork west' ({ex_.action_cmds()})", ex_.action_cmds() == ["aim fork west"])
+    r_ = itemspells.ready_use(w, ex_.action_cmds()[0], inv)
+    check(f"…equipped first ({r_})", r_ and r_[0] == "eq titanium fork" and r_[1] == "aim titanium fork west")
 b = s.bot
 b.note_line("You must have that item readied to use it!")
 check("'not readied' noted and the pack re-read", time.time() - getattr(b, "_unready_at", 0) < 2

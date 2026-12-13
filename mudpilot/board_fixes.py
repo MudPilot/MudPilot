@@ -159,11 +159,29 @@ def is_paradigm(world, realm=None) -> bool:
     return realm == "paradigm" or "paradigm" in str(getattr(world, "source", "") or "").lower()
 
 
+# the wording an item's exit action really takes, on every board: MME lists 'use fork west, use titanium fork west,
+# aim fork west' for the Catacombs walls; only 'aim fork west' does it (Dan, 12-13, tried them all)
+ITEM_VERBS = {983: "aim"}       # titanium fork
+
+
+def _item_verbs(world):
+    for r in world.rooms.values():
+        for e in r.exits.values():
+            for a in (getattr(e, "actions", None) or []):
+                v = ITEM_VERBS.get(a.get("item"))
+                cm = a.get("cmds") or []
+                if v and cm and not cm[0].lower().startswith(v + " "):
+                    pref = [c for c in cm if c.lower().startswith(v + " ")]
+                    if pref:
+                        a["cmds"] = pref + [c for c in cm if c not in pref]
+
+
 def apply(world, realm=None) -> int:
     """Check each segment against this map; keep the ones that fit. Returns how many apply.
     realm: lair_camp.realm_of(session) — not Paradigm (and not Paradigm's MME data): nothing applies."""
     world.paradigm = is_paradigm(world, realm)
     _door_actions(world)
+    _item_verbs(world)
     if not world.paradigm:
         world.segments, world.room_tasks, world.seg_progress = [], {}, {}
         world.segment_exits, world.shut_doors, world.carry_exits = set(), set(), {}

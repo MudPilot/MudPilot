@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.114
+- The Catacombs walls on the way to the necromancer: the titanium fork's command is "aim fork <direction>" ("You aim the fork at the western wall… The wall explodes in a shower of rubble!"). MME lists "use fork" first, which does nothing, so Go to never got past the first wall. MudPilot now aims the fork, on every board.
+
 ## 0.8.227.113
 - Multi Go to: **Back to my loop when done** — tick it, start a Multi Go to while you're looping (say, off to kill two or three bosses), and when the last stop's done it walks back to that loop and carries on looping. With no loop running it goes back to the last loop you ran.
 - Multi Go to: **Repeat when done** — the trip starts again from the first stop after the last one, round after round, until you Stop. Both options are saved with the list.
