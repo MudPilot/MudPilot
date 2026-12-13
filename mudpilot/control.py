@@ -230,6 +230,12 @@ class ControlBox:
             self.s.log("Control folder: restart asked for — stopping at a safe moment")
         st, bot = self.s.state, self.s.bot
         busy = st.in_combat or (getattr(bot, "in_deadly", None) and bot.in_deadly())
+        if not busy and self._hostile_here(st, bot) and now - self._asked_at < SAFE_WAIT_MAX:
+            # (report 12-13: an update closed out of combat with a hostile monster in the room — the relog walks
+            #  back in next to it. Out of combat isn't a safe moment while something here would fight us)
+            if self.ready_note():
+                self.s.log("Control folder: restart waits till there's no hostile monster in the room")
+            return
         if busy and now - self._asked_at < SAFE_WAIT_MAX:
             return
         try:
@@ -269,6 +275,16 @@ class ControlBox:
         self.s.log("Control folder: closing for a restart")
         if self.on_restart:
             self.on_restart()
+
+    @staticmethod
+    def _hostile_here(st, bot) -> bool:
+        """A monster we'd fight (bot.hostile) is in the room — not one that can't be killed."""
+        try:
+            mons = (st.view.monsters if st.view else None) or []
+            unk = getattr(bot, "_unkillable", None)
+            return any(rec and bot.hostile(rec) and not (unk and unk(rec)) for _sh, rec in mons)
+        except Exception:
+            return False
 
     @staticmethod
     def _for_someone_else(req) -> bool:

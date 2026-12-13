@@ -208,7 +208,12 @@ class RemoteControl:
     # what you carry changed since the last 'i' (someone handed you something, you picked up / bought / gave / dropped)
     INV_CHANGE_RE = re.compile(r"^\w+ gives you\b|^\w+ (?:just )?(?:hands|gave) you\b|^you (?:took|picked up|get|got|drop(?:ped)?|"
                                r"give|gave|bought|just bought|sold|just sold|receive[ds]?|are now wearing|have removed|"
-                               r"remove[ds]?|hid|stash)\b", re.I)
+                               r"remove[ds]?|hid|stash)\b"
+                               # an NPC selling or handing something over: the alchemist's "Here's one. That will be
+                               # 100 gold, please." is all you see when 'ask alchemist potion' buys a potion of
+                               # levitation (12-13: the party had 4-5 each and still answered @have "no")
+                               r"|\bthat will be \d+ \w+(?: \w+)?,? please\b|^(?:the )?[\w' -]+ (?:says, )?\"?here'?s (?:one|your)\b",
+                               re.I)
 
     def feed_line(self, text: str) -> bool:
         """Returns True if the line was a remote command we handled."""
@@ -1618,6 +1623,9 @@ class RemoteControl:
                 if md:
                     # the party's trap-disarmer: report back when it's done (Dan, 2026-11-01)
                     self.s.bot._disarm_for = {"who": s, "dir": md.group(1).lower(), "t": time.time()}
+                # whatever the leader had me do (ask an NPC, buy, use, give…) may have changed what I carry: the next
+                # @have reads 'i' first instead of answering from the old list (12-13)
+                self._inv_dirty = True
                 self.s.send(part.strip(), from_bot=True)
         return "ok"
 

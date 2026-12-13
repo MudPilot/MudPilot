@@ -4928,7 +4928,9 @@ class Automation:
         me = (self.cfg.my_name or "").lower()
         now = time.time()
         for who, ts in (getattr(st, "member_loud", None) or {}).items():
-            if who.lower() != me and (not party or who.lower() in party) and \
+            # (report 12-13: solo after the party broke, an old record of Revolution walking in kept sneak by
+            #  fighting — "Revolution isn't sneaking" with nobody else there. Only someone in the party now counts)
+            if who.lower() != me and who.lower() in party and \
                     sum(1 for x in ts if now - x < 120) >= 3:
                 return next((n for n in (st.party or {}) if n.lower() == who.lower()), who.capitalize())
         return None
@@ -13662,7 +13664,9 @@ class Automation:
         if not why and st.max_hp and st.hp_pct() < 90:
             self._danger_hp = max(getattr(self, "_danger_hp", 0) or 0, 90)
             why = "resting up"
-        if not why:
+        if not why and not self._bless_keeps_sneak():
+            # (report 12-13: sneaking, buffs_tick never casts a bless — it would end the sneak — so "blessing (pilg,
+            #  apaw, grze)" stood outside Yeshuz for the whole wait with nothing going out)
             due = [b.get("cast") for b in (cfg.buffs or []) if b.get("enabled", True) and b.get("cast")
                    and self.buff_status(b)[0] and not self._not_my_spell(b)]
             if due:

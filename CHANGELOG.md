@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.122
+- Party members answered "@have" from the inventory they read before buying something from an NPC (the shop line is just "Here's one. That will be 100 gold, please."), so a party carrying several levitation potions each kept being sent back to the shop for more. Members now re-read their inventory after anything the leader has them do, or after an NPC sale, before answering.
+- Sneaking up to a boss: the stop outside its room no longer waits on blesses. While you're sneaking a bless never goes out (it would end the sneak), so "Outside …: blessing" just stood there for the whole wait with nothing being cast.
+- An update or restart now waits while a hostile monster is in the room, not only while you're fighting (at most 2 minutes, as before). It used to close the moment combat was off and log back in next to the monster.
+- Sneak by on your own: a member of an earlier party who'd walked in seen no longer counts. After the party broke it still said "<member> isn't sneaking — the party can't sneak by" and attacked everything with nobody else there.
+
 ## 0.8.227.121
 - A party could sit "resting" at full HP and mana until you pressed Stop. Resting together counted any member marked resting in 'par' — but a full member is only sitting because the leader is, and the leader was sitting because they were. Now a member who's already full doesn't count as resting, so everyone gets up.
 
