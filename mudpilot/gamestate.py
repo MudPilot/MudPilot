@@ -1239,6 +1239,15 @@ class GameState:
                 self._instant_spawns(self.view)
                 self.view_seq += 1
                 self._emit_room()
+                return
+        if (e is None or e[0] in ("look", "move")) and (self.view is None or self.view.name != label):
+            # (Dan, 12-12: Miserable logged back in to a dark Catacombs room and stood there 45 min — a look's
+            #  "very dark" answer, or one with nothing queued (just logged in), never made the view '(dark)', so the
+            #  light spell never went: it only lights a '(dark)' view. Same room, still dark: say so)
+            if e and e[0] == "move":
+                self.candidates = []                 # moved somewhere we can't predict: don't keep the old room
+            self.view = RoomView(label, None, t=time.time())
+            self.view_seq += 1
 
     def _instant_spawns(self, v):
         """Dan, 2026-12-09 (Miserable blind on the Mummy Loop, walking s/n past it for a minute): a monster that's back

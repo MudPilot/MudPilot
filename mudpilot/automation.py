@@ -3621,6 +3621,7 @@ class Automation:
             self.last_path, self.last_loop = self.path, self.loop
         if self.walking and self.path:
             # what Rego picks up again: a Go to (and the loop after it) or the loop/path itself
+            self._resume_t = time.time()
             self.resume = {"path": self.path, "loop": self.loop, "after": self.after_goto,
                            "target": getattr(self, "_goto_target", None) if self.path.title.startswith("Go to ") else None}
         er = getattr(self.errands, "active", None) if hasattr(self, "errands") else None

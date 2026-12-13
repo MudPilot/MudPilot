@@ -278,6 +278,18 @@ class UpdateSync:
             return
         p = self.pending
         if p and now >= p["until"]:
+            # (Dan, 12-12) following another MudPilot's update is still an update: same rules as the hourly one —
+            # never on the way to a boss (a Go to, even one stopped partway), never while you play by hand
+            try:
+                why = self.s.remote._auto_hold()
+            except Exception:
+                why = ""
+            if why:
+                p["until"] = now + 30
+                if p.get("held") != why:
+                    p["held"] = why
+                    self.s.log(f"Update: following {p['who']} to MudPilot {p['ver']} once {why}")
+                return
             self._start(p)
             return
         if now - self._poll_at < POLL:

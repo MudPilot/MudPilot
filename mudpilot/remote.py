@@ -2453,6 +2453,19 @@ class RemoteControl:
         if getattr(b, "walking", False) and getattr(b, "path", None) is not None and \
                 str(getattr(b.path, "title", "")).startswith("Go to "):
             return "the Go to is done"
+        # stopped partway (a member's @stop for its own update, a fight, you): Rego carries the trip on — still on the
+        # way there. (Dan, 12-12: the Catacombs trip to the necromancer; a member's update @stopped the leader, the
+        # leader's update followed at once, and it came back lost in the dark.) Half an hour at most
+        rp = (getattr(b, "resume", None) or {}).get("path") if isinstance(getattr(b, "resume", None), dict) else None
+        if rp is not None and str(getattr(rp, "title", "")).startswith("Go to ") and \
+                time.time() - getattr(b, "_resume_t", 0) < 1800:
+            return "the Go to is done"
+        try:
+            mg = self.s.multigoto
+            if mg.running():
+                return "the Multi Go to is done"
+        except Exception:
+            pass
         try:
             if b.manual.active:
                 return "your hand fight is over"
