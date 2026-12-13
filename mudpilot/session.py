@@ -592,6 +592,10 @@ class Session:
                 return
         if (cmd or "").startswith("/"):
             self._last_tp = (cmd, time.time())       # '--- Telepath Not Sent ---' resends it (0.8.200)
+            # every telepath in order: each '--- Telepath Sent / Not Sent ---' answers the oldest one still open
+            # (12-13: three of four @have answers in a burst were 'Not Sent', and only the last was sent again)
+            now_ = time.time()
+            self._tp_open = [x for x in getattr(self, "_tp_open", []) if now_ - x[1] < 10] + [(cmd, now_)]
         if from_bot and getattr(self.settings, "hands_off", False):
             return                                   # Hands off: nothing goes out unless you type it
         if from_bot and self.form_held():

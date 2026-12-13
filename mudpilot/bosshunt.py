@@ -102,6 +102,10 @@ class BossHunt:
         if self.active:
             return self._follow_up()
         hr = getattr(s, "_hunt_resume", None)
+        if hr and getattr(s, "_regroup", None) and not b.walking:
+            # (12-13: the regroup is only ever cleared by walk(), so a hunt waiting on it with nothing walking
+            #  waited forever — re-invite here, and the hunt starts once everyone's back or the wait runs out)
+            b.regroup_hold()
         if hr and time.time() - hr["t"] > 20 and st.room and not st.in_combat and not getattr(s, "_regroup", None)                 and not getattr(b, "_planning", False)                 and not s.comeback.holding():
             # a restart that was asked to hunt (resume.json 'hunt'): once back in and the party's together
             s._hunt_resume = None

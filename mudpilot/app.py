@@ -8073,7 +8073,7 @@ Good to know
 
             def work():
                 try:
-                    path = updater.download(info, progress=lambda g, t: self.root.after(
+                    path = updater.download_or_installed(info, progress=lambda g, t: self.root.after(
                         0, lambda: ub.configure(text=f"Downloading… {g * 100 // t}%" if t else "Downloading…")))
                 except Exception as e:
                     why = updater.explain(e, "download")
@@ -8087,7 +8087,8 @@ Good to know
             threading.Thread(target=work, daemon=True, name="update-download").start()
 
         def done(path):
-            self.add_log(f"Downloaded MudPilot {info['version']} ({os.path.basename(path)})")
+            self.add_log(f"Downloaded MudPilot {info['version']} ({os.path.basename(path)})" if path else
+                         f"MudPilot {info['version']} is already installed here (another character got it)")
             if updater.under_launcher():
                 if messagebox.askyesno("Update", f"MudPilot {info['version']} is downloaded.\n\nRestart now to install "
                                        "it? (MudPilot logs back in and carries on.)", parent=self.root):

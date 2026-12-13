@@ -44,6 +44,7 @@ check(f"refused telepath -> telepath refusal ({sent})", any(c.startswith("/Tomoe
 
 # 2. a telepath the game didn't deliver is sent again — even a party command the repeat filter knows
 b = s.bot
+s._tp_open = []      # (the refusals above never got their '--- Telepath Sent ---' line here; in the game they do)
 sent.clear(); s.send("/Revolution @where", from_bot=True)
 check(f"first @where goes ({sent})", sent == ["/Revolution @where"])
 feed("--- Telepath Not Sent ---")

@@ -108,6 +108,34 @@ def download_dir() -> str:
     return os.path.dirname(install_dir())
 
 
+def installed(ver: str) -> bool:
+    """Another character sharing this install already unpacked this version into app\\ (nothing to download)."""
+    try:
+        from . import launcher
+        return ver in launcher.app_versions(install_dir())
+    except Exception:
+        return False
+
+
+def download_or_installed(info: dict, progress=None, wait=90):
+    """download(), unless another character here already installed it — then None (the restart opens that one).
+    Dan, 12-13: three characters on one PC fetched 0.8.227.110 at once; two failed 'Access is denied' on the zip the
+    first one's launcher was unpacking (and then deleting), and stayed on the old version."""
+    ver = info.get("version") or ""
+    if ver and installed(ver):
+        return None
+    try:
+        return download(info, progress) if progress else download(info)
+    except PermissionError:
+        import time as _t
+        end = _t.time() + wait
+        while _t.time() < end:                 # someone else is installing it right now: wait for that
+            if ver and installed(ver):
+                return None
+            _t.sleep(3)
+        raise
+
+
 def download(info: dict, progress=None) -> str:
     """Fetch the release zip beside the install; returns its path. Only from GitHub's own download host."""
     url = info.get("asset") or ""

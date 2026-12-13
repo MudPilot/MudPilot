@@ -19,6 +19,8 @@ WAIT_MINS = 20            # give up on a monster that hasn't dropped the item af
 WALK_MINS = 30            # give up on the errand when the walk to its item room hasn't got there in this long
 SHOP_TRIES = 3
 ASK_SECS = 15             # how long the party gets to answer '@have log raft'
+RECENT_HAVE_SECS = 600    # a 'yes' to @have this recent fills in for an answer the game lost
+REASKS = 2                # questions nobody answered are asked again this many times
 GIVE_TRIES = 2            # a member too heavy to take the raft: this many more tries after they drop coins
 ROOM_SECS = 8             # ...giving them this long to drop and re-read their pack
 NO_RE = re.compile(r"\b(?:no|not|none|nope|don'?t|doesn'?t)\b", re.I)
@@ -660,15 +662,32 @@ class Errands:
         handed = [m for m in members if given(m)]
         ans0 = {(m, i): True for m in handed for c in sets for i in c
                 if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS}
+        # a 'yes' they gave a few minutes ago still counts if this round's answer gets lost (12-13: Dimebag's
+        # '{yes: potion of levitation}' never arrived the second time, 22 s after the first — 'Not walking: the party
+        # needs potion of levitation for Dimebag', with the potion in his pack)
+        self._recent_yes = {(m, i) for m in members for c in sets for i in c
+                            if (self.known_have.get((m.lower(), i)) or (False, 0))[0]
+                            and time.time() - self.known_have[(m.lower(), i)][1] < RECENT_HAVE_SECS}
+        # per item too (12-13, Dan: the leader gave Dimebag a raft 2 s earlier, then asked '@have log raft' again —
+        # only the potion was still unknown): a set we handed them lately isn't asked about
+        def covered(m, c):
+            return any(time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS for i in c)
+        for m in members:
+            for c in sets:
+                if covered(m, c):
+                    ans0.update({(m, i): True for i in c
+                                 if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS})
+        qs = {m: ([] if m in handed else [i for i in asks if not any(i in c and covered(m, c) for c in sets)])
+              for m in members}
         self.asking = {"mp": mp, "loop": loop, "picks": picks, "sets": sets, "t": time.time(), "ans": ans0,
-                       "q": {m: ([] if m in handed else list(asks)) for m in members}, "after": g_after,
+                       "q": qs, "after": g_after,
                        "target": g_target, "leg": ea is not None, "gmp": g_mp}
         if handed:
             bot.log(f"Party items: {', '.join(handed)} got theirs from us just now — not asking them")
         members = [m for m in members if m not in handed]
         names = "; ".join(" or ".join(w.item_name(i) for i in [p] + sorted(c - {p})) for p, c in zip(picks, sets))
         for m in members:
-            for p in asks:
+            for p in qs[m]:
                 bot.send(f"/{m} @have {w.item_name(p)}")
         bot.log(f"'{mp.title}' needs everyone to carry: {names} — asking {', '.join(members)} (@have)")
         bot.status = "Asking the party what they carry…"
@@ -681,7 +700,7 @@ class Errands:
             return
         cur = a["todo"][0]
         t = text.strip()
-        if cur.get("kind") != "shop":
+        if cur.get("kind") != "shop" and not (cur.get("kind") == "ask" and cur.get("for")):
             return
         if AFFORD_RE.search(t):
             if (cur.get("bought") and not cur.get("given")) or not cur.get("for"):
@@ -734,6 +753,7 @@ class Errands:
                 return False                         # something else they said (a quest flag note)
             num = q[0]
         q.remove(num)
+        a.setdefault("heard", set()).add(who)
         a["ans"][(who, num)] = not NO_RE.search(body)
         self.known_have[(who.lower(), num)] = (a["ans"][(who, num)], time.time())
         return True
@@ -742,6 +762,24 @@ class Errands:
         a, bot, w = self.asking, self.bot, self.s.world
         if any(a["q"].values()) and time.time() - a["t"] < ASK_SECS:
             bot.status = "Asking the party what they carry…"
+            return True
+        for m, q in a["q"].items():
+            for i in list(q):
+                if (m, i) in getattr(self, "_recent_yes", set()):
+                    q.remove(i)                  # (said yes a few minutes ago: the game lost this answer)
+                    a["ans"][(m, i)] = True
+        lost = {m: q for m, q in a["q"].items() if q and m in a.get("heard", set())}
+        if lost and a.get("reasks", 0) < REASKS:
+            # lost telepaths (the game drops some of a burst): a member who answered some questions but not all —
+            # ask the rest again before deciding. (One who answered nothing isn't a MudPilot / MegaMUD: no wait)
+            a["reasks"] = a.get("reasks", 0) + 1
+            a["t"] = time.time()
+            for m, q in lost.items():
+                for i in q:
+                    bot.send(f"/{m} @have {w.item_name(i)}")
+            bot.log("Party items: no answer from " + ", ".join(lost)
+                    + " about " + ", ".join(sorted({w.item_name(i) for q in lost.values() for i in q}))
+                    + " — asking again")
             return True
         self.asking = None
         mp, loop = a["mp"], a["loop"]
@@ -768,7 +806,9 @@ class Errands:
         todo, bad = [], []
         for m, p in short:
             src = self.source_for(p, self._toward(mp))
-            if src and src["kind"] == "shop":
+            if src and (src["kind"] == "shop" or (src["kind"] == "ask" and src.get("cmd"))):
+                # (12-13: an NPC that hands it over — 'ask alchemist potion' for the levitation potion — works for a
+                #  member too: we ask, then give it to them. It said "no shop sells it" and the party stood)
                 todo.append({**src, "for": m})
             else:
                 bad.append(f"{w.item_name(p)} for {m}")
@@ -1067,8 +1107,9 @@ class Errands:
             a["todo"].pop(0)
             a["at"], a["tries"] = None, 0
             return True
-        if cur["kind"] == "shop" and cur.get("for"):
-            # one for a party member: buy it, hand it over (they're following, so they're in the shop too)
+        if cur["kind"] in ("shop", "ask") and cur.get("for"):
+            # one for a party member: buy it (or ask the NPC for it), hand it over (they're following, so they're
+            # in the shop too)
             name = w.item_name(cur["num"])
             title = getattr(a["then"][0], "title", "?")
             if cur.get("broke"):
@@ -1082,7 +1123,7 @@ class Errands:
             if not cur.get("bought"):
                 if bot.ready("errand_buy", 3):
                     cur["bought"] = now
-                    bot.send(f"buy {name}")
+                    bot.send(cur["cmd"] if cur["kind"] == "ask" else f"buy {name}")
             elif not cur.get("given"):
                 if now - cur["bought"] >= 2:
                     cur.update(given=now, refused=False, nogive=False, gave_ok=False)

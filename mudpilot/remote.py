@@ -206,7 +206,7 @@ class RemoteControl:
 
     # ------------------------------------------------------------ inbound
     # what you carry changed since the last 'i' (someone handed you something, you picked up / bought / gave / dropped)
-    INV_CHANGE_RE = re.compile(r"^\w+ gives you\b|^\w+ (?:hands|gave) you\b|^you (?:took|picked up|get|got|drop(?:ped)?|"
+    INV_CHANGE_RE = re.compile(r"^\w+ gives you\b|^\w+ (?:just )?(?:hands|gave) you\b|^you (?:took|picked up|get|got|drop(?:ped)?|"
                                r"give|gave|bought|just bought|sold|just sold|receive[ds]?|are now wearing|have removed|"
                                r"remove[ds]?|hid|stash)\b", re.I)
 
@@ -2501,7 +2501,7 @@ class RemoteControl:
                     u.update(state="noasset", ver=info["version"])
                     return
                 u.update(state="downloading", ver=info["version"])
-                u["path"] = updater.download(info)
+                u["path"] = updater.download_or_installed(info)
                 u.update(state="ready")
             except Exception as e:
                 u.update(state="failed", why=f"{e.__class__.__name__}: {e}"[:120])

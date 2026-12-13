@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.111
+- A party Go to no longer refuses with "no shop sells it" when a member really does carry the item. The game drops some telepaths in a burst ("--- Telepath Not Sent ---"), and only the last refused one used to be sent again, so a member's "yes" to @have could get lost. Every refused telepath is now sent again, spaced out. Questions nobody answered are asked a second time before deciding, and a "yes" from the last few minutes counts if the new answer gets lost.
+- The leader doesn't ask @have about an item it handed that member a moment ago. A member who's just been given something ("X just gave you …") reads their pack again before answering.
+- An item an NPC hands out (like the alchemist's levitation potion) can now be fetched for a party member too: the leader asks for it and gives it to them, instead of saying no shop sells it.
+- Updates: when several characters on one PC update at once, a character no longer fails with a file-in-use error because another already installed it. It sees the update is there and uses it.
+- A boss hunt resumed after a restart with the party regrouping no longer waits forever: it regroups first, then hunts.
+
 ## 0.8.227.110
 - Go to the Necromancer's catacombs works on other boards that use the plain game's map, not only one. The levitation-potion step up from Mossy Cave, Waterfall was added on that one board alone, so everywhere else Go to said MME's map had no way in. It's now added on any map with those rooms (the potion, titanium fork and quartz rod are still needed).
 

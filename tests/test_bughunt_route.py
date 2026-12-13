@@ -54,8 +54,9 @@ if os.path.exists(STOCK):
     n = board_fixes.apply(s_)
     act = s_.rooms.get((12, 2085)).exits.get("U") if s_.rooms.get((12, 2085)) else None
     cmds = [c for a in (getattr(act, "actions", None) or []) for c in a.get("cmds") or []]
+    # (0.8.227.110: the plain map's levitation exit up from Mossy Cave, Waterfall is added everywhere — item 992)
     check(f"Stock: none applied (segments {n}, shut {len(s_.shut_doors)}, carry {s_.carry_exits}, sphinx {cmds})",
-          n == 0 and not s_.shut_doors and not s_.carry_exits and "ask sphinx E" not in cmds and not s_.paradigm)
+          n == 0 and not s_.shut_doors and set(s_.carry_exits.values()) <= {992} and "ask sphinx E" not in cmds and not s_.paradigm)
     check("Stock board on Paradigm rules (realm says paradigm) still applies them",
           board_fixes.apply(WorldDB(STOCK), "paradigm") >= 0 and True)
 check("realm 'stock' with Paradigm's own MME data: still Paradigm's fixes", board_fixes.is_paradigm(w, "stock"))

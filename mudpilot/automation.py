@@ -3864,6 +3864,9 @@ class Automation:
         if getattr(self, "_wpn_swap_back", None):
             self._weapon_swap_back()
         tr = getattr(self, "_tp_resend", None)
+        q_ = getattr(self, "_tp_resend_q", None)
+        if not tr and q_ and now >= q_[0][1]:
+            tr = q_.pop(0)
         if tr and now >= tr[1]:
             self._tp_resend = None
             self.log(f"Telepath wasn't delivered — sending it again: {tr[0][:60]}")
@@ -8112,11 +8115,26 @@ class Automation:
                 self.log(f"Can't drain {nm_} (no effect) — won't try again")
         # 0.8.200 (MudPlay's notes): the game's own "too fast" lines. Stock drops a telepath past 4 per 3 s per
         # receiver — an @command that never arrived; send it again once, a moment later
-        if "telepath not sent" in low:
-            lt = getattr(self.s, "_last_tp", None)
-            if lt and time.time() - lt[1] < 5 and getattr(self, "_tp_resent", None) != lt:
-                self._tp_resent = lt
-                self._tp_resend = (lt[0], time.time() + 2.0)
+        if "telepath not sent" in low or "telepath sent" in low:
+            op = getattr(self.s, "_tp_open", None) or []
+            ms_ = re.search(r"telepath sent to (\w+)", low)
+            if ms_:
+                # 'Sent to Dimebag': the oldest open one to Dimebag; anything older can't still be waiting
+                k_ = next((i for i, x in enumerate(op) if x[0][1:].lower().startswith(ms_.group(1) + " ")), 0)
+                del op[:k_]
+            lt = op.pop(0) if op else getattr(self.s, "_last_tp", None)
+            if "telepath not sent" in low and lt and time.time() - lt[1] < 10:
+                done_ = getattr(self, "_tp_resent_set", set())
+                if lt not in done_:
+                    # each refused one is sent again once, spaced out (the game drops past 4 per 3 s per receiver)
+                    self._tp_resent_set = {x for x in done_ if time.time() - x[1] < 60} | {lt}
+                    q = getattr(self, "_tp_resend_q", [])
+                    cur_ = getattr(self, "_tp_resend", None)
+                    at = max([time.time() + 2.0] + [x[1] + 1.0 for x in q + ([cur_] if cur_ else [])])
+                    if cur_:
+                        self._tp_resend_q = q + [(lt[0], at)]
+                    else:
+                        self._tp_resend = (lt[0], at)
         elif re.search(r"typing too quickly|command ignored|too many messages sent|why don'?t you slow down", low):
             if self.ready("too_fast_note", 60):
                 self.log(f"The game says we're sending too fast: '{text.strip()}'")
