@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.120
+- After any step that takes the party through by magic — a portal, a vortex, a levitation potion, a room command the followers have to be told — the leader now types "par" once everyone's there and counts the party before the next step. Anyone missing from it gets invited back, then "par" again; it only walks on when everyone's counted in. Going through ends everyone's follow without the leader being told: two members came out and asked for an invite, one got it, and the walk went on without the other. If someone still isn't back in after 3 minutes it stops and says who, instead of leaving them behind.
+
 ## 0.8.227.119
 - Multi Go to: **Add rooms from Goto…** opens the Goto window in "add" mode (titled "Add stops to Multi Go to…"): Go, Enter or a double-click there add the room to the list. Before, it was the normal Goto window, so picking a room started walking there.
 - Multi Go to: stops added while the list window is open now show up in it straight away. They were saved, but the list on screen didn't change until you closed and reopened it.

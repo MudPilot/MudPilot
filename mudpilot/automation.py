@@ -11996,7 +11996,11 @@ class Automation:
                        #  the leader isn't told. Both came up; only Dimebag's @invite got answered, the walk went on
                        #  and Tommy stood at the top of the waterfall. Count it as a broken party: invite everyone
                        #  back and wait till each one has joined)
-                       "broke": bool(item)}
+                       "broke": bool(item),
+                       # (12-13 live, Ancient Darkwood portal: 'go portal' ends the follow too — both asked for an
+                       #  invite, only Tommy got one, the walk went on without Dimebag. After any of these, read 'par'
+                       #  once everyone's here and invite back whoever isn't in it before the next step)
+                       "check": bool(said or teleport or item)}
 
     def _bring_to_comeback(self, missing) -> bool:
         """Hand members who didn't make it to the comeback: it holds the walk, asks them @where, walks there,
@@ -12039,32 +12043,43 @@ class Automation:
         here = {p.split()[0].strip(".,").lower() for p in (st.view.players if st.view else []) if p.split()}
         missing = [n for n in b["names"] if n.lower() not in here and (n in st.party or b.get("broke"))]
         if not missing:
-            if b.get("broke"):
+            if b.get("broke") or b.get("check"):
                 # everyone's here, but the party is still broken: invite them back and don't take another step
                 # until each one has joined again ("Revolution started to follow you" / a 'par' with them in it)
                 me = (self.cfg.my_name or "").lower()
-                if b.get("item") and getattr(st, "party_read_at", 0) <= b.get("par_sent", b["t"]):
-                    # who's still in the party: ask once and wait for the answer (the list we have is from before)
-                    if not b.get("par_sent"):
+                # Dan, 12-13: "type par, confirm it has as many players as it should in the party before
+                # proceeding" — always our own 'par' after everyone's here, and again after inviting anyone back
+                if not b.get("par_sent") or getattr(st, "party_read_at", 0) <= b["par_sent"]:
+                    if not b.get("par_sent") or now - b["par_sent"] > 6:
                         b["par_sent"] = now
                         self.send("par")
-                    if now - b["par_sent"] < 6:
-                        self.status = "Checking who's still in the party"
-                        return True
+                    self.status = "Checking everyone's in the party (par)"
+                    b["t"] = now
+                    return True
                 out = [n for n in b["names"] if n.lower() != me and not any(
                     p.lower() == n.lower() for p in (st.party or {}))]
                 if out:
+                    b.setdefault("out_since", now)
+                    if now - b["out_since"] > 180:
+                        self._bring = None
+                        self.stop(f"Stopped: {', '.join(out)} didn't rejoin the party after '{b['cmd']}' (invited for "
+                                  f"3 min) — get them back in, then Rego")
+                        return True
                     if now - b.get("invited", 0) > 15:
                         if not b.get("invited"):
                             self.log(f"{', '.join(out)} came through — the party broke, inviting back before going on")
                         b["invited"] = now
                         for n in out[:5]:
                             self.send(f"invite {n}")          # session.send adds the @join telepath
+                    b["recheck"] = True                       # once they've joined: 'par' again to count them
                     b["t"] = now                              # no 30 s give-up while they're standing here
                     self.status = f"Regrouping — waiting for {', '.join(out)} to join the party"
                     return True
+                if b.get("recheck"):
+                    b["recheck"], b["par_sent"] = False, None
+                    return True
                 if b.get("invited"):
-                    self.log(f"{', '.join(b['names'])} back in the party — carrying on")
+                    self.log(f"{', '.join(b['names'])} back in the party (checked with par) — carrying on")
             self._bring = None
             return False
         if b.get("broke") and getattr(self, "_flung_at", 0) >= b["t"] - 1 and missing:

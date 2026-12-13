@@ -42,10 +42,16 @@ check("…once", "/Revolution @do go vortex" not in sent)
 feed("[HP=684/MA=473]:Revolution steps out of the swirling vortex, looking somewhat disoriented.", "Black Wasteland",
      "You notice whirling vortex here.", "Also here: Revolution.", "Obvious exits: south, northeast")
 sent.clear(); s.bot.tick()
+check(f"…he's here: 'par' to count first ({sent})", s.bot._bring is not None and "par" in sent)
+feed("You are not in a party at the present time.")
+sent.clear(); s.bot.tick()
 check(f"…he's here: invited back, still waiting ({sent})", s.bot._bring is not None and "invite Revolution" in [x.lstrip('.') for x in sent])
 feed("Revolution started to follow you.")
+sent.clear(); s.bot.tick(); s.bot.tick()
+check(f"…joined: 'par' again to count ({sent})", s.bot._bring is not None and "par" in sent)
+feed("The following people are in your travel party:", "  Revolution Smith               (Druid)      [M:100%] [H:100%]   - Frontrank", "  Leader Guy                     (Mage)       [M:100%] [H:100%]   - Midrank", "")
 s.bot.tick()
-check("…and the wait ends when he's joined", s.bot._bring is None)
+check("…and the wait ends when he's counted in", s.bot._bring is None)
 
 # --- following: the leader went through and the party broke — go after them
 s, st, sent = mk("Revolution")

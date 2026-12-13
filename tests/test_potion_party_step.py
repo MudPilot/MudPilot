@@ -89,6 +89,33 @@ check("Tommy not in the party: waits", b._waiting_for_party_through(now + 2))
 check(f"…invites Tommy ({sent})", any(x.startswith("invite Tommy") for x in sent))
 check("…not Dimebag", not any(x.startswith("invite Dimebag") for x in sent))
 g.party["Tommy"] = {}
-check("Tommy joined: carries on", not b._waiting_for_party_through(now + 3) and b._bring is None)
+sent.clear()
+check("Tommy joined: one more 'par' to count", b._waiting_for_party_through(now + 3))
+b._waiting_for_party_through(now + 3.1)
+check(f"…sent ({sent})", "par" in sent)
+check("…waits for that answer", b._waiting_for_party_through(now + 4))
+g.party_read_at = now + 4.5
+check("counted all three: carries on", not b._waiting_for_party_through(now + 5) and b._bring is None)
+
+# 5) a portal (not an item) — same check (12-13 Ancient Darkwood portal: walked on without Dimebag)
+b._bring = None
+g.party = {"Leader": {}, "Dimebag": {}, "Tommy": {}}
+g.candidates = [(3, 1)]
+b.cfg.party_say_cmds = ["go portal"]
+sent.clear(); b._bring_party(NS(dir=None, dest=(9, 1009)), "go portal")
+check(f"portal: @party first ({sent})", "@party go portal" in sent and b._bring.get("check"))
+g.candidates = [(9, 1009)]
+g.view = NS(players=["Dimebag", "Tommy"], t=time.time(), closed=set())
+t0 = time.time() + 10
+sent.clear()
+check("portal, both here: 'par' first", b._waiting_for_party_through(t0) and "par" in sent)
+g.party_read_at = t0 + 0.5
+g.party = {"Leader": {}, "Tommy": {}}
+sent.clear()
+check(f"Dimebag out: invited ({sent})", b._waiting_for_party_through(t0 + 1) and "invite Dimebag" in sent)
+stopped = []
+b.stop = lambda why="": stopped.append(why)
+b._waiting_for_party_through(t0 + 200)
+check(f"never rejoins: stops after 3 min, saying who ({stopped})", stopped and "Dimebag" in stopped[-1])
 
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
