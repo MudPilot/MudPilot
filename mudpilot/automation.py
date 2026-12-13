@@ -2179,11 +2179,16 @@ class Automation:
                 if self.ready("sneak_hopeless_say", 600):
                     self.log(f"Not sneaking: your Stealth is {st.stealth} (a raft or heavy gear) — it can't work; "
                              "walking on")
+                self._tell_no_sneak()
+                if self.BOAT_RE.search(st.carrying or "") or (self.held_items() or set()) & self.stash.boats():
+                    self._dump_raft_maybe()
                 return True
         elif self.BOAT_RE.search(st.carrying or ""):
             # 'st' not read yet, a raft in the pack: the same (a raft's a huge stealth penalty)
             if self.ready("sneak_hopeless_say", 600):
                 self.log("Not sneaking: you're carrying a raft — it can't work with one; walking on")
+            self._tell_no_sneak()
+            self._dump_raft_maybe()
             return True
         if (getattr(st, "sneak_fails", 0) >= self.SNEAK_FAIL_TRIES
                 and time.time() - getattr(st, "sneak_fail_at", 0) < self.SNEAK_REST_SECS):
@@ -2192,6 +2197,97 @@ class Automation:
                          f"{self.SNEAK_REST_SECS // 60} minutes")
             return True
         return False
+
+    def no_sneak_why(self) -> str:
+        """Why sneaking can't work for us, '' when it can: 'carrying log raft, Stealth -1'."""
+        st = self.st
+        boats = sorted({m.group(0).lower() for m in self.BOAT_RE.finditer(st.carrying or "")})
+        names = []
+        try:
+            w = self.s.world
+            names = [w.item_name(n) for n in sorted((self.held_items() or set()) & self.stash.boats())]
+        except Exception:
+            pass
+        low = getattr(st, "stealth_read", False) and (st.stealth or 0) <= 0
+        if not low and not boats and not names:
+            return ""
+        parts = []
+        if names or boats:
+            parts.append("carrying " + ", ".join(names or boats))
+        elif low:
+            parts.append("heavy gear")
+        if getattr(st, "stealth_read", False):
+            parts.append(f"Stealth {st.stealth}")
+        return ", ".join(parts)
+
+    NO_SNEAK_RE = re.compile(r"^(\w+) telepaths: \{can't sneak: ([^}]*)\}", re.I)
+
+    def _tell_no_sneak(self):
+        """A player's ask (12-13: the leader gave both followers a raft, then wondered why neither sneaked): following
+        someone, tell the leader once why we can't sneak. A MudPilot leader that's sneaking by can stash the raft."""
+        try:
+            lead = getattr(self.x, "_following", None) or self.x.leader()
+        except Exception:
+            lead = None
+        me = (self.cfg.my_name or "").lower()
+        if not lead or lead.lower() == me or not self.ready(f"no_sneak_tell_{lead.lower()}", 600):
+            return
+        why = self.no_sneak_why() or f"Stealth {self.st.stealth}"
+        self.send(f"/{lead} {{can't sneak: {why}}}")
+        self.log(f"Told {lead} why we can't sneak ({why})")
+
+    def _no_sneak_heard(self, text: str):
+        """Leader side: a member said it can't sneak. Remember why (sneak by says so), and with Sneak by on and nothing
+        on the way needing a boat, have them stash the raft here (it's fetched again when a route needs one)."""
+        m = self.NO_SNEAK_RE.match(text.strip())
+        if not m:
+            return
+        who, why = m.group(1), m.group(2).strip()
+        party = {n.lower(): n for n in (self.st.party or {})}
+        if who.lower() not in party:
+            return
+        who = party[who.lower()]
+        self.__dict__.setdefault("_no_sneak_members", {})[who.lower()] = (why, time.time())
+        self.log(f"{who} can't sneak: {why}")
+        if self.BOAT_RE.search(why):
+            self._dump_raft_maybe(who)
+
+    def _walk_needs_boat(self):
+        """True when the walk we're on (the Go to, the loop after it, the loop) crosses water; None = not walking."""
+        paths = [getattr(self.pilot, "mp", None) if self.pilot.on() else None, getattr(self, "path", None),
+                 getattr(self, "after_goto", None)]
+        paths = [p for p in paths if p is not None and getattr(p, "steps", None)]
+        if not paths or not self.walking:
+            return None
+        boats = self.stash.boats()
+        for p in paths:
+            try:
+                if any(c & boats for c in self.carry_sets(p)):
+                    return True
+            except Exception:
+                return True                          # can't tell: keep it
+        return False
+
+    def _dump_raft_maybe(self, who=None):
+        """Sneaking by with a raft along (the leader's or a member's): stash it here when the walk doesn't cross water.
+        who=None = our own."""
+        cfg = self.cfg
+        if not cfg.sneak_by or not getattr(cfg, "stash_rafts", True):
+            return
+        if who is not None and not self.s.comeback.leading():
+            return
+        if self._walk_needs_boat() is not False:
+            return
+        key = f"dump_raft_{(who or 'me').lower()}"
+        if not self.ready(key, 300):
+            return
+        if who is None:
+            if self.stash.hide_here(why="sneaking by, and this walk doesn't cross water"):
+                return
+        else:
+            self.send(f"/{who} @stash raft")
+            self.log(f"{who} can't sneak with the raft — this walk doesn't cross water, so they stash it here "
+                     "(fetched again when a route needs one)")
 
     def note_no_room(self, item):
         """A raft (or the like) nobody could make room for — the party member it was given to, or us: plan dry ways
@@ -5023,7 +5119,11 @@ class Automation:
         if being_hit:
             why = "being attacked"
         elif self._loud_member():
-            why = f"{self._loud_member()} isn't sneaking (walks in seen) — the party can't sneak by"
+            lm = self._loud_member()
+            ns = (getattr(self, "_no_sneak_members", None) or {}).get(lm.lower())
+            why = f"{lm} isn't sneaking ({ns[0]}" + ")" if ns and time.time() - ns[1] < 1800 else \
+                f"{lm} isn't sneaking (walks in seen)"
+            why += " — the party can't sneak by"
         elif self._member_broke():
             why = f"{self._member_broke()}'s sneak broke (noticed sneaking in)"
         elif self._member_fighting():
@@ -5175,7 +5275,8 @@ class Automation:
         Neutral (wild turkey, shopkeepers, healers) → not hostile: leave them.
         Evil → fair game. Anything that attacks you is fought back regardless.
         Your own Enemy / Neutral / Friend for it (Game Data → Monsters, '@enemy <name>') comes first."""
-        att = (getattr(self.cfg, "monster_attitude", None) or {}).get((rec.get("name") or "").lower())
+        from .gamerules import eff
+        att = eff(self.cfg, "monster_attitude").get((rec.get("name") or "").lower())
         if att == "enemy":
             return True
         if att in ("neutral", "friend"):
@@ -6093,7 +6194,8 @@ class Automation:
 
     def monster_spell(self, rec):
         """Your per-monster pick: None = automatic, "" = melee only, else a spell's short name."""
-        ms = self.cfg.monster_spells or {}
+        from .gamerules import eff
+        ms = eff(self.cfg, "monster_spells")
         if rec and any(t.get("melee") and t["monster"] == (rec.get("name") or "").lower()
                        for t in (getattr(self.s.world, "room_tasks", None) or {}).values()):
             return ""                                # the floating key: spells don't touch it — melee only
@@ -7955,6 +8057,15 @@ class Automation:
         low = text.lower()
         st = self.st
         self._st_line(text)
+        if "{can't sneak:" in low:
+            self._no_sneak_heard(text)
+        if " split" in low or "apart into" in low:
+            # a monster that splits into more when killed: fought after the others from now on (splitters.py)
+            from . import splitters
+            v = st.view
+            fam = splitters.note(self.cfg, text, [n for n, _r in (v.monsters if v else [])])
+            if fam:
+                self.log(f"{fam} splits into more monsters when killed — attacking it after the others from now on")
         if "to the ground" in low:
             self._fast_coin(text)               # ("1 silver drops…", "3 gold drop to the ground." — both)
         if getattr(self, "_dopen", None):
@@ -8827,7 +8938,8 @@ class Automation:
             iron key: keep 1                — never drop or sell the last one
             rusty dagger: never             — never pick it up"""
         rules = getattr(self, "_rules_cache", None)
-        src = tuple(self.cfg.item_rules or [])
+        from .gamerules import eff
+        src = tuple(eff(self.cfg, "item_rules"))
         if not rules or rules[0] != src:
             parsed = {}
             for ln in src:

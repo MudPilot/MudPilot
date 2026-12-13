@@ -24,6 +24,7 @@ def popout(app, title, factory, geometry="760x560", key=None):
         w.lift()
         return w
     w = tk.Toplevel(app.root)
+    w._tool_window = True
     w.title(f"MudPilot — {title}")
     tie_to_main(app, w, title)
     w.configure(background=PANEL)
@@ -55,6 +56,37 @@ def tie_to_main(app, w, title):
         except tk.TclError:
             pass
     w.bind("<Map>", mapped, add="+")
+
+
+def keep_popups_up(app):
+    """A player's ask (12-13): with 3 MudPilots open, Settings and the other pop-ups got buried behind the main
+    windows. Every pop-up (not the Map/Party-style tool windows, which keep their own On top box and their
+    maximise button) belongs to its own main window: it stays above it, comes up with it, and opens in front of
+    everything else, other MudPilots too."""
+    root = app.root
+
+    def mapped(e):
+        w = e.widget
+        if not isinstance(w, tk.Toplevel):
+            return
+        try:
+            if w in (app.windows or {}).values() or getattr(w, "_tool_window", False) or \
+                    w.overrideredirect() or w.winfo_toplevel() is not w:
+                return
+            if not w.transient():
+                w.transient(root)
+            w.lift()
+            w.attributes("-topmost", True)            # in front of the other MudPilots once, as it opens…
+            root.after(400, lambda: _untop(w))       # …then a normal window
+        except tk.TclError:
+            pass
+    def _untop(w):
+        try:
+            if w.winfo_exists():
+                w.attributes("-topmost", False)
+        except tk.TclError:
+            pass
+    root.bind_class("Toplevel", "<Map>", mapped, add="+")
 
 
 def retitle(app, w):

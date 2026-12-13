@@ -95,7 +95,7 @@ class Stash:
             return True
         return hid
 
-    def hide_here(self) -> bool:
+    def hide_here(self, why="this loop doesn't need {it}") -> bool:
         st, w = self.bot.st, self.s.world
         if self._job or not st.room:
             return False
@@ -104,8 +104,8 @@ class Stash:
             return False
         names = [w.item_name(n) for n in sorted(have)]
         self._job = {"do": "hide", "names": names, "room": tuple(st.room), "step": 0, "t": 0, "seq": None}
-        self.bot.log(f"Stashing {', '.join(names)} here ({st.room[0]}/{st.room[1]}) — this loop doesn't need "
-                     f"{'it' if len(names) == 1 else 'them'}; picked up again on the way out")
+        self.bot.log(f"Stashing {', '.join(names)} here ({st.room[0]}/{st.room[1]}) — "
+                     f"{why.format(it='it' if len(names) == 1 else 'them')}; picked up again when needed")
         return True
 
     # ------------------------------------------------------------ getting them back

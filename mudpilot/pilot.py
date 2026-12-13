@@ -304,6 +304,7 @@ class Pilot:
     def _steps(self, cur, route, assume=(), base=0, depth=0):
         w = self.w
         out = []
+        marks = [(cur, 0)]         # rooms walked since the last gate, with how many steps the plan had there
         for ex in route:
             at = w.action_at(ex)
             key = (cur, ex.dir)
@@ -313,13 +314,31 @@ class Pilot:
                     s._pilot_exit = key               # opened already this trip: straight through
                     out.append(s)
                     cur = ex.to
+                    marks = [(cur, len(out))]
                     continue
                 # walk round the rooms it's opened from, do each there, come back, go through
                 det = {"key": key, "stops": self._stops(cur, ex)}
                 tour = self._tour(cur, det, depth=depth)
+                if marks:
+                    # (Dan, 12-13, the Great Pyramid's push blocks under the timer: "do the steps first, then go through
+                    #  the exits" — walking up to the wall, then back to the block, then to the wall again cost ~90 of
+                    #  221 steps. Leave the way to the wall wherever it's shortest to go to the block first)
+                    best = (len(out) + len(tour[0])) if tour is not None else None
+                    pick = None
+                    for room_, n_ in marks[-40:]:
+                        if room_ == cur:
+                            continue
+                        det2 = {"key": key, "stops": det["stops"]}
+                        tour2 = self._tour(room_, det2, depth=depth)
+                        if tour2 is not None and (best is None or n_ + len(tour2[0]) < best):
+                            best, pick = n_ + len(tour2[0]), (n_, tour2, det2)
+                    if pick is not None:
+                        del out[pick[0]:]
+                        tour, det = pick[1], pick[2]
                 if tour is not None:
                     out += self._gate(cur, ex, det, tour, base + len(out))
                     cur = ex.to
+                    marks = [(cur, len(out))]
                     continue
                 if depth:
                     return None                       # (a nested tour that can't be walked: the outer one can't either)
@@ -329,6 +348,7 @@ class Pilot:
                 return None
             out.append(self._one(cur, ex, at))
             cur = ex.to
+            marks.append((cur, len(out)))
         return out
 
     def _open_here(self, here, now):

@@ -650,10 +650,12 @@ class Picker(tk.Toplevel):
             self._first()
             sel = self.tree.selection()
         item = self._items.get(sel[0]) if sel else None
-        if not item or item[0] != "room":
+        if not item or item[0] not in ("room", "outside"):
             self.note.configure(text="Pick a room to preview the way there")
             return
         from .routepreview import open_preview
-        label = self.tree.item(sel[0], "text").strip()
-        open_preview(self.app, tuple(item[1]), label)
+        label = self.tree.item(sel[0], "text").strip().lstrip("↳ ").strip()
+        # '↳ outside <boss>'s room' rows preview the way to the room next door (a player's report, 12-13: the
+        # button did nothing on them — only plain room rows were taken)
+        open_preview(self.app, tuple(item[1]), label, outside=item[0] == "outside")
         self.destroy()

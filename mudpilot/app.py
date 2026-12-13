@@ -229,6 +229,8 @@ class App:
         self._vars = {}
         self._save_after = None
         self.windows: dict = {}
+        from .windows import keep_popups_up
+        keep_popups_up(self)
         self.live_panes: list = []
         self._style()
         self._build()
@@ -709,6 +711,21 @@ class App:
         self.logbox.bind("<MouseWheel>", lambda e: self.root.after(50, self._log_at_bottom_check), add="+")
         lsb.bind("<ButtonRelease-1>", lambda e: self.root.after(50, self._log_at_bottom_check), add="+")
         right.add(logf, text="Log")
+        # the tab you had open comes back after a restart (a player's ask, 12-13: "I have to click Stats 4 times a day")
+        _last_tab = (self.s.settings.window_geom or {}).get("main_tab")
+        if _last_tab:
+            for _t in right.tabs():
+                if right.tab(_t, "text") == _last_tab and right.tab(_t, "state") != "hidden":
+                    right.select(_t)
+                    break
+
+        def _tab_seen(_e=None):
+            try:
+                st_ = self.s.settings
+                st_.window_geom = {**(st_.window_geom or {}), "main_tab": right.tab(right.select(), "text")}
+            except tk.TclError:
+                pass
+        right.bind("<<NotebookTabChanged>>", _tab_seen, add="+")
         self._build_settings()
         self.entry.focus_set()
 
@@ -3213,7 +3230,7 @@ class App:
         left.grid(row=0, column=0, sticky="nsew")
         right = ttk.LabelFrame(f, text="Miscellaneous", padding=8)
         right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        opts = (("start_maximized", "Open MudPilot full-screen (maximised)"),
+        opts = (("start_maximized", "Open MudPilot full-screen the first time (then as you left it)"),
                 ("cp437_terminal", "BBS art (CP437): draw the MUD window in an IBM PC font so box lines and blocks "
                                    "line up"),
                 ("record_sessions", "Record sessions for debugging (data\\traces, passwords removed)"),
@@ -3801,6 +3818,12 @@ Good to know
 
     def _remember_layout(self):
         st = self.s.settings
+        try:
+            nb = getattr(self, "tools_nb", None)
+            if nb is not None and nb.select():
+                st.window_geom = {**(st.window_geom or {}), "main_tab": nb.tab(nb.select(), "text")}
+        except tk.TclError:
+            pass
         try:
             W = self.main_pane.winfo_width()
             if W > 100:
@@ -8834,7 +8857,10 @@ def main():
         sp.step(96, "Opening the gates…")
     root.deiconify()
     try:
-        if getattr(app.s.settings, "start_maximized", True) or (app.s.settings.window_geom or {}).get("main_zoomed"):
+        # as you left it (a player's ask, 12-13: "make it not always maximise on relaunch") — full-screen only the
+        # first time, before there's a size to come back to, or when it was closed maximised
+        _wg = app.s.settings.window_geom or {}
+        if _wg.get("main_zoomed") or ("main" not in _wg and getattr(app.s.settings, "start_maximized", True)):
             root.state("zoomed") if os.name == "nt" else root.attributes("-zoomed", True)
     except Exception:
         pass

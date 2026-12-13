@@ -2003,7 +2003,8 @@ class Session:
     CACHE_NAME = ".mudpilot-match.json"
 
     def _cache_path(self):
-        return os.path.join(self.paths_dir, self.CACHE_NAME)
+        # per character, not in the shared paths folder: the matches are tied to this character's world.db
+        return os.path.join(config.board_dir(self.settings.board), self.CACHE_NAME)
 
     def _load_cache(self) -> dict:
         import json
@@ -2199,7 +2200,8 @@ class Session:
     # ---- MegaMUD's known rooms (Rooms.md) for the Goto window
     @property
     def rooms_md_path(self):
-        return os.path.join(config.board_dir(self.settings.board), "Rooms.md")
+        config.share_board(self.settings.board)
+        return os.path.join(config.shared_board_dir(self.settings.board), "Rooms.md")
 
     def import_rooms_md(self, src) -> int:
         import shutil
@@ -2525,7 +2527,8 @@ class Session:
     # ---- your own Goto places: renames, removals and rooms you added (on top of MegaMUD's Rooms.md)
     @property
     def places_file(self):
-        return os.path.join(config.board_dir(self.settings.board), "goto_places.json")
+        config.share_board(self.settings.board)
+        return os.path.join(config.shared_board_dir(self.settings.board), "goto_places.json")
 
     def places(self) -> dict:
         import json
@@ -2540,7 +2543,7 @@ class Session:
     def save_places(self, d):
         import json
         os.makedirs(os.path.dirname(self.places_file), exist_ok=True)
-        tmp = self.places_file + ".tmp"
+        tmp = f"{self.places_file}.{os.getpid()}.tmp"        # (other characters write this file too)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, indent=1)
         os.replace(tmp, self.places_file)
@@ -2725,6 +2728,7 @@ class Session:
 
     @property
     def paths_dir(self) -> str:
+        config.share_board(self.settings.board)      # (shared by every character on this board: config.share_board)
         return config.paths_dir(self.settings.board)
 
     def switch_board(self):

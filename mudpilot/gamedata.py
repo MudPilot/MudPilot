@@ -12,6 +12,7 @@ from . import gearcalc as G
 from .macros import ALL_KEYS, split as macro_split
 from .players import RELATIONSHIPS
 from .spells import calc as spell_calc, is_attack_spell, spell_kind, ELEMENT_ABIL
+from . import gamerules as GR
 
 MUTED = "#8a94a6"
 ELEMENTS = {0: "cold", 1: "fire", 2: "stone", 3: "lightning", 5: "water"}
@@ -91,6 +92,7 @@ class GameData(ttk.Frame):
     def __init__(self, master, app, tab=None):
         super().__init__(master, padding=8)
         self.app, self.s = app, app.s
+        self.scope = tk.StringVar(value="char")      # who Monsters / Items changes are for (gamerules)
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         self.tabs = {}
@@ -104,6 +106,47 @@ class GameData(ttk.Frame):
     def select(self, tab):
         if tab in self.tabs:
             self.nb.select(self.tabs[tab])
+
+    def _scope_bar(self, parent, refill):
+        """'Changes are for: this character / everyone on <board> / every character' (Dan, 12-13)."""
+        bar = ttk.Frame(parent)
+        ttk.Label(bar, text="Changes are for:").pack(side="left")
+        board = getattr(self.s.settings, "board", "") or "this board"
+        for sc in GR.SCOPES:
+            ttk.Radiobutton(bar, text=GR.scope_label(sc, board).capitalize(), value=sc, variable=self.scope,
+                            command=refill).pack(side="left", padx=(6, 0))
+        ttk.Label(bar, text="  · this character's own setting wins, then the board's, then every character's "
+                            "(shown as (board) / (all))", style="Muted.TLabel").pack(side="left")
+        return bar
+
+    def _tag(self, field, key) -> str:
+        src = GR.source(self.s.settings, field, key)
+        return {"board": " (board)", "all": " (all)"}.get(src, "")
+
+    def _scoped_set(self, field, key, value, display):
+        """Set (value) or clear (None) one monster's / item's rule at the chosen level. Clearing it for this character
+        while a shared level still sets it writes "normal", so it really is normal here."""
+        cfg, sc = self.s.settings, self.scope.get()
+        key_l = key.lower()
+        cur = GR.layer(cfg, sc, field)
+        if field == "item_rules":
+            cur = [ln for ln in cur if GR._rule_key(ln) != key_l]
+            if value:
+                cur.append(f"{key}: {value}")
+            elif sc == "char" and any(GR._rule_key(ln) == key_l for s_ in ("board", "all")
+                                      for ln in GR.layer(cfg, s_, field)):
+                cur.append(f"{key}: {GR.NORMAL}")
+        else:
+            cur.pop(key_l, None)
+            if value:
+                cur[key_l] = value
+            elif sc == "char" and any(key_l in GR.layer(cfg, s_, field) for s_ in ("board", "all")):
+                cur[key_l] = GR.NORMAL
+        GR.set_layer(cfg, sc, field, cur)
+        try:
+            self.s.log(f"Game Data: {key} → {display} (for {GR.scope_label(sc, getattr(cfg, 'board', ''))})")
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ players
     def _players(self, nb):
@@ -222,7 +265,9 @@ class GameData(ttk.Frame):
                 if q and q not in m["name"].lower():
                     continue
                 choice = self._mon_choice(m)
-                if mine_only.get() and choice == "" and not (getattr(self.s.settings, "monster_order", None) or {}).get(m["name"].lower()):
+                order = GR.eff(self.s.settings, "monster_order")
+                if mine_only.get() and choice == "" and not order.get(m["name"].lower()) and \
+                        not GR.eff(self.s.settings, "monster_attitude").get(m["name"].lower()):
                     continue
                 ab = m.get("abils") or {}
                 res = ", ".join(f"r{n_[:3]} {ab.get(str(a), ab.get(a))}" for a, n_ in
@@ -232,15 +277,17 @@ class GameData(ttk.Frame):
                                             f"{m.get('ac', '')}/{m.get('dr', '')}", m.get("mr", ""), res,
                                             "yes" if m.get("boss") else "", f"{m['regen_h']}h" if m.get("regen_h") else "",
                                             choice, self._attitude(m),
-                                            ((getattr(self.s.settings, "monster_order", None) or {})
-                                             .get(m["name"].lower()) or "").capitalize()), iid=str(num))
+                                            ((order.get(m["name"].lower()) or "").capitalize()
+                                             + (self._tag("monster_order", m["name"]) if order.get(m["name"].lower()) else ""))),
+                                     iid=str(num))
                 n += 1
                 if n >= 2000:
                     break
         bar, v = _search_bar(f, fill)
         bar.pack(fill="x")
-        ttk.Checkbutton(bar, text="Only monsters I've set a spell or order for", variable=mine_only,
+        ttk.Checkbutton(bar, text="Only monsters I've set a spell, attitude or order for", variable=mine_only,
                         command=lambda: fill(v.get())).pack(side="left", padx=12)
+        self._scope_bar(f, lambda: fill(v.get())).pack(fill="x", pady=(4, 0))
         tf.pack(fill="both", expand=True, pady=6)
         drops = ttk.Label(f, text="Pick a monster to see what it drops.", style="Muted.TLabel", wraplength=900,
                           justify="left")
@@ -282,21 +329,11 @@ class GameData(ttk.Frame):
 
         def set_att(att):
             # Enemy / Neutral / Friend, as on MegaMUD's monster list (0.8.208, Dan): beats MME's alignment
-            cfg = self.s.settings
-            cur = dict(getattr(cfg, "monster_attitude", None) or {})
             sel = list(t.selection())
             for iid in sel:
                 m = self.s.world.monsters.get(int(iid))
-                if not m:
-                    continue
-                k = m["name"].lower()
-                if att:
-                    cur[k] = att
-                else:
-                    cur.pop(k, None)
-                self.s.log(f"Game Data: {m['name']} → {att or 'default (MME alignment)'}")
-            cfg.monster_attitude = cur
-            cfg.save()
+                if m:
+                    self._scoped_set("monster_attitude", m["name"], att, att or "default (MME alignment)")
             fill(v.get())
             for iid in sel:
                 if t.exists(iid):
@@ -305,21 +342,11 @@ class GameData(ttk.Frame):
         def set_order(o):
             # attack first / last when it's in a room with other monsters (Dan, 2026-11-24: storm commander,
             # storm giant king — non-hostile bosses — last, the little guys first)
-            cfg = self.s.settings
-            cur = dict(getattr(cfg, "monster_order", None) or {})
             sel = list(t.selection())
             for iid in sel:
                 m = self.s.world.monsters.get(int(iid))
-                if not m:
-                    continue
-                k = m["name"].lower()
-                if o:
-                    cur[k] = o
-                else:
-                    cur.pop(k, None)
-                self.s.log(f"Game Data: {m['name']} → attack {o or 'in the normal order'}")
-            cfg.monster_order = cur
-            cfg.save()
+                if m:
+                    self._scoped_set("monster_order", m["name"], o, f"attack {o or 'in the normal order'}")
             fill(v.get())
             for iid in sel:
                 if t.exists(iid):
@@ -362,9 +389,9 @@ class GameData(ttk.Frame):
         return f
 
     def _attitude(self, m) -> str:
-        att = (getattr(self.s.settings, "monster_attitude", None) or {}).get((m.get("name") or "").lower())
+        att = GR.eff(self.s.settings, "monster_attitude").get((m.get("name") or "").lower())
         if att:
-            return att.capitalize()
+            return att.capitalize() + self._tag("monster_attitude", m.get("name") or "")
         try:
             return "" if self.s.bot.hostile(m) else "(not hostile)"
         except Exception:
@@ -387,7 +414,7 @@ class GameData(ttk.Frame):
         def rules():
             """The Loot tab's item rules ('rope and grapple: get, max 1') — what the Get column shows and sets."""
             out = {}
-            for ln in cfg.item_rules or []:
+            for ln in GR.eff(cfg, "item_rules"):      # (this character's, the board's and every character's)
                 if ":" in ln:
                     k, v = ln.split(":", 1)
                     out[k.strip().lower()] = v.strip()
@@ -433,7 +460,8 @@ class GameData(ttk.Frame):
                     note = G.describe(self.s.world, g)
                 except Exception:
                     note = ""
-                t.insert("", "end", iid=str(num), values=(num, nm, get_text(rs.get(nm.lower())),
+                gt = get_text(rs.get(nm.lower()))
+                t.insert("", "end", iid=str(num), values=(num, nm, gt + (self._tag("item_rules", nm) if gt else ""),
                                                           G.WORN_SLOT.get(int(g.get("Worn") or 0), ""),
                                                           {0: "armour", 1: "weapon"}.get(int(g.get("ItemType") or -1), "item"), note))
                 n += 1
@@ -457,13 +485,12 @@ class GameData(ttk.Frame):
             rs = rules()
             stashed = {x.lower() for x in names if kind not in ("clear", "never") and
                        "stash" in [p.strip() for p in re.split(r"[,;]", rs.get(x.lower(), "").lower())]}
-            keep = [ln for ln in (cfg.item_rules or [])
-                    if ln.split(":", 1)[0].strip().lower() not in {x.lower() for x in names}]
-            new = [f"{x}: {spec}" + (", stash" if x.lower() in stashed else "") for x in names if spec]
-            cfg.item_rules = keep + new
-            if spec and "get" in spec:
+            for x in names:
+                self._scoped_set("item_rules", x, (spec + (", stash" if x.lower() in stashed else "")) if spec else None,
+                                 get_text(spec) or "normal")
+            if spec and "get" in spec and not cfg.auto_loot:
                 cfg.auto_loot = True                   # (looting has to be on for it to pick anything up)
-            cfg.save()
+                cfg.save()
             fill_sel()
             try:
                 self.s.log(f"Game Data → Items: {', '.join(names)} → {get_text(spec) or 'normal'}")
@@ -473,7 +500,9 @@ class GameData(ttk.Frame):
         def fill_sel():
             rs = rules()
             for i in t.selection():
-                t.set(i, "Get", get_text(rs.get(t.set(i, "Name").lower())))
+                nm_ = t.set(i, "Name")
+                gt = get_text(rs.get(nm_.lower()))
+                t.set(i, "Get", gt + (self._tag("item_rules", nm_) if gt else ""))
 
         def toggle_stash():
             """0.8.200 (Dan): per item, hide it in the stash room as well as picking it up — the cudgels, not the
@@ -486,21 +515,17 @@ class GameData(ttk.Frame):
             def parts(x):
                 return [p.strip() for p in re.split(r"[,;]", rs.get(x.lower(), "")) if p.strip()]
             on = not all("stash" in [p.lower() for p in parts(x)] for x in names)
-            keep = [ln for ln in (cfg.item_rules or [])
-                    if ln.split(":", 1)[0].strip().lower() not in {x.lower() for x in names}]
-            new = []
             for x in names:
                 ps = [p for p in parts(x) if p.lower() not in ("stash", "never")]
                 if on:
                     if not any(p.lower() == "get" for p in ps):
                         ps.insert(0, "get")
                     ps.append("stash")
-                if ps:
-                    new.append(f"{x}: {', '.join(ps)}")
-            cfg.item_rules = keep + new
-            if on:
+                self._scoped_set("item_rules", x, ", ".join(ps) if ps else None,
+                                 f"auto-stash {'on' if on else 'off'}")
+            if on and not cfg.auto_loot:
                 cfg.auto_loot = True
-            cfg.save()
+                cfg.save()
             fill_sel()
             try:
                 self.s.log(f"Game Data → Items: {', '.join(names)} → auto-stash {'on' if on else 'off'}"
@@ -513,6 +538,7 @@ class GameData(ttk.Frame):
         bar.pack(fill="x")
         ttk.Checkbutton(bar, text="Only items I've set auto-get, stash, never or max for", variable=mine_only,
                         command=lambda: fill(_v.get())).pack(side="left", padx=12)
+        self._scope_bar(f, lambda: fill(_v.get())).pack(fill="x", pady=(4, 0))
         tf.pack(fill="both", expand=True, pady=6)
         bb = ttk.Frame(f)
         bb.pack(fill="x")

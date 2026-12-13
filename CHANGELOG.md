@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.124
+- Great Pyramid, levels 1-2 (timed): the Go to now pushes each block on the way and goes straight through the wall it opens. It used to walk up to each wall first, back to the block, then to the wall again, so the climb from the entrance to level 3 took 206 steps and a party could be thrown out before reaching it. It's now 176 steps, with level 3 at step 160. A test pins this route so later changes can't make it longer.
+- Attack order: monsters that split into more monsters when killed (stitched zombies split into a torso and waist, then legs, arms and a head) are now fought after the ones that don't, so the room doesn't fill with pieces all swinging at once. Splitting monsters are learned from the game's split lines and shared by every character on the board. Your own Attack order (Game Data → Monsters: First / Last) still wins.
+- Paths and Goto rooms are now shared by every character on the same BBS (board), not kept per character. The first start merges every character's paths and rooms (newest copy wins; renames and removals are kept), and the old copies are left in place.
+- Game Data → Monsters and Items: "Changes are for:" lets you choose who a change is for: this character only, every character on this BBS, or every MudPilot. For example, one character can collect diamonds while every character attacks a certain monster first. The character's own setting beats the BBS one, and the BBS one beats the one for every MudPilot.
+- Settings and other pop-up windows now belong to their own MudPilot window: they stay above it, come up with it, and open in front of everything, so they don't get buried behind other MudPilot windows. The Map, Party and other tool windows are unchanged.
+- Goto: "Preview route…" now works on the "↳ outside <monster>'s room (stop next door)" rows. It used to do nothing on them (only plain room rows were taken); it now shows the way to the room next door, and "Go this way" walks there.
+- A party member that can't sneak (carrying a raft, or Stealth 0 or below) now tells its leader why ("{can't sneak: carrying log raft, Stealth -1}"), and "@auto-sneak on" answers with the reason too. A MudPilot leader that's sneaking by has that member (or itself) stash the raft right there when the walk doesn't cross water. A route that needs a raft later fetches it again or buys one.
+- MudPilot now reopens at the size and place you left it, instead of always maximised (full-screen only on the very first start, or if you closed it maximised). The main window's right-hand tab (Map, Paths, Stats…) is remembered too.
+
+### Good to know (reports that weren't bugs)
+- **"Sneak by is on but nobody in the party is sneaking."** Carrying a raft (log raft, skiff, canoe, punt) drops your Stealth below 0, so the game won't let you sneak at all ("You don't think you're sneaking"). One member that can't sneak means the monsters see the whole party, so Sneak by fights like Combat on. Don't hand rafts out while sneaking; MudPilot now says why and stashes the raft when it can.
+- **"Eco mode keeps fighting thugs / orc rogues."** Eco walks past weak monsters only if they leave you alone. Monsters that attack on sight are always fought, since walking past them just means getting hit from behind.
+
 ## 0.8.227.123
 - "@goto <monster>" with a monster's exact name now walks to that monster (where it stands or spawns), even when your Goto list has a room with the same name. An imported room list had a different room called "Necromancer", so "@goto necromancer" walked there instead of to the necromancer.
 - No more false "Couldn't wield …" after a weapon swap. A second "eq" for a weapon already in hand gets "You do not have … left unequipped", which was read as "can't use this weapon", so that weapon wasn't tried on that monster again.

@@ -95,7 +95,8 @@ fc.auto_combat = True
 # can't sneak (Stealth 0): doesn't try
 g.stealth_read, g.stealth = True, 0; g.candidates = [(1, 14)]; fsent.clear()
 b._sneak_by_filter([], False)
-check("Stealth 0: doesn't try", fsent == [])
+check(f"Stealth 0: doesn't try (only tells the leader why: {fsent})",
+      fc.sneak_cmd not in fsent and all("{can't sneak:" in t for t in fsent))
 g.stealth = 103
 # Dan's '@auto-sneak on' on a follower with no Sneak by word: sneaks each room too
 F.partysync.sneakby_from = None

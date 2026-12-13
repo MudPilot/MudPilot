@@ -2181,12 +2181,23 @@ class RemoteControl:
             want = val in ("on", "1", "true", "yes")
             word = "on" if want else "off"
             if bool(getattr(self.cfg, attr)) == want:
-                return f"@auto-{name} already {word}"      # (Dan, 12-09: say whether it changed)
+                return f"@auto-{name} already {word}" + self._no_sneak_note(name, want)   # (Dan, 12-09: say whether it changed)
             setattr(self.cfg, attr, want)
             self.cfg.save()
             self.s.on_settings_changed()
-            return f"@auto-{name} now {word}"
+            return f"@auto-{name} now {word}" + self._no_sneak_note(name, want)
         return f"@auto-{name}: {'on' if getattr(self.cfg, attr) else 'off'}"
+
+    def _no_sneak_note(self, name, want) -> str:
+        """'@auto-sneak on' while sneaking can't work: say why (a player's ask, 12-13: rafts handed to both
+        followers, and nobody could tell why they weren't sneaking)."""
+        if name != "sneak" or not want:
+            return ""
+        try:
+            why = self.s.bot.no_sneak_why()
+        except Exception:
+            why = ""
+        return f" — but can't sneak: {why}" if why else ""
 
     def __getattr__(self, item):
         if item.startswith("c_auto_") and item[7:] in AUTO_FLAGS:

@@ -131,10 +131,12 @@ def concerns(bot, start, route) -> list:
 
 
 class RoutePreview(tk.Toplevel):
-    def __init__(self, app, target, label=""):
+    def __init__(self, app, target, label="", outside=False):
         super().__init__(app.root)
         self.app, self.s = app, app.s
         self.target = tuple(target)
+        # outside: target is a boss's room — the way goes to the room next door (worked out with the route)
+        self.inner = tuple(target) if outside else None
         self.avoid = set()
         self.route = None
         self.rows = []
@@ -194,7 +196,12 @@ class RoutePreview(tk.Toplevel):
             old = getattr(w, "user_avoid", None)
             w.user_avoid = avoid or None
             try:
-                return here, *preview_route(bot, here, self.target)
+                tgt = self.target
+                if self.inner is not None:
+                    tgt = bot.outside_of(self.inner)
+                    if not tgt:
+                        raise ValueError(f"no way into {self.inner[0]}/{self.inner[1]} found")
+                return here, tuple(tgt), *preview_route(bot, here, tgt)
             finally:
                 w.user_avoid = old
 
@@ -204,7 +211,9 @@ class RoutePreview(tk.Toplevel):
             if err is not None:
                 self.note.configure(text=f"Couldn't work out a route: {err}")
                 return
-            start, route, self.keyed = res
+            start, tgt, route, self.keyed = res
+            if self.inner is not None:
+                self.target, self.inner = tgt, None       # the room outside: Go this way / re-plans walk there
             self.show(start, route)
         bgplan.plan(self.s, fn, done=done, after=self.app.root.after)
 
@@ -314,8 +323,8 @@ def preview_route(bot, here, target):
     return k, k is not None
 
 
-def open_preview(app, target, label=""):
+def open_preview(app, target, label="", outside=False):
     try:
-        return RoutePreview(app, target, label)
+        return RoutePreview(app, target, label, outside=outside)
     except tk.TclError:
         return None

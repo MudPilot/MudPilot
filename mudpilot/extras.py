@@ -1080,12 +1080,22 @@ class Extras:
             # the biggest threat first (Dan, 2026-10-30: in the prismatic dragon's arena MudPilot killed every
             # serpent before the dragon) — by MME exp, the room's order between equals
             mobs = sorted(mobs, key=lambda m: -float((m[1] or {}).get("exp") or 0))
-        order = getattr(cfg, "monster_order", None) or {}
-        if order and len(mobs) > 1:
+        from .gamerules import eff
+        order = eff(cfg, "monster_order")
+        if len(mobs) > 1:
             # your per-monster order (Game Data → Monsters): non-hostile bosses like the storm giant king last, so
-            # the small ones are cleared first (Dan, 2026-11-24)
+            # the small ones are cleared first (Dan, 2026-11-24). Monsters that split into more when killed (stitched
+            # zombies → torso and waist → legs, arms, head) after the ones that don't (a player's report, 12-13)
+            from .splitters import is_splitter
             rank = {"first": 0, "last": 2}
-            mobs = sorted(mobs, key=lambda m: rank.get(order.get(((m[1] or {}).get("name") or "").lower()), 1))
+
+            def rk(m):
+                nm = ((m[1] or {}).get("name") or (m[0] if isinstance(m[0], str) else "") or "").lower()
+                o = order.get(nm)
+                if o in rank:
+                    return rank[o]
+                return 1.5 if is_splitter(cfg, nm) else 1
+            mobs = sorted(mobs, key=rk)
         # pMUD's target priority: two bots can split a room (one takes the first monster, one the second)
         pr = (getattr(cfg, "target_priority", "first") or "first").lower()
         if len(mobs) > 1 and pr != "first":
@@ -1178,7 +1188,8 @@ class Extras:
 
     def drop_unwanted(self) -> bool:
         cfg, st = self.cfg, self.st
-        if (cfg.item_rules or getattr(cfg, "drop_default_junk", False)) and not st.in_combat:
+        from .gamerules import eff
+        if (eff(cfg, "item_rules") or getattr(cfg, "drop_default_junk", False)) and not st.in_combat:
             # Item rules: 'drop' items go as soon as they're in your pack (never anything worn)
             # (perf, 2026-11-29: the pack was re-parsed on every tick out of combat — kept until it changes)
             pk = (st.carrying, self.b.s.world)
@@ -1284,8 +1295,9 @@ class Extras:
 
     def stash_flagged_names(self) -> list:
         """Items ticked Auto-stash in Game Data → Items ('runed stone cudgel: get, stash' in the item rules)."""
+        from .gamerules import eff
         out = []
-        for ln in self.cfg.item_rules or []:
+        for ln in eff(self.cfg, "item_rules"):
             if ":" in ln:
                 k, spec = ln.split(":", 1)
                 if "stash" in [x.strip().lower() for x in re.split(r"[,;]", spec)] and k.strip():
@@ -1294,8 +1306,9 @@ class Extras:
 
     def collect_names(self) -> list:
         """Items set to Auto-get in Game Data → Items."""
+        from .gamerules import eff
         out = []
-        for ln in self.cfg.item_rules or []:
+        for ln in eff(self.cfg, "item_rules"):
             if ":" in ln:
                 k, spec = ln.split(":", 1)
                 if "get" in [x.strip().lower() for x in re.split(r"[,;]", spec)] and k.strip():

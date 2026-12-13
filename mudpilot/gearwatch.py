@@ -88,7 +88,8 @@ class GearWatch:
     def _ruled_away(self, name) -> bool:
         """An item rule (Game Data → Items) that stashes, sells, drops or junks this item."""
         nm = (name or "").strip().lower()
-        for ln in getattr(self.s.settings, "item_rules", None) or []:
+        from .gamerules import eff
+        for ln in eff(self.s.settings, "item_rules"):
             k, _, spec = str(ln).partition(":")
             if k.strip().lower() == nm and \
                     {p.strip() for p in re.split(r"[,;]", spec.lower())} & {"stash", "sell", "drop", "junk", "never"}:

@@ -141,7 +141,8 @@ def copy_characters(src_root, dest_root) -> list:
     os.makedirs(dest_root, exist_ok=True)
     for n in sorted(os.listdir(src_root)):
         src = os.path.join(src_root, n)
-        if not ((n == "data" or n.startswith("data-")) and os.path.isdir(src)):
+        if not ((n == "data" or n.startswith("data-") or n == "shared") and os.path.isdir(src)):
+            # (shared\: the paths / Rooms.md / Goto list every character on a board uses — config.share_board)
             continue
         dest = os.path.join(dest_root, n)
         if os.path.exists(dest):

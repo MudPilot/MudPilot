@@ -73,7 +73,162 @@ def world_path(board: str) -> str:
 
 
 def paths_dir(board: str) -> str:
-    return os.path.join(board_dir(board), "paths")
+    return os.path.join(shared_board_dir(board), "paths")
+
+
+# Paths, Rooms.md and your Goto list changes are shared by every character in this install that plays the same board
+# (Dan, 12-13: "paths and rooms shared per bbs" — removing a wrong Goto room on one character left it on the others).
+# They live in <data root>\shared\boards\<board>\. Each character's own copy is merged in the first time it starts
+# (and left where it was).
+SHARED_DIR = os.path.join(DATA_ROOT, "shared")
+MATCH_CACHE = ".mudpilot-match.json"      # (session.CACHE_NAME: per character — it's tied to that character's world.db)
+_shared_done = set()
+
+
+def shared_board_dir(board: str) -> str:
+    return os.path.join(SHARED_DIR, "boards", _safe(board))
+
+
+def share_board(board: str) -> None:
+    """Merge every character's own paths / Rooms.md / goto_places.json for this board into the shared folder, once
+    per character data folder. Never deletes anything; on a clash the newer file wins."""
+    key = _safe(board)
+    if key in _shared_done:
+        return
+    _shared_done.add(key)
+    import json, shutil, time
+    dst = shared_board_dir(board)
+    try:
+        os.makedirs(dst, exist_ok=True)
+    except OSError:
+        return
+    lock = os.path.join(dst, ".merge.lock")
+    got = False
+    for _ in range(150):                      # several characters start together after an update: one merges
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            got = True
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock) > 60:
+                    os.remove(lock)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.1)
+        except OSError:
+            return
+    if not got:
+        return
+    try:
+        mark = os.path.join(dst, ".merged.json")
+        try:
+            with open(mark, encoding="utf-8") as f:
+                done = set(json.load(f).get("from") or [])
+        except (OSError, ValueError):
+            done = set()
+        srcs = []
+        try:
+            names = sorted(os.listdir(DATA_ROOT))
+        except OSError:
+            names = []
+        for n in names:
+            if (n == "data" or n.startswith("data-")) and n not in done and \
+                    os.path.isdir(os.path.join(DATA_ROOT, n, "boards", key)):
+                srcs.append(n)
+        if not srcs:
+            return
+        def age(n):
+            try:
+                return os.path.getmtime(os.path.join(DATA_ROOT, n, "boards", key, "goto_places.json"))
+            except OSError:
+                return 0
+        for n in sorted(srcs, key=age):           # the most recent Goto list changes go on last
+            _merge_board(os.path.join(DATA_ROOT, n, "boards", key), dst)
+            done.add(n)
+        tmp = f"{mark}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"from": sorted(done)}, f, indent=1)
+        os.replace(tmp, mark)
+    except Exception:
+        pass
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def _newer(src, dst) -> bool:
+    try:
+        return not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst)
+    except OSError:
+        return False
+
+
+def _merge_board(src_board: str, dst: str) -> None:
+    import json, shutil
+    sp, dp = os.path.join(src_board, "paths"), os.path.join(dst, "paths")
+    if os.path.isdir(sp):
+        cache = os.path.join(sp, MATCH_CACHE)
+        if os.path.isfile(cache) and not os.path.exists(os.path.join(src_board, MATCH_CACHE)):
+            # the paths keep their dates (copy2), so this character's room matches stay good
+            try:
+                shutil.copy2(cache, os.path.join(src_board, MATCH_CACHE))
+            except OSError:
+                pass
+        for root, _dirs, files in os.walk(sp):
+            for fn in files:
+                if fn == MATCH_CACHE or fn.endswith(".tmp"):
+                    continue
+                s = os.path.join(root, fn)
+                d = os.path.join(dp, os.path.relpath(s, sp))
+                if _newer(s, d):
+                    try:
+                        os.makedirs(os.path.dirname(d), exist_ok=True)
+                        shutil.copy2(s, d)
+                    except OSError:
+                        pass
+    rm = os.path.join(src_board, "Rooms.md")
+    if os.path.isfile(rm) and _newer(rm, os.path.join(dst, "Rooms.md")):
+        try:
+            shutil.copy2(rm, os.path.join(dst, "Rooms.md"))
+        except OSError:
+            pass
+    gp_s, gp_d = os.path.join(src_board, "goto_places.json"), os.path.join(dst, "goto_places.json")
+    if os.path.isfile(gp_s):
+        try:
+            with open(gp_s, encoding="utf-8") as f:
+                a = json.load(f)
+        except (OSError, ValueError):
+            a = {}
+        try:
+            with open(gp_d, encoding="utf-8") as f:
+                b = json.load(f)
+        except (OSError, ValueError):
+            b = {}
+        # what's shared so far, then this character's adds / removals / renames on top (oldest character first)
+        first, last = b, a
+        out = {"renamed": dict(first.get("renamed") or {}), "removed": list(first.get("removed") or []),
+               "added": list(first.get("added") or [])}
+        for ks, nm in (last.get("renamed") or {}).items():
+            out["renamed"][ks] = nm
+        for ks in last.get("removed") or []:
+            if ks not in out["removed"]:
+                out["removed"].append(ks)
+            out["added"] = [x for x in out["added"] if f"{x[2]}/{x[3]}" != ks]
+        for x in last.get("added") or []:
+            try:
+                ks = f"{x[2]}/{x[3]}"
+            except (IndexError, TypeError):
+                continue
+            out["removed"] = [r for r in out["removed"] if r != ks]
+            out["added"] = [y for y in out["added"] if f"{y[2]}/{y[3]}" != ks] + [x]
+        tmp = f"{gp_d}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, indent=1)
+        os.replace(tmp, gp_d)
 
 
 def list_boards() -> list:
@@ -143,6 +298,7 @@ def install_bundled_boards():
                 pass
             continue
         if os.path.exists(src) and not os.path.exists(world_path(board)):
+            os.makedirs(board_dir(board), exist_ok=True)      # (paths live in shared\ now: not this folder)
             os.makedirs(paths_dir(board), exist_ok=True)
             tmp = f"{world_path(board)}.{os.getpid()}.tmp"
             shutil.copy2(src, tmp)
