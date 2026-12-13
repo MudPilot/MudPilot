@@ -1351,7 +1351,7 @@ class SpellBookPane(ttk.Frame):
     def reread(self):
         if self.s.telnet.connected:
             self.s.bot._spells_asked = False
-            self.s.send("spells", from_bot=True)
+            self.s.send(self.s.bot.spell_list_cmd(), from_bot=True)
             self.after(2500, self.fill)
 
     def fill(self):

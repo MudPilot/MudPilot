@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.118
+- Party steps that use up an item (the levitation potion up the waterfall): the leader now stops at the top and makes sure everyone's back in the party before going on. The float ends everyone's follow without the leader being told; two members came up and asked for an invite, only one got it, and the walk went on without the other — twice in a row. Now it checks 'par', invites whoever isn't in it, and doesn't take another step until each one has joined.
+- Mystics (and other Kai classes) list their powers with "pow" — MudPilot sent "spells", got "You must list your powers" and never read them. It now asks with "pow" when your prompt shows KAI or your class is a Kai class, and answers that message with "pow" if it ever comes up.
+
 ## 0.8.227.117
 - A restart remembers which room you were in. After logging back in, the first room shown is taken to be that room if it matches, so a restart in a maze of look-alike rooms (the Catacombs on the way to the necromancer, on boards with no room-number command) no longer comes back with "current room unknown" and a Go to that won't start.
 

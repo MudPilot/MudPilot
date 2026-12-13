@@ -66,4 +66,29 @@ check("still none: holds", b._item_step_missing(mv, time.time()))
 check(f"…and stops, saying why ({stopped})", stopped and "no potion of levitation" in stopped[-1])
 g.carrying = "potion of levitation"
 check("bought one: goes ahead", not b._item_step_missing(mv, time.time()))
+# 4) 12-13 live: both floated up (here), the float ended their follow; only Dimebag's @invite got answered.
+#    The walk must check 'par', invite the one not in it, and wait until he's joined
+import importlib
+b.stop = lambda why="": None
+b._bring = None
+g.carrying = "potion of levitation"
+g.party = {"Leader": {}, "Dimebag": {}, "Tommy": {}}
+g.candidates = [(3, 1)]
+sent.clear(); b._bring_party(NS(dir=None, dest=(9, 1009)), mv)
+g.candidates = [(9, 1009)]
+g.view = NS(players=["Dimebag", "Tommy"], t=time.time(), closed=set())
+sent.clear()
+now = time.time() + 0.5
+check("both here: still waits (checks the party first)", b._waiting_for_party_through(now))
+check(f"…sends 'par' ({sent})", "par" in sent)
+check("…no step while the answer's not in", b._waiting_for_party_through(now + 1))
+g.party_read_at = now + 1.5
+g.party = {"Leader": {}, "Dimebag": {}}
+sent.clear()
+check("Tommy not in the party: waits", b._waiting_for_party_through(now + 2))
+check(f"…invites Tommy ({sent})", any(x.startswith("invite Tommy") for x in sent))
+check("…not Dimebag", not any(x.startswith("invite Dimebag") for x in sent))
+g.party["Tommy"] = {}
+check("Tommy joined: carries on", not b._waiting_for_party_through(now + 3) and b._bring is None)
+
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

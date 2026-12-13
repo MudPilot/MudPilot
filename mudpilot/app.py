@@ -6170,7 +6170,7 @@ Good to know
         self.s.bot._spells_asked = False
         self.s.state.known_spells = None
         if self.s.telnet.connected:
-            self.s.bot.maybe_read_spells() or self.s.send("spells")
+            self.s.bot.maybe_read_spells() or self.s.send(self.s.bot.spell_list_cmd())
 
     def refresh_spell_table(self):
         from .spells import auto_pick, spell_kind, ELEMENT_NAME

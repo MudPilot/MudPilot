@@ -7024,9 +7024,22 @@ class Automation:
         self.send("abil")
         return True
 
+    def spell_list_cmd(self) -> str:
+        """'spells', or 'pow' for a Kai class (Dan, 12-13: "mystics have to list spells by typing pow") — known from
+        KAI= in the prompt, the class, or the game refusing 'spells'."""
+        from .gamestate import KAI_CLASSES
+        st = self.st
+        cls = str(getattr(st, "char_class", "") or getattr(self.cfg, "char_class", "") or "").lower()
+        if getattr(st, "must_list_powers", False) or getattr(st, "_ma_kind", None) == "KAI" or cls in KAI_CLASSES:
+            return "pow"
+        return "spells"
+
     def maybe_read_spells(self):
         """Ask the game for the spell list once per session (and after a level-up)."""
         st = self.st
+        if getattr(st, "must_list_powers", False) and not getattr(self, "_pow_sent", False):
+            self._pow_sent = True                    # 'spells' was refused: ask again the Kai way ('pow'), once
+            self._spells_asked = False
         if self._spells_asked or not st.last_prompt or st.in_combat or st.pending:
             return False
         if time.time() - st.last_prompt > 3:
@@ -7036,7 +7049,7 @@ class Automation:
         if not (st.char_class or self.cfg.char_class) or not st.level or getattr(self, "_want_stat", False):
             self._want_stat = False
             self.send("stat")
-        self.send("spells")
+        self.send(self.spell_list_cmd())
         return True
 
     @staticmethod
@@ -11978,7 +11991,12 @@ class Automation:
         else:
             said = False
         self._bring = {"dest": step.dest, "names": members, "t": time.time(), "from": st.room, "cmd": m,
-                       "said": said, "item": item}
+                       "said": said, "item": item,
+                       # (12-13 live: the potion float ends everyone's follow — "You are no longer following" — but
+                       #  the leader isn't told. Both came up; only Dimebag's @invite got answered, the walk went on
+                       #  and Tommy stood at the top of the waterfall. Count it as a broken party: invite everyone
+                       #  back and wait till each one has joined)
+                       "broke": bool(item)}
 
     def _bring_to_comeback(self, missing) -> bool:
         """Hand members who didn't make it to the comeback: it holds the walk, asks them @where, walks there,
@@ -12025,6 +12043,14 @@ class Automation:
                 # everyone's here, but the party is still broken: invite them back and don't take another step
                 # until each one has joined again ("Revolution started to follow you" / a 'par' with them in it)
                 me = (self.cfg.my_name or "").lower()
+                if b.get("item") and getattr(st, "party_read_at", 0) <= b.get("par_sent", b["t"]):
+                    # who's still in the party: ask once and wait for the answer (the list we have is from before)
+                    if not b.get("par_sent"):
+                        b["par_sent"] = now
+                        self.send("par")
+                    if now - b["par_sent"] < 6:
+                        self.status = "Checking who's still in the party"
+                        return True
                 out = [n for n in b["names"] if n.lower() != me and not any(
                     p.lower() == n.lower() for p in (st.party or {}))]
                 if out:

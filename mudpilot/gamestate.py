@@ -211,6 +211,9 @@ KEYS_RE = re.compile(r"^\s*You have (?:no keys|the following keys:\s*(.*))", re.
 SPELLS_HEAD_RE = re.compile(r"^\s*Level\s+(?:Mana|Kai)\s+Short\s+Spell Name", re.I)
 SPELL_ROW_RE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$")
 NO_SPELLS_RE = re.compile(r"you have no (?:spells|powers)", re.I)
+# a Kai class (Mystic…) typing 'spells': "You may not list your spells. You are KAI! You must list your powers." (12-13)
+MUST_POW_RE = re.compile(r"you must list your powers|you may not list your spells", re.I)
+KAI_CLASSES = {"mystic", "monk", "ninja"}
 LOCATE_RES = [re.compile(r"\blocation\s*:\s*(\d{1,3})\s*[,/]\s*(\d{1,5})", re.I),     # Paradigm 'pro'
               re.compile(r"map\s*#?\s*:?\s*(\d{1,3})\D{1,16}room\s*#?\s*:?\s*(\d{1,5})", re.I),
               re.compile(r"(?<![\d/])(\d{1,3})\s*/\s*(\d{1,5})(?![\d/])"),
@@ -793,6 +796,9 @@ class GameState:
         if SPELLS_HEAD_RE.match(text):
             self._spell_reading, self._spell_buf = True, []
             return
+        if MUST_POW_RE.search(text):
+            self.must_list_powers = True         # a Kai class: 'spells' is refused, 'pow' lists them (automation)
+            return
         if NO_SPELLS_RE.search(text):
             self._finish_spells([])
             return
@@ -850,9 +856,11 @@ class GameState:
         if PARTY_HEAD_RE.search(text):
             self.party = {}
             self._party_reading = True
+            self.party_read_at = time.time()     # (a fresh 'par' answer — the party-through wait checks it)
             return
         if PARTY_NONE_RE.search(text):
             self.party = {}
+            self.party_read_at = time.time()
         ml = PARTY_LEFT_RE.match(text.strip())
         if ml:
             self.party.pop(ml.group(1), None)
