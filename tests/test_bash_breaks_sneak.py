@@ -25,11 +25,11 @@ s.telnet = T(); s._entered = True
 g = s.state
 line = lambda t: s._line([(t, Style())])
 
-for cmd in ("bash west", "bash w", "bas north", "BASH door"):
+for cmd in ("bash west", "bash w", "bas north", "BASH door", "pick west", "open west", "unlock w", "eq fangblade"):
     g.sneaking = True
     s.send(cmd)
     check(f"'{cmd}' ends the sneak", g.sneaking is False)
-for cmd in ("w", "basket", "say bash", "open west"):
+for cmd in ("w", "basket", "say bash", "say open west"):
     g.sneaking = True
     s.send(cmd)
     check(f"'{cmd}' doesn't", g.sneaking is True)

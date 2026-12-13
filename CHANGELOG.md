@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.106
+- Picking, unlocking or opening a door (and changing gear) ends a sneak: MudPilot sneaks again before the next step instead of walking through unsneaked.
+- Eco travel judges by the party's weakest member: the hit limit is 8% of the smallest max HP, a monster hitting a member counts, and a member under the Eco HP % makes it fight everything (like you being low).
+- No attack goes out at the room you're leaving: while a step is on its way, fights wait for the next room to show.
+- Settings → Bless: "Don't bless below MA %" (25 by default, as before) and a separate floor for party blesses (0 = the same as your own). A rule's own "Don't cast below MA %" still wins.
+- Game Data → Items: "Only items I've set auto-get, stash, never or max for" shows just your customised items.
+- Party blesses: a spell cast on "you or a player" (like `dfav`) entered without `{name}` now goes to each member. Before, it only ever re-blessed you.
+- Item blesses (`use warhammer`) go by the spell of the item you carry, so they're recast before they run out. A weapon bless was recast every 5 minutes while it lasts 3. The `st` line "Your weapon is blessed!" is now learned as its start line.
+- Preview route and danger-aware routing no longer count peaceful monsters (ones you don't attack, that have never attacked you unprovoked) as dangerous lairs.
+
 ## 0.8.227.105
 - Sneak by with a party member who isn't sneaking (seen walking in 3 times in 2 minutes): the monsters see the party anyway, so it fights like combat on.
 - A backstab that's still to land isn't thrown away by a bless or an attack sent in the same round: they wait until it lands (a heal under half HP still goes).

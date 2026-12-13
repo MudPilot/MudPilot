@@ -807,7 +807,10 @@ class Session:
         if not w:
             return False
         bw = ((getattr(self.settings, "bash_cmd", "") or "bash").strip().lower().split() or ["bash"])[0]
-        return w[0] in {"bash", "bas", bw}
+        # (12-13, the same ranger: 'pick west' / 'open west' then 'w' without sneaking again — door work ends a sneak
+        #  too; so does changing gear, Dan 12-12)
+        return w[0] in {"bash", "bas", bw, "pick", "pic", "open", "ope", "op", "unlock", "unl", "close", "clo",
+                        "eq", "equip", "wear", "wield", "rem", "remove"}
 
     def _casts(self, cmd) -> bool:
         """A spell from your own spell list ('flux', 'magm crab', 'ston') — casting breaks a sneak (Sneak by, Dan

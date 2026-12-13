@@ -974,6 +974,11 @@ class Extras:
         if not cfg.party_blesses or not st.party or st.in_combat:
             return False
         now = time.time()
+        # (report 12-13: a mana floor for party blesses — blank/0 = the same as your own blesses')
+        floor = int(getattr(cfg, "party_bless_min_mana_pct", 0) or getattr(cfg, "bless_min_mana_pct", 25) or 0)
+        if st.max_ma and floor and st.ma_pct() < floor:
+            self.b.status = f"Party bless: holding — mana below {floor}%"
+            return False
         for pb in cfg.party_blesses:
             cast = (pb.get("cast") or "").strip()
             if not cast or not pb.get("enabled", True):
@@ -982,6 +987,12 @@ class Extras:
             if not secs:
                 sp = self.b.spell_for_cast(cast)
                 secs = (default_recast(sp, self.b.bless_level(), cfg.bless_margin_secs) or 300)
+            if "{name}" not in cast and not cast.lower().startswith(("use ", "#", "@", "/", ".")):
+                # a spell cast on 'you or a player' with no target only ever blessed yourself — Grimor's party
+                # bless 'dfav' never reached the leader (report 12-13). Party-wide spells ('gpro') cast once.
+                sp = self.b.spell_for_cast(cast)
+                if sp and int(sp.get("Targets") or 0) in (2, 3):
+                    cast = cast + " {name}"
             targets = [n for n in st.party if n.lower() != self.me()] if "{name}" in cast else [None]
             for who in targets:
                 k = (cast, who)

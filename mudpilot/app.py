@@ -4163,6 +4163,14 @@ Good to know
         ttk.Label(top, text="s before they wear off", style="Muted.TLabel").pack(side="left")
         self._check(top, "bless_while_resting", "Also while resting / meditating").pack(side="left", padx=(16, 0))
         self._check(top, "bless_in_combat", "Also during combat").pack(side="left", padx=(16, 0))
+        mtop = ttk.Frame(f)
+        mtop.grid(row=99, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(mtop, text="Don't bless below MA %").pack(side="left")
+        ttk.Spinbox(mtop, from_=0, to=100, width=4, textvariable=self._var("bless_min_mana_pct")).pack(side="left", padx=4)
+        ttk.Label(mtop, text="   party blesses below MA %").pack(side="left")
+        ttk.Spinbox(mtop, from_=0, to=100, width=4,
+                    textvariable=self._var("party_bless_min_mana_pct")).pack(side="left", padx=4)
+        ttk.Label(mtop, text="0 = same as your own", style="Muted.TLabel").pack(side="left")
         names = self._bless_choices()
 
         def grid(parent, title, rows, prio):

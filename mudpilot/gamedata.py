@@ -408,6 +408,8 @@ class GameData(ttk.Frame):
                 return f"auto, max {m.group(1)}" if m else "auto"
             return f"max {m.group(1)}" if m else ""
 
+        mine_only = tk.BooleanVar(value=False)
+
         def fill(q=""):
             t.delete(*t.get_children())
             q = q.strip().lower()
@@ -417,6 +419,8 @@ class GameData(ttk.Frame):
             n = 0
             for num, g in sorted(gear.items()):
                 nm = g.get("name") or ""
+                if mine_only.get() and not rs.get(nm.lower()):
+                    continue                           # (a player's ask, 12-12: like Monsters' 'Only monsters I've set…')
                 if only_st:
                     if "stash" not in rs.get(nm.lower(), "").lower():
                         continue
@@ -507,6 +511,8 @@ class GameData(ttk.Frame):
 
         bar, _v = _search_bar(f, fill)
         bar.pack(fill="x")
+        ttk.Checkbutton(bar, text="Only items I've set auto-get, stash, never or max for", variable=mine_only,
+                        command=lambda: fill(_v.get())).pack(side="left", padx=12)
         tf.pack(fill="both", expand=True, pady=6)
         bb = ttk.Frame(f)
         bb.pack(fill="x")

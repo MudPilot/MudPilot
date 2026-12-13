@@ -377,6 +377,8 @@ class Settings:
     party_cures: bool = True            # cast your cures on party members too (poison from 'par', '@blind' etc. said)
     report_conditions: bool = True      # in a party, say '@blind' / '@held' / '@diseased' when you can't cure it yourself
     bless_margin_secs: int = 15         # timer blesses recast this long before they wear off
+    bless_min_mana_pct: int = 25        # blesses hold below this mana % (a rule's own 'Don't cast below MA %' wins)
+    party_bless_min_mana_pct: int = 0   # party blesses hold below this mana %; 0 = same as bless_min_mana_pct
     run_pct: int = 0                    # 0 = never run (running just drags a pile of mobs along)
     # resting
     auto_rest: bool = True

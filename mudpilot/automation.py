@@ -1688,6 +1688,9 @@ class Automation:
             return 0.0, 0, None
         recs = [w.monsters.get(int(x)) for x in m.group(2).split(",") if x.strip().isdigit()]
         recs = [x for x in recs if x and x.get("in_game", 1)]
+        # (Dan, 12-12: Preview route flagged amazon shamans — neutral, no danger unless provoked. Only what we'd
+        #  attack, or what's been seen attacking unprovoked, can hurt us passing through)
+        recs = [x for x in recs if self._lair_fights(x)]
         if not recs:
             return 0.0, 0, None
         n = int(m.group(1))
@@ -1708,6 +1711,13 @@ class Automation:
         return dpr * rounds * 0.5 * d.party_factor(), n, worst
 
     RISKY_PCT = 35          # Preview route: a lair expected to take this much of your max HP is 'Risky'
+
+    def _lair_fights(self, rec) -> bool:
+        """A lair monster that would end up in a fight walking through: one we'd attack, or one that attacks on sight."""
+        try:
+            return bool(self.hostile(rec) or self.is_aggressive(rec))
+        except Exception:
+            return True
 
     def room_risk(self, room):
         """(% of your max HP this room's lair is expected to take, how many, the worst monster's name) for Preview
@@ -4638,16 +4648,34 @@ class Automation:
         except Exception:
             pass
         worth = int(cfg.eco_min_exp or 0) or max(lvl * 50, int(rate * 30 / 3600))
-        hit = int(cfg.eco_max_hit or 0) or max(25, int((st.max_hp or 300) * 0.08))
+        # (Dan, 12-12: "a level 50 dragging a level 10 — if what he's running by is going to do considerable damage to
+        #  the level 10 it should still fight": the hit limit is the party's weakest member's, not yours)
+        try:
+            low = self._weakest_hp() or 0
+        except Exception:
+            low = 0
+        hit = int(cfg.eco_max_hit or 0) or max(25, int((low or st.max_hp or 300) * 0.08))
         return worth, hit
 
     def eco_note_hit(self, text):
         from .timeline import HIT_RE
         m = HIT_RE.match(text)
+        mine = bool(m)
+        if not m and self.st.view and self.st.party:
+            # a monster hitting a party member counts too: the hit limit is the weakest member's (Dan, 12-12)
+            me = (self.cfg.my_name or "").lower()
+            for nm in self.st.party:
+                if nm.lower() == me:
+                    continue
+                m = re.match(r"^(?:The |An? )?(.+?) \w+ " + re.escape(nm) + r"\b.*? for (\d+) damage", text, re.I)
+                if m:
+                    break
         if m and self.st.view:
             nm = m.group(1).lower()
             self._eco_hits = getattr(self, "_eco_hits", {})
             self._eco_hits[nm] = max(self._eco_hits.get(nm, 0), int(m.group(2)))
+            if not mine:
+                return                      # (what *you* took a round is the pack check's — a member's hits aren't)
             self._eco_taken = [x for x in getattr(self, "_eco_taken", []) if time.time() - x[0] < 10]
             self._eco_taken.append((time.time(), int(m.group(2))))
 
@@ -5015,6 +5043,10 @@ class Automation:
         worth, hit = self.eco_limits()
         if st.max_hp and st.hp_pct() < int(self.cfg.eco_hp_pct or 60):
             return mobs
+        me = (self.cfg.my_name or "").lower()
+        if any(n.lower() != me and int((i or {}).get("hp") or 100) < int(self.cfg.eco_hp_pct or 60)
+               for n, i in (st.party or {}).items()):
+            return mobs                     # a member's hurt: fight what's here, same as when you are (Dan, 12-12)
         hits = getattr(self, "_eco_hits", {})
         in_party = len(st.party or {}) > 1
         held_names, aggr_names = set(), set()
@@ -5310,6 +5342,12 @@ class Automation:
         if ka and now_ - ka < 3 and st.view is not None and (st.view.t or 0) < ka:
             # something just died: this monster list is from before — wait for the room to show again rather than
             # cast into an empty room ("Your spell has no effect in this room!", 192 times in one of Evolution's runs)
+            return
+        ms = getattr(st, "move_sent_at", 0)
+        if ms and now_ - ms < 4 and not st.in_combat and (st.view is None or ms > (st.view.t or 0)) and \
+                any(e[0] == "move" for e in (st.pending or [])):
+            # a step's gone out and the next room isn't in yet: this list is the room we're leaving (report 12-13:
+            # 'e', then 'bs fierce dark mage' — "Your command had no effect", the mage was a room behind)
             return
         self._stall_check(now_)
         ac_ = getattr(self, "_attack_cmd", None)
@@ -7162,12 +7200,19 @@ class Automation:
         if words and words[0].lower() == "use" and len(words) > 1:
             # an item's spell ("use crozier" → emerald-tipped crozier → divine intervention, 8 min)
             q = " ".join(words[1:]).lower()
+            # the item you carry wins, then an exact name: 'use warhammer' matched the jewel-encrusted warhammer
+            # (random dmg, no duration) before Grimor's black warhammer, so its weapon bless never learned its
+            # 3-minute length and went by the 5-minute fallback (report 12-13)
+            from . import itemspells
+            have = {n.lower() for n in itemspells._carried(getattr(self.st, "carrying", "") or "")}
+            hits = []
             for g in (getattr(self.s.world, "gear", {}) or {}).values():
-                if q in (g.get("name") or "").lower() and 43 in (g.get("abils") or {}):
+                nm = (g.get("name") or "").lower()
+                if q in nm and 43 in (g.get("abils") or {}):
                     sp = self.s.world.spells.get(int(g["abils"][43]))
                     if sp:
-                        return sp
-            return None
+                        hits.append((nm not in have, nm != q, len(hits), sp))
+            return min(hits, key=lambda h: h[:3])[3] if hits else None
         for w in words[:2]:
             sp = self.s.spellbook.find(w)
             if sp:
@@ -7239,7 +7284,7 @@ class Automation:
         their recast up. Taken when exactly one such bless was cast in the last 30 s and the line's full length is that
         spell's (bug hunt 2026-11-30)."""
         from .spells import spell_duration
-        if not re.search(r"\byou\b", line, re.I):
+        if not re.search(r"\byour?\b", line, re.I):      # 'Your weapon is blessed!' too (report 12-13)
             return
         cands = []
         for b in self.cfg.buffs or []:
@@ -7475,7 +7520,9 @@ class Automation:
             if not self.slot_free():
                 return False      # a spell already went out this round (or the game just said so)
             # guardrails so chasing a good roll can't drain you dry
-            floor = int(b.get("min_mana_pct", 25) or 0)
+            # (a rule's own floor wins; else Settings → Bless 'Don't bless below MA %' — report 12-13 asked for one)
+            floor = b.get("min_mana_pct")
+            floor = int((floor if floor is not None else getattr(self.cfg, "bless_min_mana_pct", 25)) or 0)
             if st.max_ma and floor and st.ma_pct() < floor:
                 self.buff_note[key] = f"holding — mana below {floor}%"
                 continue
