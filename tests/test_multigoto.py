@@ -85,6 +85,37 @@ mg.run["sent"] -= multigoto.GAP_SECS + 0.1
 tick(3)
 check(f"all stops done ({alerts[-1:]})", not mg.running() and alerts and "done" in alerts[-1])
 
+# 'Repeat when done': back to the first stop, round 2
+mg.repeat = True
+mg.stops = [{"room": [9, 1431], "name": "Necromancer", "outside": False, "cmds": []},
+            {"room": [9, 1425], "name": "Morukai", "outside": False, "cmds": []}]
+goes.clear(); g.candidates = [(1, 1813)]
+mg.start(); tick()
+arrive((9, 1431)); tick(3)
+arrive((9, 1425)); tick(4)
+check(f"repeat: round 2 starts at the first stop ({goes}, {mg.run})",
+      mg.running() and mg.run["i"] == 0 and mg.run["lap"] == 2 and "round 2" in mg.status_text())
+mg.save(); mg3 = multigoto.MultiGoto(s)
+check("repeat is saved with the list", mg3.load() and mg3.repeat)
+b.stop("Stopped by you")
+check("…and Stop still ends it", not mg.running())
+mg.repeat = False
+
+# 'Back to my loop when done': the loop running when it started is walked again after the last stop
+from types import SimpleNamespace as NS
+loopmp = NS(title="Tidepool", resolved=True, steps=[NS(room=(1, 100))])
+b.walking, b.loop, b.path = True, True, loopmp
+mg.back_loop = True
+mg.stops = [{"room": [9, 1431], "name": "Necromancer", "outside": False, "cmds": []}]
+backs, starts = [], []
+b.goto_bg = lambda room, then=None, done=None, **k: backs.append((tuple(room), then))
+b.start_path = lambda mp, loop=False, **k: starts.append((mp, loop))
+g.candidates = [(1, 1813)]
+mg.start(); b.walking = False; tick()
+arrive((9, 1431)); tick(4)
+check(f"back to the loop: Go to its start, then the loop ({backs})", backs == [((1, 100), loopmp)] and not mg.running())
+mg.back_loop = False
+
 # a command that never works: stops after its tries, saying so
 mg.stops = [{"room": [9, 1425], "name": "Morukai", "outside": False,
              "cmds": [{"cmd": "peruse red book", "wait": "you learn", "tries": 2}]}]

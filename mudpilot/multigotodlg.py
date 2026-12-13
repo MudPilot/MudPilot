@@ -17,7 +17,7 @@ class MultiGotoWin(tk.Toplevel):
         self.mg = self.s.multigoto
         self.mg.load()
         self.title("Multi Go to")
-        self.geometry("640x600")
+        self.geometry("760x600")
         self.configure(background=BG)
         self.transient(app.root)
 
@@ -97,6 +97,19 @@ class MultiGotoWin(tk.Toplevel):
         ttk.Button(bot, text="Start from the selected stop", command=self._start_sel).pack(side="left", padx=(6, 0))
         self.stop_b = ttk.Button(bot, text="■ Stop", command=self._stop)
         self.stop_b.pack(side="left", padx=(6, 0))
+        self.repeat = tk.BooleanVar(value=bool(self.mg.repeat))
+        ttk.Checkbutton(bot, text="Repeat when done", variable=self.repeat,
+                        command=self._set_repeat).pack(side="left", padx=(10, 0))
+        self.back_loop = tk.BooleanVar(value=bool(self.mg.back_loop))
+        bl = ttk.Checkbutton(bot, text="Back to my loop when done", variable=self.back_loop,
+                             command=self._set_back_loop)
+        bl.pack(side="left", padx=(10, 0))
+        try:
+            from .app import Tip
+            Tip(bl, "When the last stop's done, walk back to the loop you were running when you started this "
+                    "(or your last loop) and carry on looping it")
+        except Exception:
+            pass
         ttk.Button(bot, text="Close", command=self.destroy).pack(side="right")
         self.status = ttk.Label(self, text="", style="Muted.TLabel")
         self.status.pack(fill="x", padx=8, pady=(0, 8))
@@ -309,6 +322,25 @@ class MultiGotoWin(tk.Toplevel):
             from tkinter import messagebox
             messagebox.showinfo("Multi Go to", f"Can't start: {why}", parent=self)
         self.fill()
+
+    def _set_repeat(self):
+        self.mg.repeat = bool(self.repeat.get())
+        self.mg.save()
+        try:
+            from . import uilog
+            uilog.you(f"set Multi Go to repeat: {self.mg.repeat}")
+        except Exception:
+            pass
+        self.refresh()
+
+    def _set_back_loop(self):
+        self.mg.back_loop = bool(self.back_loop.get())
+        self.mg.save()
+        try:
+            from . import uilog
+            uilog.you(f"set Multi Go to back to loop: {self.mg.back_loop}")
+        except Exception:
+            pass
 
     def _start_sel(self):
         i = self._sel()

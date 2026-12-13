@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.113
+- Multi Go to: **Back to my loop when done** — tick it, start a Multi Go to while you're looping (say, off to kill two or three bosses), and when the last stop's done it walks back to that loop and carries on looping. With no loop running it goes back to the last loop you ran.
+- Multi Go to: **Repeat when done** — the trip starts again from the first stop after the last one, round after round, until you Stop. Both options are saved with the list.
+- Exits opened by using an item that has to be in hand (the titanium fork in the Catacombs on the way to the necromancer): MudPilot now equips the item first, uses it, then puts your weapon back. It used to send "use fork east" straight from the pack, get "You must have that item readied to use it!", then take the "no exit" that followed as a wall — after which every Go to there said "no walkable route". A "no exit" right after that message no longer counts as a wall.
+
 ## 0.8.227.112
 - **Multi Go to**: a list of stops walked one after another. In the Goto window, pick rooms (Ctrl-click several) and click **+ Multi Go to** (or right-click → Add to Multi Go to); **Multi Go to list…** opens the list. Drag the stops (or Up / Down) into the order you want, tick "Stop next door" for a boss's room, and click a stop to give it commands to type once you're there. A command can have "wait for this text" and a number of tries: it's sent again until that text shows up (for things that don't always work, like perusing a book), and the trip stops and says so if it never does. Fights come first; your Stop ends the trip. The list is kept for next time.
 - Party steps that use up an item (the levitation potion up the waterfall): the leader now always says "@party use …" first so everyone goes up together. If someone doesn't come up, they're asked to use theirs and the leader waits at the top, instead of walking back down to fetch them (which cost the leader's potion and split the party). The leader also checks it still has one before the step, and stops saying so if not, instead of telling everyone else to drink theirs.

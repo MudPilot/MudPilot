@@ -86,6 +86,12 @@ def expand(world, cmd: str, carrying: str = "") -> list | None:
         return None
     item, tgt = g["name"], (m.group(2) or "").strip()
     use = f"use {item}" + (f" {tgt}" if tgt else "")
+    return ready_around(world, g, use, carrying)
+
+
+def ready_around(world, g, use, carrying=""):
+    """[equip g, use, put things back] — or [use] when it's already on / has no slot. g: MME's gear record."""
+    item = g["name"]
     worn = worn_list(carrying or "")
     if any(n.lower() == item.lower() for n, _s in worn):
         return [use]                                  # already wearing / holding it
@@ -121,3 +127,42 @@ def expand(world, cmd: str, carrying: str = "") -> list | None:
     else:
         return [use]
     return pre + [use] + post
+
+
+USE_RE = re.compile(r"^\s*(use|aim)\s+(.+?)(?:\s+(north|south|east|west|northeast|northwest|southeast|southwest|up|down|"
+                    r"n|s|e|w|ne|nw|se|sw|u|d))?\s*$", re.I)
+
+
+def ready_use(world, cmd: str, carrying: str = "") -> list | None:
+    """A room action that uses a carried item — 'use fork east' (the titanium fork opens the Catacombs walls) — when
+    the item has to be in hand: ['eq titanium fork', 'use titanium fork east', 'eq witchwood spear']. None = send it as
+    it is (not an item we carry, a key, or nothing to equip). 12-13: 'You must have that item readied to use it!' — the
+    'no exit' after it walled the way to the necromancer."""
+    m = USE_RE.match(cmd or "")
+    if not m or not carrying:
+        return None
+    word, d = m.group(2).strip().lower(), m.group(3)
+    if re.search(r"\bkey\b", word):
+        return None                                   # keys are used from the pack
+    gear = getattr(world, "gear", None) or {}
+    names = _carried(carrying)
+    cands = [n for n in names if n.lower() == word] or [n for n in names if re.search(rf"\b{re.escape(word)}\b",
+                                                                                         n.lower())]
+    if not cands:
+        return None
+    nm = cands[0]
+    g = next((x for x in gear.values() if (x.get("name") or "").lower() == nm.lower()), None)
+    if not g:
+        return None
+    use = f"{m.group(1).lower()} {g['name']}" + (f" {d}" if d else "")
+    if not int(g.get("Worn") or 0):
+        # no wear slot (the titanium fork): 'eq fork' → "You are now holding titanium fork." — it stays held
+        if any(n.lower() == g["name"].lower() for n, _s in worn_list(carrying)):
+            return None
+        by_name = {x.get("name", "").lower(): x for x in (getattr(world, "gear", {}) or {}).values()}
+        wpn = wielded(carrying or "") or next(
+            (n for n, s_ in worn_list(carrying or "") if re.search(r"weapon|two.?hand", s_, re.I)
+             or int((by_name.get(n.lower()) or {}).get("Worn") or 0) == WEAPON), "")
+        return [f"eq {g['name']}", use] + ([f"eq {wpn}"] if wpn else [])   # (your weapon back for the fights)
+    out = ready_around(world, g, use, carrying)
+    return out if len(out) > 1 else None

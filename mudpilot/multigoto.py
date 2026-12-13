@@ -38,6 +38,9 @@ class MultiGoto:
         self.run: dict | None = None        # {"i", "phase", "t", ...} while a trip runs
         self.on_change = None               # the window's refresh (status line / list highlight)
         self._loaded_board = None
+        self.repeat = False                 # start again from the first stop when the last one's done (Dan, 12-13)
+        self.back_loop = False              # back to the loop you were on when it started (Dan, 12-13: "send it back to
+                                            # looping tidepool when its done")
 
     # ------------------------------------------------------------ the list (kept per board)
     def _file(self):
@@ -52,6 +55,8 @@ class MultiGoto:
             with open(self._file(), "r", encoding="utf-8") as f:
                 d = json.load(f)
             self.stops = [self._clean(x) for x in d.get("stops", []) if isinstance(x, dict) and x.get("room")]
+            self.repeat = bool(d.get("repeat"))
+            self.back_loop = bool(d.get("back_loop"))
         except (OSError, ValueError):
             self.stops = []
         return self.stops
@@ -62,7 +67,8 @@ class MultiGoto:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"stops": self.stops}, f, indent=1)
+                json.dump({"stops": self.stops, "repeat": bool(self.repeat), "back_loop": bool(self.back_loop)}, f,
+                          indent=1)
             os.replace(tmp, p)
         except OSError as e:
             self.s.log(f"Multi Go to: couldn't save the list ({e})")
@@ -111,11 +117,30 @@ class MultiGoto:
         if not self.s.telnet.connected:
             return "not connected"
         first = max(0, min(first, len(self.stops) - 1))
-        self.run = {"i": first, "phase": "go", "t": time.time()}
+        self.run = {"i": first, "phase": "go", "t": time.time(), "lap": 1, "back": self._loop_now()}
         names = " → ".join(x["name"] for x in self.stops[first:])
         self.s.log(f"Multi Go to: {names}")
         self._changed()
         return ""
+
+    def _loop_now(self):
+        """The loop to go back to: the one running now, else the last one you ran."""
+        b = self.s.bot
+        if getattr(b, "walking", False) and getattr(b, "loop", False) and getattr(b, "path", None) is not None:
+            return b.path
+        if getattr(b, "last_loop", False) and getattr(b, "last_path", None) is not None:
+            return b.last_path
+        return None
+
+    def _back_to_loop(self, mp):
+        s, b = self.s, self.s.bot
+        s.log(f"Multi Go to: done — back to {mp.title}")
+        here = s.state.room
+        if here and getattr(mp, "resolved", False) and mp.steps and mp.steps[0].room and \
+                not any(x.room == here for x in mp.steps):
+            b.goto_bg(mp.steps[0].room, then=mp, done=lambda ok: ok or b.start_path(mp, loop=True, checked=True))
+        else:
+            b.start_path(mp, loop=True, checked=True)
 
     def cancel(self, why="Stopped"):
         if not self.run:
@@ -152,7 +177,8 @@ class MultiGoto:
             return ""
         what = {"go": "going to", "planning": "working out the way to", "walking": "walking to",
                 "settle": "at", "cmds": "at"}.get(r["phase"], "at")
-        return f"Multi Go to {r['i'] + 1}/{n}: {what} {stop['name']}"
+        lap = f" (round {r.get('lap', 1)})" if self.repeat else ""
+        return f"Multi Go to {r['i'] + 1}/{n}{lap}: {what} {stop['name']}"
 
     def _changed(self):
         cb = self.on_change
@@ -177,8 +203,21 @@ class MultiGoto:
             return
         s, b, st = self.s, self.s.bot, self.s.state
         now = time.time()
+        if r["i"] >= len(self.stops) and self.repeat and self.stops:
+            r.update(i=0, phase="go", t=now, target=None, lap=r.get("lap", 1) + 1)
+            s.log(f"Multi Go to: every stop done — round {r['lap']}, starting again from {self.stops[0]['name']}")
+            self._changed()
+            return
         if r["i"] >= len(self.stops):
+            back = r.get("back") if self.back_loop else None
             self.run = None
+            self._changed()
+            if back is not None:
+                try:
+                    s.on_alert(f"Multi Go to done — back to {back.title}")
+                except Exception:
+                    pass
+                return self._back_to_loop(back)
             s.log("Multi Go to: done — every stop visited")
             b.status = "Multi Go to done"
             try:

@@ -8118,6 +8118,9 @@ class Automation:
                 self.log(f"Can't drain {nm_} (no effect) — won't try again")
         # 0.8.200 (MudPlay's notes): the game's own "too fast" lines. Stock drops a telepath past 4 per 3 s per
         # receiver — an @command that never arrived; send it again once, a moment later
+        if low.startswith("you must have that item readied"):
+            self._unready_at = time.time()           # (the 'no exit' after this isn't a wall — 12-13)
+            self.send("i")                           # (re-read the pack: the next try equips it first)
         if "telepath not sent" in low or "telepath sent" in low:
             op = getattr(self.s, "_tp_open", None) or []
             ms_ = re.search(r"telepath sent to (\w+)", low)
@@ -8399,7 +8402,9 @@ class Automation:
                 self.send("")
                 return
             if self.walking and self.path and key and st.room and key[0] == st.room and not st.in_combat \
-                    and ne and ne[0] == key and time.time() - ne[1] < 90:
+                    and ne and ne[0] == key and time.time() - ne[1] < 90 and \
+                    time.time() - getattr(self, "_unready_at", 0) > 10:
+                # (not a wall when the room action that opens it just failed for want of the item in hand — 12-13)
                 # the second time from a room we're sure of: a wall, not a miss — go round it now, and a Go to
                 # doesn't come back to try it again (Dan: try once, never run into the wall over and over)
                 self._no_exit, self._resends = None, (None, 0)
@@ -11214,7 +11219,15 @@ class Automation:
                          + ", ".join(f"{r[0]}/{r[1]}" for r in sorted(ar)[:3]))
                 continue
             if not SEARCH_CMD_RE.match(c):
-                self.send(path_text(c))
+                from .itemspells import ready_use
+                rd_ = ready_use(self.s.world, path_text(c), st.carrying or "")
+                if rd_:
+                    # the item has to be in hand ('You must have that item readied to use it!'): equip, use, back
+                    self.log(f"'{path_text(c)}' needs it in hand: " + " · ".join(rd_))
+                    for x_ in rd_:
+                        self.send(x_)
+                else:
+                    self.send(path_text(c))
                 self._action_sent_at = now          # a room action (ask sphinx / push block): watch its answer
                 if c.lower().startswith("use ") and step.dir:
                     self._pre_door_dir = step.dir   # 'use lion key w': an unlock of the door this step goes through
