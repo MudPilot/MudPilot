@@ -21,9 +21,23 @@ class MultiGotoWin(tk.Toplevel):
         self.configure(background=BG)
         self.transient(app.root)
 
+        # ---- saved lists ('quest scripts')
+        sv = ttk.Frame(self)
+        sv.pack(fill="x", padx=8, pady=(8, 0))
+        ttk.Label(sv, text="Saved lists:").pack(side="left")
+        self.saved_var = tk.StringVar(value=getattr(self.mg, "name", ""))
+        self.saved_cb = ttk.Combobox(sv, textvariable=self.saved_var, width=28, state="readonly")
+        self.saved_cb.pack(side="left", padx=(6, 0))
+        self.saved_cb.bind("<<ComboboxSelected>>", lambda e: self._open_saved())
+        ttk.Button(sv, text="Save as…", command=self._save_as).pack(side="left", padx=(6, 0))
+        ttk.Button(sv, text="Delete", command=self._delete_saved).pack(side="left", padx=(4, 0))
+        ttk.Button(sv, text="New (empty)", command=self._new).pack(side="left", padx=(4, 0))
+        self._fill_saved()
+
         top = ttk.Frame(self)
-        top.pack(fill="both", expand=True, padx=8, pady=(8, 4))
-        ttk.Label(top, text="Stops, in order (drag to move, or Up / Down). Click a stop to give it commands.",
+        top.pack(fill="both", expand=True, padx=8, pady=(6, 4))
+        ttk.Label(top, text="Stops, in order (drag to move, or Up / Down). Click a stop to give it commands. "
+                            "Changes to a saved list: Save as… again to keep them.",
                   style="Muted.TLabel").pack(anchor="w")
         fr = ttk.Frame(top)
         fr.pack(fill="both", expand=True, pady=(4, 0))
@@ -332,6 +346,80 @@ class MultiGotoWin(tk.Toplevel):
         except Exception:
             pass
         self.refresh()
+
+    # ------------------------------------------------------------ saved lists
+    def _fill_saved(self):
+        try:
+            self.saved_cb.configure(values=self.mg.saved())
+            self.saved_var.set(getattr(self.mg, "name", "") or "")
+            self.title("Multi Go to" + (f" — {self.mg.name}" if getattr(self.mg, "name", "") else ""))
+        except tk.TclError:
+            pass
+
+    def _open_saved(self):
+        n = self.saved_var.get().strip()
+        if not n:
+            return
+        if self.mg.running():
+            from tkinter import messagebox
+            messagebox.showinfo("Multi Go to", "Stop the trip first, then open another list.", parent=self)
+            self._fill_saved()
+            return
+        if self.mg.open_saved(n):
+            try:
+                from . import uilog
+                uilog.you(f"opened Multi Go to list '{n}'")
+            except Exception:
+                pass
+            self.repeat.set(bool(self.mg.repeat))
+            self.back_loop.set(bool(self.mg.back_loop))
+            self.fill(0 if self.mg.stops else None)
+        self._fill_saved()
+
+    def _save_as(self):
+        from tkinter import simpledialog, messagebox
+        if not self.mg.stops:
+            messagebox.showinfo("Multi Go to", "The list is empty — add some stops first.", parent=self)
+            return
+        n = simpledialog.askstring("Save as", "Name for this list (e.g. Feather quest):",
+                                   initialvalue=getattr(self.mg, "name", "") or "", parent=self)
+        if not n:
+            return
+        if self.mg._safe(n) in self.mg.saved() and self.mg._safe(n) != getattr(self.mg, "name", "") and \
+                not messagebox.askyesno("Save as", f"'{self.mg._safe(n)}' is already saved. Replace it?", parent=self):
+            return
+        used = self.mg.save_as(n)
+        if not used:
+            messagebox.showinfo("Multi Go to", "That name won't do — use letters and numbers.", parent=self)
+        else:
+            try:
+                from . import uilog
+                uilog.you(f"saved Multi Go to list as '{used}'")
+            except Exception:
+                pass
+        self._fill_saved()
+
+    def _delete_saved(self):
+        from tkinter import messagebox
+        n = self.saved_var.get().strip()
+        if not n or n not in self.mg.saved():
+            return
+        if messagebox.askyesno("Delete", f"Delete the saved list '{n}'? (The list on screen stays.)", parent=self):
+            self.mg.delete_saved(n)
+            self._fill_saved()
+
+    def _new(self):
+        if self.mg.running():
+            return
+        if self.mg.stops and getattr(self.mg, "name", "") == "":
+            from tkinter import messagebox
+            if not messagebox.askyesno("New list", "Clear the list on screen? It isn't saved under a name.",
+                                       parent=self):
+                return
+        self.mg.stops, self.mg.name = [], ""
+        self.mg.save()
+        self.fill()
+        self._fill_saved()
 
     def _set_back_loop(self):
         self.mg.back_loop = bool(self.back_loop.get())

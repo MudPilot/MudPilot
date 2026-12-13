@@ -39,6 +39,7 @@ class MultiGoto:
         self.on_change = None               # the window's refresh (status line / list highlight)
         self._loaded_board = None
         self.repeat = False                 # start again from the first stop when the last one's done (Dan, 12-13)
+        self.name = ""                      # the saved list this came from ('Feather quest'), if any
         self.back_loop = False              # back to the loop you were on when it started (Dan, 12-13: "send it back to
                                             # looping tidepool when its done")
 
@@ -57,6 +58,7 @@ class MultiGoto:
             self.stops = [self._clean(x) for x in d.get("stops", []) if isinstance(x, dict) and x.get("room")]
             self.repeat = bool(d.get("repeat"))
             self.back_loop = bool(d.get("back_loop"))
+            self.name = str(d.get("name") or "")
         except (OSError, ValueError):
             self.stops = []
         return self.stops
@@ -67,11 +69,80 @@ class MultiGoto:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"stops": self.stops, "repeat": bool(self.repeat), "back_loop": bool(self.back_loop)}, f,
+                json.dump({"stops": self.stops, "repeat": bool(self.repeat), "back_loop": bool(self.back_loop),
+                           "name": getattr(self, "name", "")}, f,
                           indent=1)
             os.replace(tmp, p)
         except OSError as e:
             self.s.log(f"Multi Go to: couldn't save the list ({e})")
+
+    # ------------------------------------------------------------ saved lists ('quest scripts', Dan 12-13)
+    def _dir(self):
+        return os.path.join(config.board_dir(self.s.settings.board), "multigoto")
+
+    @staticmethod
+    def _safe(name):
+        import re
+        n = re.sub(r"[^\w .()'&+-]+", "", (name or "")).strip(" .")[:60]
+        return n
+
+    def saved(self) -> list:
+        """Names of the saved lists on this board, A-Z."""
+        try:
+            return sorted((f[:-5] for f in os.listdir(self._dir()) if f.lower().endswith(".json")), key=str.lower)
+        except OSError:
+            return []
+
+    def save_as(self, name) -> str:
+        """Save the list as `name`. Returns the name used ('' if the name's no good)."""
+        n = self._safe(name)
+        if not n:
+            return ""
+        try:
+            os.makedirs(self._dir(), exist_ok=True)
+            p = os.path.join(self._dir(), n + ".json")
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"name": n, "stops": self.stops, "repeat": bool(self.repeat),
+                           "back_loop": bool(self.back_loop)}, f, indent=1)
+            os.replace(tmp, p)
+        except OSError as e:
+            self.s.log(f"Multi Go to: couldn't save '{n}' ({e})")
+            return ""
+        self.name = n
+        self.save()
+        self.s.log(f"Multi Go to: saved as '{n}' ({len(self.stops)} stops)")
+        return n
+
+    def open_saved(self, name) -> bool:
+        """Load a saved list as the current one (not while a trip runs)."""
+        if self.run:
+            return False
+        n = self._safe(name)
+        try:
+            with open(os.path.join(self._dir(), n + ".json"), "r", encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return False
+        self.stops = [self._clean(x) for x in d.get("stops", []) if isinstance(x, dict) and x.get("room")]
+        self.repeat = bool(d.get("repeat"))
+        self.back_loop = bool(d.get("back_loop"))
+        self.name = n
+        self.save()
+        self._changed()
+        self.s.log(f"Multi Go to: opened '{n}' ({len(self.stops)} stops)")
+        return True
+
+    def delete_saved(self, name) -> bool:
+        n = self._safe(name)
+        try:
+            os.remove(os.path.join(self._dir(), n + ".json"))
+        except OSError:
+            return False
+        if getattr(self, "name", "") == n:
+            self.name = ""
+            self.save()
+        return True
 
     @staticmethod
     def _clean(x):

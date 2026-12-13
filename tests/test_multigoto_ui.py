@@ -63,6 +63,21 @@ check("Repeat when done ticks and saves", s.multigoto.repeat and MultiGoto(s).lo
 w.back_loop.set(True); w._set_back_loop()
 mg4 = MultiGoto(s); mg4.load()
 check("Back to my loop ticks and saves", s.multigoto.back_loop and mg4.back_loop)
+# saved lists ('quest scripts')
+import tkinter.simpledialog as sd
+sd.askstring = lambda *a, **k: "Feather quest"
+mb.askyesno = lambda *a, **k: True
+nstops = len(s.multigoto.stops)
+w._save_as(); root.update()
+check(f"Save as… keeps it by name ({s.multigoto.saved()})", "Feather quest" in s.multigoto.saved()
+      and "Feather quest" in w.title())
+w._new(); root.update()
+check("New empties the list", not s.multigoto.stops)
+w.saved_var.set("Feather quest"); w._open_saved(); root.update()
+check(f"…and Open brings it back ({len(s.multigoto.stops)} stops)", len(s.multigoto.stops) == nstops
+      and w.back_loop.get())
+w.saved_var.set("Feather quest"); w._delete_saved(); root.update()
+check("Delete removes the saved file", "Feather quest" not in s.multigoto.saved() and len(s.multigoto.stops) == nstops)
 w._remove(); root.update()
 check("Remove", len(s.multigoto.stops) == 1)
 w.destroy(); p.destroy(); root.update()

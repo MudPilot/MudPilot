@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.115
+- Multi Go to: **saved lists** — build a trip once (stops, commands, the tick boxes) and **Save as…** a name, like a quest script ("Feather quest"). Pick it from the Saved lists drop-down any time to load it, or **New (empty)** to start another. Each one is its own file in the board's multigoto folder, so you can share them. Changes to a saved list are kept when you Save as… it again.
+
 ## 0.8.227.114
 - The Catacombs walls on the way to the necromancer: the titanium fork's command is "aim fork <direction>" ("You aim the fork at the western wall… The wall explodes in a shower of rubble!"). MME lists "use fork" first, which does nothing, so Go to never got past the first wall. MudPilot now aims the fork, on every board.
 
