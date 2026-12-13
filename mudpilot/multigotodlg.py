@@ -162,6 +162,13 @@ class MultiGotoWin(tk.Toplevel):
 
     def refresh(self):
         try:
+            if len(self.tree.get_children()) != len(self.mg.stops) or [
+                    self.tree.set(str(i), "room") if self.tree.exists(str(i)) else None
+                    for i in range(len(self.mg.stops))] != [f"{st['room'][0]}/{st['room'][1]}" for st in self.mg.stops]:
+                # stops added from the Goto window (+ Multi Go to / Add rooms…) while this list is open: show
+                # them (12-13 live: they were saved but the list on screen stayed as it was)
+                self.fill()
+                return
             txt = self.mg.status_text() or ("Not running" if self.mg.stops else
                                             "Empty — add rooms from the Goto window (+ Multi Go to)")
             self.status.configure(text=txt)
@@ -241,11 +248,8 @@ class MultiGotoWin(tk.Toplevel):
             self._save(j)
 
     def _open_goto(self):
-        try:
-            self.app.open_picker("goto")
-        except Exception:
-            from .gotodlg import Picker
-            Picker(self.app)
+        from .gotodlg import Picker
+        Picker(self.app, "goto", adding=True)      # picks add stops here; nothing walks
 
     # ------------------------------------------------------------ commands
     def _show_cmds(self):

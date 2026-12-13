@@ -81,4 +81,32 @@ check("Delete removes the saved file", "Feather quest" not in s.multigoto.saved(
 w._remove(); root.update()
 check("Remove", len(s.multigoto.stops) == 1)
 w.destroy(); p.destroy(); root.update()
+# 12-13 live: list window open → New → 'Add rooms from Goto…' → pick a room. It walked there (a real Go to) and the
+# list on screen never showed the stop. Now the picker opened from here only adds, and the list shows it
+mb.askyesno = lambda *a, **k: True
+w = multigotodlg.open_window(app); root.update()
+w._new(); root.update()
+gone = []
+s.bot.goto = lambda *a, **k: gone.append(a)
+s.bot.goto_bg = lambda *a, **k: gone.append(a)
+import mudpilot.gotodlg as gd
+made = []
+orig = gd.Picker
+class P2(orig):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k); made.append(self)
+gd.Picker = P2
+w._open_goto(); root.update()
+gd.Picker = orig
+p2 = made[0]
+check(f"Add rooms… opens an adding picker ({p2.title()})", p2.adding and "Multi Go to" in p2.title())
+r1 = [iid for iid, it in p2._items.items() if it[0] == "room"][0]
+p2.tree.selection_set(r1); root.update()
+p2.go(); root.update()
+check(f"picking there adds it, no Go to ({gone})", not gone and len(s.multigoto.stops) == 1)
+check(f"…and the open list shows it ({len(w.tree.get_children())})", len(w.tree.get_children()) == 1)
+r2 = [iid for iid, it in p2._items.items() if it[0] == "room"][1]
+p2.tree.selection_set(r2); root.update(); p2.go(); root.update()
+check("a second pick shows too", len(w.tree.get_children()) == 2 and len(s.multigoto.stops) == 2)
+
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

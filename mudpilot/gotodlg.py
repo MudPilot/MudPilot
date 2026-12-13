@@ -59,8 +59,11 @@ def loop_matches(q, grp, label, item) -> bool:
 
 
 class Picker(tk.Toplevel):
-    def __init__(self, app, mode="goto"):
+    def __init__(self, app, mode="goto", adding=False):
         super().__init__(app.root)
+        # opened from the Multi Go to list ('Add rooms from Goto…'): picking a room adds it there, never walks
+        # (12-13 live: a double-click there started a 67-step Go to while the list was being built)
+        self.adding = bool(adding)
         # 'run' (Dan, 2026-12-07, MegaMUD's Run): the Goto list, but picking a room runs there — Combat set to Run
         # (walk past everything) for the trip, back to what it was on arrival
         self.run = mode if mode in ("run", "sneak") else False      # (the Sneak button: same, Combat on Sneak by)
@@ -68,6 +71,8 @@ class Picker(tk.Toplevel):
         self.app, self.s, self.mode = app, app.s, mode
         self.title({"run": "Run to location…", "sneak": "Sneak to location…"}.get(self.run, "Goto location…")
                    if mode == "goto" else "Run a loop…")
+        if self.adding:
+            self.title("Add stops to Multi Go to…")
         self.geometry("560x560")
         self.configure(background="#151a21")
         self.transient(app.root)
@@ -497,6 +502,8 @@ class Picker(tk.Toplevel):
         self.tree.see(iid)
 
     def go(self, run=False):
+        if getattr(self, "adding", False):
+            return self.add_multi()
         sel = self.tree.selection()
         if not sel or sel[0] not in self._items:
             self._first()

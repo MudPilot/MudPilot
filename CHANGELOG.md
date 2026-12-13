@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.119
+- Multi Go to: **Add rooms from Goto…** opens the Goto window in "add" mode (titled "Add stops to Multi Go to…"): Go, Enter or a double-click there add the room to the list. Before, it was the normal Goto window, so picking a room started walking there.
+- Multi Go to: stops added while the list window is open now show up in it straight away. They were saved, but the list on screen didn't change until you closed and reopened it.
+
 ## 0.8.227.118
 - Party steps that use up an item (the levitation potion up the waterfall): the leader now stops at the top and makes sure everyone's back in the party before going on. The float ends everyone's follow without the leader being told; two members came up and asked for an invite, only one got it, and the walk went on without the other — twice in a row. Now it checks 'par', invites whoever isn't in it, and doesn't take another step until each one has joined.
 - Mystics (and other Kai classes) list their powers with "pow" — MudPilot sent "spells", got "You must list your powers" and never read them. It now asks with "pow" when your prompt shows KAI or your class is a Kai class, and answers that message with "pow" if it ever comes up.
