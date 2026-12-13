@@ -258,6 +258,11 @@ class ControlBox:
             return                              # close on the next check (2 s): let the telepath go out first
         self._drop(req)
         self.write_resume()
+        try:
+            from .notify import quiet_for
+            quiet_for()                     # (Dan, 12-13: no ntfy for the disconnect / reconnect of an update)
+        except Exception:
+            pass
         self.s.log("Control folder: closing for a restart")
         if self.on_restart:
             self.on_restart()

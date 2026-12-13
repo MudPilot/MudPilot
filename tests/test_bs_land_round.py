@@ -71,4 +71,22 @@ b._cool = {}
 b.fight([mob])
 check(f"6.5 s and no backstab: gives up, usual weapon back ({sent})",
       getattr(b, "_bs_wait", None) is None and "eq deathcoil" in sent)
+
+# 0.8.227.105 regression (report 12-13, "switched to non-bs weapon before bs could land"): in the fight with the
+# backstab still to land, fight() picked a spell; send() held it, but melee was marked off and the next tick sent
+# 'bs' again. Now fight() does nothing until the backstab lands or fails
+sent.clear()
+b._held = "heartseeker"; b._bs_back = ["eq deathcoil"]; b._bs_wait = None; b._bs_landed_at = 0
+g.in_combat = False; g.sneaking = True; b._melee_on = False; b._attack_sent_at = 0; b._bs_try = None; b._cool = {}
+b._attack_cmd = None
+b.fight([mob])
+check(f"opens with bs ({sent})", sent and sent[0].startswith("bs "))
+line("*Combat Engaged*"); g.in_combat = True
+sent.clear()
+st.attack_spells, st.auto_spells = ["mmis"], True
+for _ in range(4):
+    b._cool = {}
+    b.fight([mob])
+check(f"backstab still to land: no second bs, no spell, no weapon swap ({sent})", not sent)
+st.attack_spells, st.auto_spells = [], False
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

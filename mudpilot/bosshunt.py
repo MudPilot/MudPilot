@@ -403,7 +403,7 @@ class BossHunt:
         a = self.active
         if a and int(a["num"]) == int(num):
             return
-        self._loot = {"num": int(num), "t": time.time(), "looked": 0}
+        self._loot = {"num": int(num), "t": time.time(), "looked": 0, "room": self.s.state.room}
 
     def _loot_tick(self):
         lt = getattr(self, "_loot", None)
@@ -412,6 +412,9 @@ class BossHunt:
         s, now = self.s, time.time()
         if now - lt["t"] > 30:
             self._loot = None                          # walked on / fighting on: too late
+            return
+        if lt.get("room") and s.state.room and s.state.room != lt["room"]:
+            self._loot = None                          # walked on: its drops are a room behind (report 12-13)
             return
         if s.state.in_combat:
             return                                     # its friends first
@@ -431,6 +434,9 @@ class BossHunt:
         v = s.state.view
         if not mon or not v or not v.items:
             return []
+        ms = getattr(s.state, "move_sent_at", 0)
+        if ms and time.time() - ms < 4 and ms > (v.t or 0) and any(e[0] == "move" for e in (s.state.pending or [])):
+            return []           # (report 12-13: 'sw', then 'get tattered scroll' — this floor is the room we just left)
         try:
             names = {n.lower() for n, _p in s.combatlog.mme_drops(mon)}
             names |= {n.lower() for n in (s.combatlog.seen_drops(mon["name"])[1] or {})}

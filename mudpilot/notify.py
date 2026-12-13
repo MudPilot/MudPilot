@@ -28,6 +28,31 @@ KINDS = {"hangup": "Hang-ups", "pvp": "Attacked by a player", "death": "Died",
          }
 SECRET_USER = "ntfy-topic"
 GAP = 30
+QUIET_SECS = 600            # after an update restart: no drop / back-in / leader-gone alerts for 10 minutes (Dan, 12-13)
+QUIET_KEEP = ("pvp", "death", "hangup", "control", "test")     # these still come through
+
+
+def _quiet_file():
+    from . import config
+    # beside every character's data folder: the whole install restarts for an update, followers too
+    return os.path.join(os.path.dirname(os.path.abspath(config.DATA_DIR)), "alerts_quiet_until.txt")
+
+
+def quiet_for(secs=QUIET_SECS):
+    """An update restart is coming: hold the alerts it would set off (line dropped, back in, leader gone…)."""
+    try:
+        with open(_quiet_file(), "w") as f:
+            f.write(str(time.time() + secs))
+    except OSError:
+        pass
+
+
+def quiet_now() -> bool:
+    try:
+        with open(_quiet_file()) as f:
+            return time.time() < float(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return False
 
 
 def server_ok(server: str) -> bool:
@@ -108,6 +133,8 @@ class Notifier:
         # (chat keyword alerts have their own switch, Settings → Phone alerts → Chat keywords: chatalerts.py)
         if not force and (not cfg.ntfy_on or (kind not in (cfg.ntfy_kinds or []) and kind != "chat")):
             return False
+        if not force and kind not in QUIET_KEEP and quiet_now():
+            return False                    # (an update restart: its disconnect / reconnect isn't news)
         topic = get_topic()
         if not topic:
             return False

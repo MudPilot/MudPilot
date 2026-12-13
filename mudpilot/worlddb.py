@@ -1639,17 +1639,26 @@ class WorldDB:
         self.npc_gives = {}                      # item → [{"cmd", "room", "monster", "req"}]: 'ask commander orb'
         self.quest_steps = {}                    # ability → [{value, add, how, where, req}] from MME textblocks
         npc_rooms = {}
+        lair_talk = {}
         for k, rr in self.rooms.items():
             if rr.npc:
                 npc_rooms.setdefault(int(rr.npc), []).append(k)
+            lm = re.match(r"\(Max \d+\):\s*([\d,]+)", rr.lair or "")
+            if lm:
+                for x in lm.group(1).split(","):
+                    if x.strip().isdigit():
+                        lair_talk.setdefault(int(x), []).append(k)
         for num, (act, link, cf) in self.textblocks.items():
             for mn in re.findall(r"Monster #?(\d+)", cf or ""):
                 m = self.monsters.get(int(mn))
                 spawn = npc_rooms.get(int(mn)) or (m or {}).get("spawn_rooms") or []
                 word = ((m or {}).get("name") or "").split()[-1:] or [""]
                 # MajorMUD: 'ask <monster> <topic>' ("ask sphinx fire") — in the room where it stands
-                for here in (npc_rooms.get(int(mn)) or [])[:3]:
-                    rr = self.rooms.get(here)
+                # (a lair's monsters talk too: Omniverse's shadow guards at 9/1423 open the west door to 9/1425 on
+                #  'ask guard passage' with PhoenixQuest 4 — they're the room's lair, not its NPC; Dan 12-12)
+                lair_only = not npc_rooms.get(int(mn))
+                for here in ((npc_rooms.get(int(mn)) or []) or (lair_talk.get(int(mn)) or []))[:3]:
+                    rr = None if lair_only else self.rooms.get(here)    # (a lair monster's talk: doors only)
                     for a in mmetext.npc_actions(self.textblocks, self.spells, num, here[0]):
                         cmd = f"ask {word[0]} {a['topic']}"
                         for tgt in a.get("opens") or []:

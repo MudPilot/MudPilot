@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.107
+- No phone alerts for an update's restart: for 10 minutes after MudPilot restarts to update, "line dropped", "back in" and "leader gone" alerts are held (for every character in the same install). Deaths, player attacks and hang-ups still come through.
+- No bless goes out while a step is on its way and its room hasn't shown yet (it could break the sneak in front of a monster).
+- Fixed in 0.8.227.105: a bless held for a landing backstab was noted as cast, so a bless's length was learned wrong (11–15 s) and it was recast far too often.
+- Fixed in 0.8.227.105: a backstab could be sent twice (the second one cancelled the first) and the usual weapon went back on before it landed. Nothing else goes out in a fight until the backstab lands or fails.
+- A boss's drops aren't picked up in the next room after you've walked on.
+- Backstabs while sneaking with the backstab weapon not in hand go out with what you're holding (they used to turn into a plain attack); the backstab weapon goes on after the fight, before the next sneak.
+- Monsters in a room's lair that open a door when you talk to them now count as that door's opener: a Go to asks them instead of stopping at "the door is locked".
+
 ## 0.8.227.106
 - Picking, unlocking or opening a door (and changing gear) ends a sneak: MudPilot sneaks again before the next step instead of walking through unsneaked.
 - Eco travel judges by the party's weakest member: the hit limit is 8% of the smallest max HP, a monster hitting a member counts, and a member under the Eco HP % makes it fight everything (like you being low).

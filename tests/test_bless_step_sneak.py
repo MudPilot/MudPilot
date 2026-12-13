@@ -53,5 +53,17 @@ g.note_command("ne")
 g.move_sent_at = time.time() - 30
 b._buff_cast.clear(); sent.clear(); b.buffs_tick([], False)
 check(f"stale pending move: bless still goes up ({sent})", "bles" in sent)
+# 12-13 report: not marked sneaking (or not sneaking at all), a step in flight — still no bless till the room's in
+g.sneaking = False; st.auto_sneak = True
+g.view = RoomView("Grand Stair", {"NW", "SW"}, [], [], [], time.time() - 1)
+g.note_command("nw")
+b._buff_cast.clear(); sent.clear()
+check(f"step in flight, not sneaking: no bless either ({sent})", not b.buffs_tick([], False) and "bles" not in sent)
+g.pending.clear()
+# a backstab still to land: the bless isn't sent — nor noted as cast (that taught "dfav lasts 11s")
+b._bs_wait = time.time(); g.in_combat = True; st.bless_in_combat = True
+b._buff_cast.clear(); sent.clear(); b.buffs_tick([], False)
+check(f"backstab landing: no bless, nothing noted as cast ({sent}, {dict(b._buff_cast)})", not sent and not b._buff_cast)
+b._bs_wait = None; g.in_combat = False; st.auto_sneak = False
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -4135,7 +4135,8 @@ class Automation:
             self.bless_msgs_tick()
         if cfg.auto_bless and self.buffs_tick(mobs, in_range):
             return
-        if cfg.auto_bless and not self._bless_keeps_sneak() and self.x.party_bless_tick():
+        if cfg.auto_bless and not self._bless_keeps_sneak() and not self._step_in_flight() and \
+                not self._bs_pending() and self.x.party_bless_tick():
             return
         # 2d. the room task's item on the floor (the golden lion key): grab it before fighting anything else here.
         # PVE, 2026-10-28: killed the floating key, then cast at an undead priest — the key was gone by the time
@@ -5349,6 +5350,17 @@ class Automation:
             # a step's gone out and the next room isn't in yet: this list is the room we're leaving (report 12-13:
             # 'e', then 'bs fierce dark mage' — "Your command had no effect", the mage was a room behind)
             return
+        ac0 = getattr(self, "_attack_cmd", None)
+        if st.in_combat and getattr(self, "_bs_try", None) and ac0 and self.BS_RE.match(str(ac0[0] or "")):
+            self._bs_wait = now_                    # the backstab started the fight: did it land? (as below)
+            self._bs_try = None
+        bw0 = getattr(self, "_bs_wait", None)
+        if st.in_combat and bw0 and now_ - bw0 <= self._bs_land_secs() and not (st.max_hp and st.hp_pct() < 50):
+            # our backstab's still to land: nothing else this fight until it does (0.8.227.105 regression, report
+            # 12-13: a spell picked here was held by send() — but fight() then marked melee off, and the next tick
+            # sent 'bs' again: *Combat Off* / *Engaged*, the backstab thrown away and the usual weapon back on)
+            self.status = f"Backstabbing {mobs[0][0] if mobs else ''}".strip()
+            return
         self._stall_check(now_)
         ac_ = getattr(self, "_attack_cmd", None)
         if not st.in_combat and self.x._casts_this_fight and \
@@ -5627,7 +5639,14 @@ class Automation:
             atk = self._opening_attack(atk, tgt, len(mobs))
             if cfg.backstab_weapon and re.match(r"^\s*(?:bs|backstab)\b", atk, re.I):
                 pre, back_ = self._bs_swap(cfg.backstab_weapon)
-                if pre:
+                if pre and st.sneaking:
+                    # (12-13 report: the blade was set while sneaking — the swap waits for the next kill, as changing
+                    #  gear ends a sneak — and this fight opened with a plain 'a'. Sneaking, backstab with what's in hand;
+                    #  the blade goes on after the kill, before the next sneak)
+                    if self.ready("bs_inhand_note", 60):
+                        self.log(f"Backstabbing with what's in hand — {cfg.backstab_weapon} goes on after this fight "
+                                 "(changing gear now would end the sneak)")
+                elif pre:
                     # (12-12) changing gear here ends the sneak, and the game won't let you sneak again with a
                     # monster in the room — a backstab now would only be a plain attack with the wrong weapon. The
                     # blade goes on before the sneak, while walking (walk: _bs_ready); this fight's a plain one
@@ -5776,8 +5795,8 @@ class Automation:
         """Walking with backstabs on: the backstab blade goes on (off-hand off if it must) before the sneak — in
         the monster's room the swap would end the sneak, and you can't sneak again with it there (12-12)."""
         bw = self.cfg.backstab_weapon
-        if not bw or not self.ready("bs_ready", 5):
-            return
+        if not bw or self.st.sneaking or not self.ready("bs_ready", 5):
+            return                                     # (already sneaking: the swap would end it — after the next kill)
         from .gamestate import wielded
         held = getattr(self, "_held", None) or wielded(self.st.carrying or "") or ""
         if held.lower() == bw.lower():
@@ -7418,6 +7437,16 @@ class Automation:
     PRELUDE_RE = re.compile(r"makes a quick grasping gesture|speaks a vile word|begins to chant|raises (?:its|his|her) "
                             r"(?:arms|hands)|eyes begin to glow|gathers? (?:its|dark) power", re.I)
 
+    def _step_in_flight(self) -> bool:
+        """A step has gone out and its room isn't in yet: what's there is unknown, so no bless now (12-13 report: 'nw'
+        then 'grze' before the room showed — a dark cultist was there, and the sneak was gone)."""
+        st, cfg = self.st, self.cfg
+        if not (cfg.auto_sneak or cfg.sneak_by or cfg.bs_attacks):
+            return False                # (not a sneaker: a bless between steps costs nothing — 12-08 test)
+        ms = getattr(st, "move_sent_at", 0)
+        return bool(ms and time.time() - ms < 4 and (not st.view or ms > (st.view.t or 0)) and
+                    any(e[0] == "move" for e in (st.pending or [])))
+
     def _bless_keeps_sneak(self) -> bool:
         """Dan, 12-08: casting a bless breaks a sneak, and the game won't let you sneak again with a monster in the
         room — so while sneaking, no blesses in a room with monsters (sneaking past them). They go up in the next
@@ -7481,8 +7510,10 @@ class Automation:
         # mid-fight: only just after a round has gone off, so the attack is armed again before the next one
         # and no round is lost (casting a bless takes you out of combat)
         window_ok = not st.in_combat or self.just_after_round()
-        if self._bless_keeps_sneak():
+        if self._bless_keeps_sneak() or self._step_in_flight():
             return False
+        if self._bs_pending() and not (st.max_hp and st.hp_pct() < 50):
+            return False        # (send() would hold it — and a held bless noted as cast taught "dfav lasts 11s": 12-13)
         for b in buffs:
             if st.in_combat and not (cfg.bless_in_combat or b.get("in_combat")):
                 continue

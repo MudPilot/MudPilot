@@ -117,6 +117,7 @@ st.bs_run_on_fail = False
 b._bs_back = ["eq deathcoil", "eq darkwood shield"]
 b._held = "heartseeker"
 sent.clear()
+g.sneaking = False
 s._line([("*Combat Off*", Sty())])
 check(f"*Combat Off*: blade stays on ({sent})", not sent and b._bs_back)
 # next fight opens with a backstab (sneaking): no swap at all
@@ -163,10 +164,12 @@ g.carrying = "deathcoil (Weapon Hand), darkwood shield (Off-Hand), heartseeker"
 g.in_combat, b._melee_on, g.sneaking = False, False, True
 b._bs_try = None; b._attack_sent_at = 0; b._cool = {}
 b.fight([mob])
-check(f"blade not in hand in the monster's room: plain attack, no gear change ({sent})",
-      any(c.startswith("a ") for c in sent) and not any(c.startswith(("eq ", "remove ", "bs ")) for c in sent))
+# (12-13 report: sneaking with the blade not in hand, it opened with a plain 'a' — it backstabs with what's in hand)
+check(f"blade not in hand in the monster's room: backstab with what's in hand, no gear change ({sent})",
+      any(c.startswith("bs ") for c in sent) and not any(c.startswith(("eq ", "remove ")) for c in sent))
 # walking with an empty room: the blade goes on, then the sneak
 sent.clear(); b._cool = {}
+g.sneaking = False                                # (sneaking, the swap waits — it would end the sneak)
 b._bs_ready()
 check(f"walking: blade on before sneaking ({sent})", "eq heartseeker" in sent and not g.sneaking and b._bs_back)
 

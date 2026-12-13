@@ -63,8 +63,8 @@ g.sneaking = True; b._cool = {}
 b.fight([mob])
 # (12-12: a gear change in the monster's room ends the sneak — the blade goes on while walking, before 'sn'.
 #  Sneaking but the blade not in hand here: a plain attack, no gear change)
-check(f"sneaking, blade not in hand: plain attack, no swap ({sent})",
-      sent and not any(c.startswith(("remove", "eq", "bs ")) for c in sent))
+check(f"sneaking, blade not in hand: backstab with what's in hand, no swap ({sent})",
+      any(c.startswith("bs ") for c in sent) and not any(c.startswith(("remove", "eq")) for c in sent))
 sent.clear()
 b._held = "heartseeker"
 g.in_combat, b._melee_on, b._attack_sent_at, b._bs_try = False, False, 0, None
