@@ -548,6 +548,17 @@ class Picker(tk.Toplevel):
 
     DIST_MAX = 25
 
+    def _loop_start(self, mp):
+        """The map room a loop starts in: its resolved first step, else the one MME room with its start code."""
+        if getattr(mp, "resolved", False) and mp.steps and mp.steps[0].room:
+            return tuple(mp.steps[0].room)
+        w = self.s.world
+        for h in (mp.steps[0].hash if mp.steps else None, getattr(mp, "start_hash", None)):
+            rooms = list((getattr(w, "by_hash", None) or {}).get(h or "", []))
+            if len(rooms) == 1:
+                return tuple(rooms[0])
+        return None
+
     def _shown_rooms(self):
         """(iid, key, label) of every room row in the list, top to bottom, each room once."""
         out, seen = [], set()
@@ -650,6 +661,22 @@ class Picker(tk.Toplevel):
             self._first()
             sel = self.tree.selection()
         item = self._items.get(sel[0]) if sel else None
+        if item and item[0] == "loop":
+            # a loop: the way to its first room (a player's report, 12-13: the button did nothing on an imported
+            # MegaMUD loop — say why when its start isn't a room on the map)
+            key = self._loop_start(item[1])
+            if not key:
+                from tkinter import messagebox
+                messagebox.showinfo(
+                    "Preview route",
+                    f"'{item[1].title or item[1].start_label}' starts in a room MudPilot can't find on the map "
+                    "(the MegaMUD loop's room codes don't match any MME room), so there's no room number to show "
+                    "a route to, and Go can only start it while you're standing on it.\n\nTo get there: walk your "
+                    "MegaMUD path that ends at the loop's start (pick it in Paths), then Go the loop. To give the loop "
+                    "room numbers, walk it once with the Map window's Record Loop: the copy it saves uses MME's "
+                    "rooms, so Preview route and Go to work from anywhere.", parent=self)
+                return
+            item = ("room", key)
         if not item or item[0] not in ("room", "outside"):
             self.note.configure(text="Pick a room to preview the way there")
             return

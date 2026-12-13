@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.125
+- Goto → Preview route… now works on loops: it shows the way to the loop's first room. Before, it did nothing on a loop. For an imported MegaMUD loop whose rooms aren't on MME's map, a box now explains that there's no room number to route to, and how to get there: walk your MegaMUD path to the loop's start, or record the loop once with the Map window's Record Loop so it uses MME rooms.
+
 ## 0.8.227.124
 - Great Pyramid, levels 1-2 (timed): the Go to now pushes each block on the way and goes straight through the wall it opens. It used to walk up to each wall first, back to the block, then to the wall again, so the climb from the entrance to level 3 took 206 steps and a party could be thrown out before reaching it. It's now 176 steps, with level 3 at step 160. A test pins this route so later changes can't make it longer.
 - Attack order: monsters that split into more monsters when killed (stitched zombies split into a torso and waist, then legs, arms and a head) are now fought after the ones that don't, so the room doesn't fill with pieces all swinging at once. Splitting monsters are learned from the game's split lines and shared by every character on the board. Your own Attack order (Game Data → Monsters: First / Last) still wins.
