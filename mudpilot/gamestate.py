@@ -1481,6 +1481,16 @@ class GameState:
         prev = list(self.candidates)
         if entry and entry[0] == "peek":
             return  # looking into an adjacent room doesn't move us
+        rr = getattr(self, "_resume_room", None)
+        if rr:
+            # the room we were in when MudPilot closed for a restart (control.py resume.json): the first room shown
+            # after logging back in is that one if it matches — look-alikes next door don't count
+            self._resume_room = None
+            if time.time() - rr[1] < 900 and not prev and (not entry or entry[0] == "look") \
+                    and w.room(rr[0]) is not None and w.match_room(rr[0], name, shown):
+                self.candidates = [rr[0]]
+                self.history.append(rr[0])
+                return
         if entry and entry[0] == "move":
             # typed ahead ('n n e e n' faster than the game answers): each move goes from where the one
             # before it landed — not from where we were when it was typed

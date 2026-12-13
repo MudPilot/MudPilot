@@ -95,6 +95,9 @@ class ControlBox:
             s._regroup = {"names": party, "t": now_, "asked": 0,
                           "until": now_ + float(s.settings.comeback_wait_mins or 5) * 60}
         self.resuming = {"title": r.get("title"), "loop": bool(r.get("loop")), "connect": bool(r.get("connected"))}
+        rm = r.get("room")
+        if isinstance(rm, list) and len(rm) == 2 and all(isinstance(x, int) for x in rm) and getattr(s, "state", None):
+            s.state._resume_room = (tuple(rm), time.time())
         # (0.8.201, bug hunt: the hang-up comes back too — held at the menu, and no connect till the stay-offline
         #  time is up; 'hold_off' is the seconds still to wait, -1 = until you connect yourself)
         if r.get("hold_realm"):
@@ -430,6 +433,14 @@ class ControlBox:
         hu = float(getattr(getattr(s, "safety", None), "hung_up_until", 0) or 0)
         r["hung_up_until"] = -1 if hu == float("inf") else (hu if hu > time.time() else 0)
         r["hold_realm"] = bool(getattr(s, "hold_realm", False))
+        # (0.8.227.117, live 12-12: a restart in the Catacombs — 141 rooms named alike, no 'pro' on that board — came
+        #  back not knowing which one it was in, and the Go to to the necromancer said "current room unknown". We log
+        #  back in to the same room, so the next start trusts it if the room it's shown matches)
+        try:
+            rm = getattr(getattr(s, "state", None), "room", None)
+            r["room"] = [int(rm[0]), int(rm[1])] if rm else None
+        except (TypeError, ValueError, IndexError):
+            r["room"] = None
         self._write("resume.json", r)
 
     def write_status(self):

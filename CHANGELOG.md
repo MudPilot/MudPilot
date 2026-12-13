@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.117
+- A restart remembers which room you were in. After logging back in, the first room shown is taken to be that room if it matches, so a restart in a maze of look-alike rooms (the Catacombs on the way to the necromancer, on boards with no room-number command) no longer comes back with "current room unknown" and a Go to that won't start.
+
 ## 0.8.227.116
 - Logging back in to a dark room: MudPilot now knows it's dark and casts your light spell. Before, a "very dark" answer to a look (as you get right after logging in) didn't count, so it stood in the dark looking every few seconds and never lit up.
 - Updates wait while a Go to is stopped partway (Rego carries it on), and while a Multi Go to runs — not just while one is walking. Following another MudPilot's update waits the same way. Before, a party member's update stopped the trip and the leader restarted into its own update straight after, mid-trip on the way to a boss.
