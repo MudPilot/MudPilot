@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.227.121
+- A party could sit "resting" at full HP and mana until you pressed Stop. Resting together counted any member marked resting in 'par' — but a full member is only sitting because the leader is, and the leader was sitting because they were. Now a member who's already full doesn't count as resting, so everyone gets up.
+
 ## 0.8.227.120
 - After any step that takes the party through by magic — a portal, a vortex, a levitation potion, a room command the followers have to be told — the leader now types "par" once everyone's there and counts the party before the next step. Anyone missing from it gets invited back, then "par" again; it only walks on when everyone's counted in. Going through ends everyone's follow without the leader being told: two members came out and asked for an invite, one got it, and the walk went on without the other. If someone still isn't back in after 3 minutes it stops and says who, instead of leaving them behind.
 

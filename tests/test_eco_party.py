@@ -36,7 +36,12 @@ g.resting = False
 ps = s.partysync
 ps.peers = {"Buddy": {"rest": 0, "t": time.time()}}
 g.party["Buddy"]["flags"] = "R"
+g.party["Buddy"]["hp"], g.party["Buddy"]["ma"] = 80, 100
+g.party["Buddy"]["t"] = time.time()
 check("'par' shows Buddy resting (R)", ps.peer_resting() == "Buddy")
+g.party["Buddy"]["hp"] = 100
+check("…but full and sitting (only resting because we are): doesn't count (12-13 deadlock)", ps.peer_resting() is None)
+g.party["Buddy"]["hp"] = 80
 g.party["Buddy"]["flags"] = ""
 check("…and up again", ps.peer_resting() is None)
 st.party_sync = True

@@ -602,6 +602,11 @@ class PartySync:
         for n, rec in (self.s.state.party or {}).items():
             if n.lower() != me and now - (rec or {}).get("t", 0) < 60 and \
                     set((rec or {}).get("flags") or "") & {"R", "M"} and n.lower() in {p.lower() for p in self.peers}:
+                if (rec.get("hp", 100) or 0) >= 100 and (rec.get("ma", 100) if rec.get("ma") is not None else 100) >= 100:
+                    # full and sitting: they're only resting because we are. Counting them kept everyone sat at
+                    # 100% — the leader rested with them, they rested with the leader (12-13, Salamanders: three
+                    # full characters 'resting' for 2+ min until Dan pressed Stop)
+                    continue
                 return n
         party = {n.lower() for n in self.members()}
         for n, p in self.peers.items():
