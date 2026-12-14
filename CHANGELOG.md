@@ -2,6 +2,9 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.231
+- Go to list: right-click a room → **Show on map** opens the Map window centred on it, to see the area around it. It doesn't walk.
+
 ## 0.8.230
 - Darkness: a fight in a dark room restarts the wait to see (up to "wait at most"), since more may be in there. Before, the party walked on blind as soon as the last monster died.
 - Darkness: once one room has waited the full time and is still dark, the rest of that darkness is walked, unless something attacks. A big darkness covers many rooms for minutes; it used to cost a full wait in each one. Seeing again ends it, and the next darkness holds afresh.

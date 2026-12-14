@@ -262,6 +262,7 @@ class Picker(tk.Toplevel):
             m = tk.Menu(self, tearoff=0)
             m.add_command(label="Go", command=self.go)
             m.add_command(label="Add to Multi Go to", command=lambda: self.add_multi([iid]))
+            m.add_command(label="Show on map", command=lambda k=tuple(item[1]): self.app.show_on_map(k))
             m.tk_popup(ev.x_root, ev.y_root)
             return
         if not item or item[0] != "room":
@@ -272,6 +273,8 @@ class Picker(tk.Toplevel):
         m = tk.Menu(self, tearoff=0)
         m.add_command(label="Go", command=self.go)
         m.add_command(label="Add to Multi Go to", command=self.add_multi)
+        # (Dan 12-13: "right click it and open it on map to see the area")
+        m.add_command(label="Show on map", command=lambda: self.app.show_on_map(key))
         m.add_command(label="Add to my list as…", command=lambda: self.add_here(key))
         m.add_command(label="Rename…", command=lambda: self._rename(iid, key))
         m.add_command(label="Remove from the list", command=lambda: (self.s.place_remove(key), self.fill()))

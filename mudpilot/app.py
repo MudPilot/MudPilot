@@ -3910,7 +3910,7 @@ Good to know
                 m.scout = None
                 m.redraw()
             ttk.Button(bar, text="⌖ Me", command=me).pack(side="left", padx=6)
-            MapSearch(bar, m)
+            self._map_search = MapSearch(bar, m)
             RecordBar(bar2, self, m)
             ttk.Label(bar2, text="Find room: '17 1626', a name or a monster, Enter — shows it, doesn't walk · "
                                  "click a room for what's there · right-click to look from it · double-click to walk",
@@ -3923,6 +3923,19 @@ Good to know
             self.root.after(100, m.redraw)
             return fr
         popout(self, "Map", make, "900x600")
+
+    def show_on_map(self, key):
+        """Open the Map window centred on a room (outlined, its room panel filled in) — doesn't walk.
+        (Dan 12-13: right-click a Go to room to see the area)"""
+        try:
+            key = tuple(key)
+            self.open_map_window()
+            ms = getattr(self, "_map_search", None)
+            if ms is None:
+                return
+            self.root.after(150, lambda: ms.show(key))   # (after the new window's first draw sized the map)
+        except Exception as ex:
+            self.add_log(f"Couldn't show {key} on the map ({ex})")
 
     def reset_layout(self):
         st = self.s.settings
