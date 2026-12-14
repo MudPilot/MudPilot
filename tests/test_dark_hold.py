@@ -42,5 +42,37 @@ check("setting off: walks on", not b._dark_hold([]))
 st.dark_hold = True
 b.hurrying = lambda: True
 check("timed pyramid: walks on", not b._dark_hold([]))
+b.hurrying = lambda: False
+
+# --- Dan's calls 12-13 ---
+lits = [k for k, r in w.rooms.items() if int(r.light or 0) == 0 and k[0] == 15][1:5]
+def dark_in(k):
+    g.candidates = [k]; g.view = RoomView("(dark)", None, t=T[0])
+g.view = RoomView("White Corridor", [], t=T[0]); b._dark_hold([])
+dark_in(lits[0]); logs.clear()
+check("a new darkness holds", b._dark_hold([]))
+T[0] += 30
+g.combat_on_at = T[0]                                  # 1. a fight here…
+T[0] += 20
+check("…a fight restarts the wait", b._dark_hold([]) and any("Fought in the dark" in m for m in logs))
+T[0] += 45
+check("…so 65 s after it went dark (45 s after the fight) it's still waiting", b._dark_hold([]))
+T[0] += 20
+check("…and walks on once the full wait after the fight is up", not b._dark_hold([]))
+dark_in(lits[1]); logs.clear()                         # 2. the next room of the same darkness
+r_ = b._dark_hold([])
+check("rest of the dark stretch: walks on, and says so", not r_ and any("dark too" in m for m in logs))
+T[0] += 5
+g.combat_on_at = T[0]; T[0] += 3
+check("…unless something attacks there: held again", b._dark_hold([]))
+T[0] += 61; b._dark_hold([])
+g.view = RoomView("White Corridor", [], t=T[0]); b._dark_hold([])   # light again: the stretch is over
+dark_in(lits[2])
+check("after seeing again, a new darkness holds afresh", b._dark_hold([]))
+# 4. not sure which room: the loop step's room says
+from types import SimpleNamespace as NS
+g.candidates = []; g.view = RoomView("(dark)", None, t=T[0]); b._dark_held = None
+b.path = NS(steps=[NS(room=lits[3], dest=None)]); b.idx = 0
+check(f"room unknown: the loop step's room ({lits[3]}, lit) holds", (g.room is None) and b._dark_hold([]))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

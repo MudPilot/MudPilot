@@ -5759,6 +5759,22 @@ class Automation:
                 return False                            # nothing here it can hurt: tick() walks on
             mob = others[0]                             # swing at the first one the weapon can hurt
             tgt, rec = self.target_word(mob), mob[1]
+        if st.in_combat and self._melee_on and getattr(self, "_melee_target", None) and \
+                not getattr(self, "_bs_wait", None):
+            # (Dan's call 12-13: a monster set to 'First' in Game Data → Monsters that walks in mid-fight takes the
+            #  attack — the shadow came in a moment before the sorceress and the party stayed on the shadow)
+            from .gamerules import eff as _eff
+            ord_ = _eff(cfg, "monster_order") or {}
+            mt_ = str(self._melee_target).lower()
+            if nm != mt_ and ord_.get(nm) == "first" and ord_.get(mt_) != "first" and self.ready("first_switch", 4):
+                self.log(f"{mob[0]} is set to go first — switching from {self._melee_target}")
+                atk = cfg.attack_cmd.format(target=tgt)
+                self.send(atk)
+                self._melee_target = (rec or {}).get("name") or mob[0]
+                self._attack_cmd = (atk, time.time())
+                self._attack_sent_at = time.time()
+                self.status = f"Fighting {mob[0]}"
+                return
         if st.in_combat and self._melee_on:
             ac_ = getattr(self, "_attack_cmd", None)
             if getattr(self, "_bs_try", None) and ac_ and self.BS_RE.match(ac_[0]):
@@ -11668,24 +11684,46 @@ class Automation:
         cfg, st = self.cfg, self.st
         v = st.view
         now = time.time()
+        if v and v.name and v.name not in ("(dark)", "(blind)"):
+            self._dark_stretch = False               # we can see again: the next darkness holds afresh
         if not getattr(cfg, "dark_hold", True) or not v or v.name != "(dark)" or st.in_combat:
-            self._dark_held = None
+            if not st.in_combat:
+                self._dark_held = None
             return False
         key = st.room or getattr(self, "_expect_dark_room", None)
+        if not key and self.path is not None and 0 <= getattr(self, "idx", -1) < len(self.path.steps):
+            # (Dan's call 12-13: every White Corridor room looks the same, so in the dark the tracker may not know
+            #  which one we're in — the loop step's room says, and that's lit on the map: hold)
+            key = getattr(self.path.steps[self.idx], "room", None)
         r = self.s.world.room(key) if key else None
         if r is None or int(r.light or 0) < 0 or self.hurrying() or self.in_deadly():
             self._dark_held = None
             return False                             # dark on the map (or unknown): walk it as always
         dh = getattr(self, "_dark_held", None)
+        ce = getattr(st, "combat_on_at", 0) or 0
         if not dh or dh["room"] != key:
-            dh = self._dark_held = {"room": key, "since": now, "look": now, "done": False}
-            self.log(f"{r.name} ({key[0]}/{key[1]}) has gone dark — it's lit on the map, so something darkened it "
-                     f"and may be in there: holding the walk until you can see (up to {int(cfg.dark_hold_secs)} s)")
+            stretch = bool(getattr(self, "_dark_stretch", False))
+            dh = self._dark_held = {"room": key, "since": now, "look": now, "done": stretch, "fight": ce}
+            if stretch:
+                # (Dan's call 12-13: one bubble darkens a run of rooms for minutes — once a room has waited the full
+                #  time, the rest of the dark stretch is walked; something attacking still stops it, below)
+                self.log(f"{r.name} ({key[0]}/{key[1]}) is dark too — same darkness we already waited out, walking on")
+            else:
+                self.log(f"{r.name} ({key[0]}/{key[1]}) has gone dark — it's lit on the map, so something darkened "
+                         f"it and may be in there: holding the walk until you can see (up to {int(cfg.dark_hold_secs)} s)")
+        if ce > dh.get("fight", 0):
+            # (Dan's call 12-13: a fight here — its own time doesn't count; the wait to see starts again after it,
+            #  in a dark stretch too: something attacked, so more may be in here)
+            dh["fight"] = ce
+            dh["since"], dh["done"] = now, False
+            self.log(f"Fought in the dark at {r.name} — waiting to see again (up to {int(cfg.dark_hold_secs)} s)")
         if dh["done"]:
             return False
         if now - dh["since"] > float(cfg.dark_hold_secs or 60):
             dh["done"] = True
-            self.log(f"Still dark after {int(cfg.dark_hold_secs)} s — walking on")
+            self._dark_stretch = True
+            self.log(f"Still dark after {int(cfg.dark_hold_secs)} s — walking on (and through the rest of this "
+                     f"darkness unless something attacks)")
             return False
         if now - dh["look"] >= self.DARK_LOOK_SECS:
             if st.pending and now - dh["look"] >= 2 * self.DARK_LOOK_SECS and all(e and e[0] == "look"

@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.230
+- Darkness: a fight in a dark room restarts the wait to see (up to "wait at most"), since more may be in there. Before, the party walked on blind as soon as the last monster died.
+- Darkness: once one room has waited the full time and is still dark, the rest of that darkness is walked, unless something attacks. A big darkness covers many rooms for minutes; it used to cost a full wait in each one. Seeing again ends it, and the next darkness holds afresh.
+- Darkness: when MudPilot isn't sure which room it's in (alike rooms in the dark), it goes by the loop step's room and holds there too.
+- A monster set to First in Game Data → Monsters that walks in mid-fight now takes the attack. Before, the party stayed on whatever it was already fighting.
+
 ## 0.8.229
 - Game Data → Monsters: the "Send a loop's order to party…" button now sits right after First / Last / Normal. It used to drop off the edge of a narrow window.
 - Darkness: a monster casting at you or your party in the dark ("Nanati sorceress fires an eldritch bolt at …") is now fought. Before, only lines starting with "The" counted as an attack, so a spellcaster you couldn't see was never attacked.
