@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.233
+- Running low on mana: when the leader backs off a room to rest for mana, it no longer tells the party @panic. That made every member run too. The party just follows it to the next room. A real run (low HP) still says @panic.
+- Game Data → Items: a **Drop** button next to Auto-stash. Pick items (Ctrl/Shift for several) and they're never picked up, and dropped when they turn up in your pack, for example the books a room command like "pull book" hands you.
+
 ## 0.8.232
 - Party items: the leader no longer asks a member to hand back something the walk needs everyone to carry (like a levitation potion it had just given them). That left the member without one and the Go to was refused.
 - Party items: once the leader has handed every member what the walk needs, it walks. Before, it asked again and could give up after two rounds.

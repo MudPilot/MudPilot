@@ -28,4 +28,12 @@ sent.clear(); b.flee()
 check("one exit → that one", sent == ["s"])
 sent.clear(); b.note_line("There is no exit in that direction!")
 check("nothing left to try → stops trying", sent == [])
+# 12-14 report: the out-of-mana back-off (count=False) said @panic to the party
+panics = []
+b.x.on_flee = lambda: panics.append(1)
+s.state.view = RoomView("Main Road", {"N", "S", "E", "W"})
+b._flee_at = 0; b.flee(count=False)
+check(f"mana back-off: no @panic ({panics})", panics == [])
+b._flee_at = 0; b.flee()
+check(f"a real run still says @panic ({panics})", panics == [1])
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

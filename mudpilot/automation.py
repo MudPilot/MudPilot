@@ -7201,7 +7201,10 @@ class Automation:
         something too strong (backing off to rest for mana) — not counted by _note_run."""
         st, cfg = self.st, self.cfg
         if not onward and not retry:
-            self.x.on_flee()
+            if count:
+                # (12-14 report: "it is saying @panic! when mana is below" — the out-of-mana back-off (count=False) is
+                #  a walk to the next room to rest, not a run from danger: no @panic, the party just follows)
+                self.x.on_flee()
             self._flee_tried = set()
             if count:
                 try:

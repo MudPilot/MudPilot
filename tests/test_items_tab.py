@@ -54,6 +54,18 @@ check(f"Only items I've set: just the rope ({names[:5]} of {n_all})", names == [
 cb.invoke()
 check("…off again: the whole list", len(tree.get_children()) == n_all)
 btns["Normal"].invoke()
+# (Dan 12-13) the books 'pull book' hands you: a Drop button — never picked up, dropped from the pack
+iid2 = next(i for i in tree.get_children() if tree.set(i, "Name") == "ancient volume")
+tree.selection_set(iid2)
+btns["Drop"].invoke()
+check(f"Drop writes a drop rule ({st.item_rules}) and shows it ({tree.set(iid2, 'Get')})",
+      "ancient volume: drop" in st.item_rules and tree.set(iid2, "Get") == "drop")
+g.carrying = "You are carrying 3 gold crowns, ancient volume"; g.in_combat = False
+sent.clear(); b.x._pack_memo = None; b._cool.pop("dropitem_ancient volume", None)
+b.x.send = lambda c, *a, **k: sent.append(c)
+b.x.drop_unwanted()
+check(f"…and it's dropped from the pack ({sent})", any(c.startswith("drop") and "ancient volume" in c for c in sent))
+btns["Normal"].invoke()
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

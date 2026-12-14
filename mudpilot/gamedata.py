@@ -599,6 +599,8 @@ class GameData(ttk.Frame):
             sp = (spec or "").lower()
             if "never" in sp:
                 return "never"
+            if "drop" in [x.strip() for x in re.split(r"[,;]", sp)]:
+                return "drop"
             m = re.search(r"max\s+(\d+)", sp)
             if "get" in sp:
                 return f"auto, max {m.group(1)}" if m else "auto"
@@ -644,7 +646,7 @@ class GameData(ttk.Frame):
             names = [t.set(i, "Name") for i in t.selection()]
             if not names:
                 return
-            spec = {"auto": "get", "never": "never", "clear": ""}.get(kind)
+            spec = {"auto": "get", "never": "never", "clear": "", "drop": "drop"}.get(kind)
             if kind == "max":
                 n = simpledialog.askinteger("Auto-get", "Pick up until you have how many?", parent=self, minvalue=1,
                                             maxvalue=999, initialvalue=1)
@@ -652,7 +654,7 @@ class GameData(ttk.Frame):
                     return
                 spec = f"get, max {n}"
             rs = rules()
-            stashed = {x.lower() for x in names if kind not in ("clear", "never") and
+            stashed = {x.lower() for x in names if kind not in ("clear", "never", "drop") and
                        "stash" in [p.strip() for p in re.split(r"[,;]", rs.get(x.lower(), "").lower())]}
             for x in names:
                 self._scoped_set("item_rules", x, (spec + (", stash" if x.lower() in stashed else "")) if spec else None,
@@ -716,8 +718,10 @@ class GameData(ttk.Frame):
         ttk.Button(bb, text="Never get", command=lambda: set_rule("never")).pack(side="left")
         ttk.Button(bb, text="Normal", command=lambda: set_rule("clear")).pack(side="left", padx=4)
         ttk.Button(bb, text="Auto-stash", command=toggle_stash).pack(side="left")
+        # (Dan 12-13: books a room command hands you — 'pull book' — fill the pack; drop them as they come)
+        ttk.Button(bb, text="Drop", command=lambda: set_rule("drop")).pack(side="left", padx=4)
         ttk.Label(bb, text="select items (Ctrl/Shift for several) · Auto-stash = get it and hide it in the stash room "
-                           "· find 'auto' or 'stash' lists them",
+                           "· Drop = never pick it up, drop it when it's in your pack · find 'auto' or 'stash' lists them",
                   style="Muted.TLabel").pack(side="left", padx=8)
         t.bind("<Double-1>", lambda e: set_rule("clear" if t.set(t.focus(), "Get") else "auto") if t.focus() else None)
         if not gear:
