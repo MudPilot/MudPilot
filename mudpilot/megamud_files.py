@@ -241,8 +241,9 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         starts.remove(hint)
         starts.insert(0, hint)
     best, best_score, best_bridges, best_end = None, -1, [], False
+    best_stays = []
     for st in starts:
-        cur, rooms, score, bridges, slips = st, [], 0, [], 0
+        cur, rooms, score, bridges, slips, stays = st, [], 0, [], 0, []
         for i, s in enumerate(mp.steps):
             if cur is None:
                 break
@@ -267,6 +268,13 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
             word = (_own_move(s.move).lower().split() or [""])[0]   # ('@party eq phoenix feather': '' — a command)
             if nxt is None and not s.dir and (any_room or not word or word in NOT_MOVES):
                 nxt = cur                                # a command, not a move: still here (no bridge spent)
+            if nxt is None and not s.dir and h and word not in _GO_WORDS and \
+                    h == (mp.steps[i + 1].hash if i + 1 < len(mp.steps) else mp.end_hash):
+                # (Dan 12-13, the stock Tomb Loop: eight 'pull lever' steps, each followed by a step from the same
+                #  room — a command done where you stand. Bridged as moves they used up the 6 bridges and the
+                #  whole loop came out unmatched, so it couldn't be walked to or got back onto)
+                nxt = cur
+                stays.append(i)
                 #  (2026-11-29: also 'i' / 'l' / 'look' — MegaMUD paths end with them; never bridged anywhere)
             if nxt is None and len(bridges) < 6:
                 # MME has no exit for this move ('enter pyramid', a portal MME forgot) — the path knows
@@ -285,6 +293,7 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         end_ok = bool(last and world.room(last) and world.room(last).mega_hash == mp.end_hash)
         if len(rooms) == len(mp.steps) and (score, end_ok, -len(bridges)) > (best_score, best_end, -len(best_bridges)):
             best, best_score, best_bridges, best_end = rooms, score, bridges, end_ok
+            best_stays = stays
             if score == len(mp.steps) and not bridges and end_ok:
                 break
     if not best:
@@ -294,6 +303,13 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         return False
     for s, (r, d) in zip(mp.steps, best):
         s.room, s.dest = r, d
+    for i in best_stays:
+        # done where you stand: a step of commands only (the walker sends them, waits for the game, goes on)
+        s = mp.steps[i]
+        s._was_move = s.move                       # (the match cache keeps which steps these are: Session)
+        s.pre, s.move = list(s.pre or []) + [s.move], ""
+    if not getattr(mp, "rush", None):
+        mp.rush = _loop_gates(world, mp)
     mp.resolved = True
     a, b = world.room(best[0][0]), world.room(best[-1][1] or best[-1][0])
     mp.room_start, mp.room_end = (a.name if a else ""), (b.name if b else "")
@@ -311,6 +327,43 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     mp.resolve_note = f"{best_score}/{len(mp.steps)} steps exact" + (
         f", {len(best_bridges)} move(s) MME doesn't have" if best_bridges else "")
     return True
+
+
+# a text exit's first word: a real move even when both rooms look alike (the pyramid, portals between twins)
+_GO_WORDS = {"go", "enter", "climb", "walk", "jump", "swim", "crawl", "step", "leave", "exit", "board", "ride",
+             "run", "dive", "slide", "squeeze", "descend", "ascend", "follow", "wade", "sail", "row", "drop",
+             "fall", "teleport", "touch", "use", "pass", "through",
+             # (sweep 12-13: these take you somewhere that can look just like where you were — 'ask sphinx fire' in the
+             #  pyramid, 'say travel' to the Gypsy Spirit, 'rub bloodstone orb')
+             "ask", "say", "rub", "pray", "read", "chant", "speak", "tell", "knock", "kneel", "ring", "yell",
+             "whisper", "sing", "kiss", "blow", "open", "unlock", "light", "drink", "eat", "wave", "invoke"}
+
+
+def _loop_gates(world, mp) -> list:
+    """An imported path that pulls a lever in one room and then walks through the hidden exit it opens a few rooms on
+    (the stock Tomb Loop: 6/889's lever opens 6/878 west): if that exit isn't open when we get there, go back to the
+    lever and pull it again (Bot._rush_retry). No hurrying on the way, unlike a timed gate on a Go to — the party
+    fights as usual ('hurry': False)."""
+    out = []
+    steps = mp.steps
+    for i, s in enumerate(steps):
+        if not s.dir or not s.room:
+            continue
+        r = world.room(s.room)
+        ex = r.exits.get(s.dir) if r else None
+        if not ex or not getattr(ex, "actions", None):
+            continue
+        for a in ex.actions:
+            at, cmds = a.get("at"), [c.lower() for c in (a.get("cmds") or [])]
+            if not at or not cmds:
+                continue
+            j = next((j for j in range(i - 1, max(-1, i - 40), -1)
+                      if steps[j].room == tuple(at) and not steps[j].move
+                      and any((c or "").strip().lower() in cmds for c in steps[j].pre or [])), None)
+            if j is not None:
+                out.append({"begin": j, "first": j, "gate": i, "room": s.room, "dir": s.dir, "hurry": False})
+                break
+    return out
 
 
 def _scatter_to(world, cur, step, want, nxt):

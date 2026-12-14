@@ -10403,15 +10403,20 @@ class Automation:
     def _rushing(self):
         """The lever gate this step is part of, between the first lever and going through (Dan, 2026-10-30: the
         mummy's gate 1/1056 N — levers in 1/1038 and 1/1044 — shuts on a timer; walking too slowly missed it)."""
+        return self._rush_gate(hurry_only=True)
+
+    def _rush_gate(self, hurry_only=False):
         mp = self.path if self.walking else None
         for r in (getattr(mp, "rush", None) or []):
+            if hurry_only and not r.get("hurry", True):
+                continue                             # (a loop's lever-and-alcove: retried, not hurried)
             if r["first"] <= self.idx <= r["gate"]:
                 return r
         return None
 
     def _rush_retry(self) -> bool:
         """'No exit in that direction' at a lever gate: it shut before we got there — back round the levers."""
-        r = self._rushing()
+        r = self._rush_gate()
         if not r or self.idx != r["gate"] or self.st.room not in (None, r["room"]):
             return False
         if self.pilot.on():
@@ -10422,8 +10427,11 @@ class Automation:
             self.stop(f"Stopped: the {d} gate in {r['room'][0]}/{r['room'][1]} shut before we got there "
                       f"{self.RUSH_TRIES} times")
             return True
-        self.log(f"The {d} gate shut before we got there — pulling the levers again, faster "
-                 f"(try {r['tries'] + 1} of {self.RUSH_TRIES + 1})")
+        if r.get("hurry", True):
+            self.log(f"The {d} gate shut before we got there — pulling the levers again, faster "
+                     f"(try {r['tries'] + 1} of {self.RUSH_TRIES + 1})")
+        else:
+            self.log(f"No way {d} yet — back to pull the lever again (try {r['tries'] + 1} of {self.RUSH_TRIES + 1})")
         self.idx = r["begin"]
         self._resends, self._expect_seq = (None, 0), None
         self.st.pending.clear()

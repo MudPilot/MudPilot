@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.234
+
+- **The stock Tomb Loop works** (Silvermere graveyard's tomb vaults, barrow wights). It came up as "not matched to MME's map",
+  so MudPilot couldn't walk to it or get back onto it. Commands a path does where you stand (its eight `pull lever` steps)
+  were being counted as moves. Now they're done in place, and if the hidden alcove a lever opens isn't open when you get
+  there, MudPilot goes back and pulls that lever again (no hurrying — the party fights as usual on the way).
+- The same fix matches seven more stock MegaMUD paths that used to fail: the Wererat loop, the Dhelvanen trade loop,
+  Ancient Crypt → minotaur, Mausoleum third floor → Ozrin, and the Darkened Tunnels ↔ Master Assassin paths.
+- Saved path matches are redone once after updating (a few seconds in the background), and a step done where you stand
+  is never learned as an exit.
+
 ## 0.8.233
 - Running low on mana: when the leader backs off a room to rest for mana, it no longer tells the party @panic. That made every member run too. The party just follows it to the next room. A real run (low HP) still says @panic.
 - Game Data → Items: a **Drop** button next to Auto-stash. Pick items (Ctrl/Shift for several) and they're never picked up, and dropped when they turn up in your pack, for example the books a room command like "pull book" hands you.

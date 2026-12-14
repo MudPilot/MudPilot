@@ -27,7 +27,7 @@ UNLOCK_CMD_RE = re.compile(r"^\s*(?:use\s+\S.*?|pick(?:lock)?|unlock)\s+(\w+)\s*
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 5       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops)
+RESOLVER_VERSION = 6       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -2050,16 +2050,25 @@ class Session:
             return False
         mp.resolved, mp.resolve_note = bool(c.get("ok")), c.get("note", "")
         if mp.resolved:
-            for stp, (r0, r1, d0, d1) in zip(mp.steps, c["rooms"]):
+            stays = set(c.get("stays") or [])
+            for i, (stp, (r0, r1, d0, d1)) in enumerate(zip(mp.steps, c["rooms"])):
                 stp.room, stp.dest = (r0, r1), ((d0, d1) if d0 is not None else None)
+                if i in stays and stp.move:
+                    # (done where you stand — the Tomb Loop's 'pull lever': a stay step, as resolve_path made it)
+                    stp._was_move = stp.move
+                    stp.pre, stp.move = list(stp.pre or []) + [stp.move], ""
+                    continue
                 self._learn_step(stp)
+            if not getattr(mp, "rush", None):
+                from .megamud_files import _loop_gates
+                mp.rush = _loop_gates(self.world, mp)
         return True
 
     def _learn_step(self, stp):
         """A path step MME has no exit for (the path bridged it): put it on the map."""
         r = self.world.room(stp.room)
-        if not r or not stp.dest:
-            return
+        if not r or not stp.dest or not stp.move or stp.dest == stp.room:
+            return                                 # (a step done where you stand is never an exit)
         if any(ex.to == stp.dest and self.world.LEARNED_TAG not in (ex.etype or "") for ex in r.exits.values()):
             return
         # (2026-11-29 bug hunt: the same filters as resolve_path — never another map or a room's own action
@@ -2086,8 +2095,10 @@ class Session:
         #  resolve_path allows; it was cached as unmatched, so the path matched once and never after a restart)
         rooms = [[s.room[0], s.room[1]] + (list(s.dest) if s.dest else [None, None]) for s in mp.steps] \
             if mp.resolved and all(s.room and (s.dest or s is mp.steps[-1]) for s in mp.steps) else []
+        stays = [i for i, s in enumerate(mp.steps) if not s.move and getattr(s, "_was_move", None)]
         self._match_cache[os.path.basename(mp.filename)] = {"sig": self._sig(mp.filename), "ok": bool(rooms),
-                                                            "note": mp.resolve_note, "rooms": rooms}
+                                                            "note": mp.resolve_note, "rooms": rooms,
+                                                            "stays": stays}
 
     def load_saved_paths(self):
         """Read every saved path; reuse cached room matches, match the rest in the background."""

@@ -82,15 +82,15 @@ check("resolver version bumped (cached matches redone)", RESOLVER_VERSION >= 5)
 import types
 from mudpilot.session import Session
 mp, r = load("BFBEBFOE.mp")
-check(f"BFBEBFOE matches, last step open ({mp.resolve_note}, last dest {mp.steps[-1].dest})",
-      r and mp.steps[-1].dest is None)
-fake = types.SimpleNamespace(_match_cache={}, _sig=Session._sig, _learn_step=lambda stp: None)
+check(f"BFBEBFOE matches, last step ('sea n') done where you stand ({mp.resolve_note}, last dest {mp.steps[-1].dest})",
+      r and mp.steps[-1].dest in (None, mp.steps[-1].room) and not mp.steps[-1].move)
+fake = types.SimpleNamespace(_match_cache={}, _sig=Session._sig, _learn_step=lambda stp: None, world=w)
 Session._remember_match(fake, mp)
 mp2 = mf.read_mp(mp.filename)
 mp2.filename = mp.filename
 Session._apply_cached(fake, mp2)
 check("... and is still matched after a restart (match cache)", mp2.resolved and
-      [(s.room, s.dest) for s in mp2.steps] == [(s.room, s.dest) for s in mp.steps])
+      [(s.room, s.dest, s.move, s.pre) for s in mp2.steps] == [(s.room, s.dest, s.move, s.pre) for s in mp.steps])
 
 # 6. names latin-1 hasn't got don't empty the file
 d = tempfile.mkdtemp()
