@@ -639,14 +639,21 @@ class Errands:
         g_after = ea.get("after") if ea else bot.after_goto
         g_target = ea.get("target") if ea else (getattr(bot, "_goto_target", None) if mp.title.startswith("Go to ")
                                                 else None)
+        def _has(m, i):
+            # handed one by us lately, or said '{yes: …}' to @have lately
+            if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS:
+                return True
+            kh = self.known_have.get((m.lower(), i))
+            return bool(kh and kh[0] and time.time() - kh[1] < RECENT_HAVE_SECS)
+
         def _all_given(m):
-            return all(any(time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS for i in c)
-                       for c in sets)
+            return all(any(_has(m, i) for i in c) for c in sets)
         if n >= 1 and all(_all_given(m) for m in members):
             # (Dan 12-13: "after we handed them one we'd just assume they had it" — we just gave every member
-            #  what this walk needs: walk, no third round, no giving up)
+            #  what this walk needs: walk, no third round, no giving up. 12-14: a member's own '{yes: log raft}'
+            #  counts too — Dimebag said yes, Tommy got one from us, and it gave up 'asked the party twice')
             self._rounds.pop(mp.title, None)
-            bot.log(f"Party items: handed everyone what '{g_mp.title}' needs — walking")
+            bot.log(f"Party items: everyone has what '{g_mp.title}' needs (theirs or handed over) — walking")
             return False
         if n >= 2:
             # not 'walking on' without them (Evolution, 2026-11-09: to the Ancient Ruin with no rafts for the

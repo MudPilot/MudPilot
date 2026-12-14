@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.237
+
+- **Party items: no more "asked the party twice … someone still has none" when everyone has it.** A Go to that needs
+  everyone to carry something (a raft or skiff or canoe, plus a levitation potion) gave up after the leader bought the
+  last member their raft, because a member who already had their own raft (answered "yes") wasn't counted — only
+  ones the leader handed over were. A member's own "yes" now counts too, so the leader walks.
+
 ## 0.8.236
 
 - **Much less CPU.** The window relabelled every part of its status display 20 times a second, even when nothing had

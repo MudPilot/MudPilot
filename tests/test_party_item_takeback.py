@@ -66,6 +66,23 @@ er._rounds[mp.title] = (2, time.time())
 r = er.party_check(mp, False, [[pot], [raft]])
 check("Tommy still without a potion after two rounds: not walking, says why", r is True and er.giving_up)
 
+# 12-14 (Omni, 0.8.235): Dimebag said '{yes: log raft}', Tommy was handed one, both were handed potions earlier — the
+# rafts are an either-or set. It gave up 'asked the party twice'. A member's own yes counts like a hand-over
+skiff = w.item_names.get("wooden skiff", {}).get("num")
+rafts = [raft] + ([skiff] if skiff else [])
+er.given_to.clear(); er.known_have.clear()
+er.given_to[("tommy", pot)] = er.given_to[("dimebag", pot)] = time.time() - 400
+er.given_to[("tommy", raft)] = time.time()
+er.known_have[("dimebag", raft)] = (True, time.time() - 5)
+er._rounds[mp.title] = (2, time.time())
+er.giving_up = None; logs.clear()
+r = er.party_check(mp, False, [rafts, [pot]])
+check(f"Dimebag's own raft + Tommy's handed one: walks ({logs[-1:]})", r is False and not er.giving_up)
+er.known_have[("dimebag", raft)] = (False, time.time() - 5)
+er._rounds[mp.title] = (2, time.time())
+r = er.party_check(mp, False, [rafts, [pot]])
+check("Dimebag said no and got none: still not walking", r is True and er.giving_up)
+
 # Conversations: a member's notice shows even with '@ / bot' off; {ok} stays hidden
 check("{can't sneak: …} is shown", not ChatPane.is_bot("{can't sneak: heavy gear, Stealth 0}"))
 check("{Quest flag: …} is shown", not ChatPane.is_bot('(to you) "{Quest flag: you need the key}"'))
