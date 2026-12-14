@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.242
+
+- **Go to uses the realm's goto's while leading a party.** With "This realm has goto's" ticked (Settings → Moving), a
+  leader's Go to now takes a `sys goto …` when it saves enough walking, the same as solo: the party is told
+  `@party sys goto …` as it goes, the walk waits where it lands until everyone's there and back in the party
+  (anyone missing after 10 s is asked again; after a minute it stops and says who), then carries on. That goes for
+  every Go to MudPilot makes itself too — boss hunts away from the loop and the walk back (whichever goto lands nearest
+  the loop), errands and supply runs. Teleport tokens
+  stay solo-only, since everyone would need one. Also fixed: the goto's were only planned when "use a teleport
+  token" was ticked as well.
+
 ## 0.8.241
 
 - **Out of mana mid-fight no longer walks away by default.** A level-50+ caster with no mana left for a spell that hurts

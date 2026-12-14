@@ -395,7 +395,7 @@ class Pilot:
                 steps, gate_pre, _ = tour
                 cur, assume = pend["key"][0], {pend["key"]}
         route = self._route(cur, self.target)
-        if not pend and getattr(self.a.cfg, "route_tokens", False):
+        if not pend and (getattr(self.a.cfg, "route_tokens", False) or getattr(self.a.cfg, "sys_gotos", False)):
             # 0.8.201 (Dan): a teleport token you carry, when it saves a lot of walking (tokens.py)
             from .tokens import router
             tr = router(self.a)

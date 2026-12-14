@@ -208,6 +208,12 @@ class TokenRouter:
         st, me = self.a.st, (self.a.cfg.my_name or "").lower()
         return not any(n.lower() != me for n in (st.party or {}))
 
+    def _leading(self) -> bool:
+        try:
+            return bool(self.a.x.leading())
+        except Exception:
+            return False
+
     def room_clear(self) -> bool:
         st = self.a.st
         return not st.in_combat and not (st.view and st.view.monsters)
@@ -235,9 +241,11 @@ class TokenRouter:
     def usable(self, here) -> list:
         a, now = self.a, time.time()
         self._settle()
-        if not (getattr(a.cfg, "route_tokens", False) or getattr(a.cfg, "sys_gotos", False)) or not here \
-                or not self._solo():
+        if not (getattr(a.cfg, "route_tokens", False) or getattr(a.cfg, "sys_gotos", False)) or not here:
             return []
+        solo = self._solo()
+        if not solo and not self._leading():
+            return []        # (a follower never plans its own way: the leader does)
         st = a.st
         lvl = st.level or a.cfg.char_level or 0
         cash = st.wealth
@@ -245,6 +253,9 @@ class TokenRouter:
         for num, info in self.carried():
             if not info.get("sys") and not getattr(a.cfg, "route_tokens", False):
                 continue
+            if not solo and not info.get("sys"):
+                continue     # (Dan 12-14: a leading party may 'sys goto' — '@party sys goto kha', then regroup at the
+            #                  landing — but not a token: everyone would need one)
             if self.failed.get(num, 0) > now or self.blocked.get((num, here), 0) > now:
                 continue
             if info["to"] == tuple(here) or self.spent(num, info):

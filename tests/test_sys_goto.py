@@ -38,8 +38,36 @@ check(f"…the step sends it ({step.cmd if hasattr(step, 'cmd') else step})", "s
 check("…no waiting for a clear room or a spell round", R.hold(step, ARLYSIA) == "")
 check("…never 'used up'", not R.spent(sc[0], sc[1]))
 g.party = {"Tester": {}, "Buddy": {}}
-check("in a party: not used (it would leave them behind)", R.shortcut(ARLYSIA, nb, walk) is None)
+b.x.leading = lambda: False
+check("following in a party: not used (the leader plans)", R.shortcut(ARLYSIA, nb, walk) is None)
+# (Dan 12-14: a leading party uses sys goto's too — '@party sys goto …', then regroup where it lands)
+b.x.leading = lambda: True
+sc2 = R.shortcut(ARLYSIA, nb, walk)
+check(f"leading a party: sys goto used ({sc2 and sc2[1]['cmd']})", sc2 and sc2[1]["cmd"] == "sys goto sil")
+sent = []
+_send0 = b.send
+b.send = lambda c, *a, **k: sent.append(c)
+from types import SimpleNamespace
+stp = SimpleNamespace(dir=0, dest=TEMPLE, room=ARLYSIA)
+b._bring_party(stp, "sys goto sil")
+check(f"…walk waits for the party at the landing ({b._bring and b._bring.get('sysg')})",
+      bool(b._bring and b._bring.get("sysg") and b._bring["broke"]))
+check(f"…no '@party' from the walker itself (comeback says it as the goto goes out) ({sent})",
+      not any(c.startswith("@party") for c in sent))
+import time as _t
+g.set_room(TEMPLE); g.view = RoomView("Temple", {"N"}, [], players=[])
+b._bring["t"] = _t.time() - 11
+check("…someone not there after 10 s: waiting", b._waiting_for_party_through(_t.time()))
+check(f"…and asked to use it too ({sent})", any(c == "/Buddy @do sys goto sil" for c in sent))
+b._bring["t"] = _t.time() - 61
+stops = []
+b.stop = lambda m=None, *a, **k: stops.append(m)
+b._waiting_for_party_through(_t.time())
+check(f"…a minute: stops, never walks back for them ({stops})", stops and "didn't arrive" in stops[0])
+b.send = _send0
+del b.x.leading
 g.party = {}
+g.set_room(ARLYSIA)
 # learning a new one
 st.sys_goto_cmds = "sil, khaz"
 g.set_room(ARLYSIA)
@@ -50,5 +78,13 @@ b.note_line("[HP=100/MA=50]:")
 check(f"'sys goto khaz' learned from where it landed ({R.sys_dests()})", R.sys_dests().get("khaz") == (1, 2150))
 check(f"…and said so ({[l for l in logs if 'remembered' in l]})", any("sys goto khaz" in l and "remembered" in l for l in logs))
 check("…never learned as an exit of the room it was used in", not w.add_learned(ARLYSIA, "sys goto sil", TEMPLE))
+# (Dan 12-14: "farm necromancer — sys goto sil saves hundreds of rooms round trip") — boss hunts, errands and the
+# walk back to the loop are all Go to's the bot starts itself: the same planner, so they use the goto's too
+st.sys_goto_cmds = "sil, khaz"
+g.set_room(ARLYSIA); g.party = {}
+b.pilot.target = nb
+plan = b.pilot._build(ARLYSIA)
+check(f"a Go to the bot plans itself (hunt / errand / back to the loop) starts with the goto "
+      f"({plan[0].move if plan else plan})", plan and plan[0].move == "sys goto sil")
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

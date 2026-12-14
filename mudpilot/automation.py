@@ -12314,6 +12314,14 @@ class Automation:
         ex = next((e for e in (r.exits.values() if r else []) if e.kind == "text" and e.accepts(m)), None)
         teleport = bool(ex is not None and "(Teleport)" in (ex.etype or ""))
         item = self._item_use(m)
+        sysg = bool(re.match(r"^sys\s+goto\s+\w+\s*$", m, re.I))
+        if sysg:
+            # (Dan 12-14: "@party sys goto kha, sys goto kha and regroup works just fine and saves time") — the party's
+            # told '@party sys goto …' as it goes out (comeback.before_send); wait at the landing for everyone
+            self.log(f"Taking the party by '{m}' — waiting for everyone where it lands")
+            self._bring = {"dest": step.dest, "names": members, "t": time.time(), "from": st.room, "cmd": m,
+                           "said": True, "item": None, "sysg": True, "broke": True, "check": True}
+            return
         if force or teleport or item or m.lower() in [c.lower() for c in (cfg.party_say_cmds or [])]:
             # (an item that's used up — the levitation potion: followers never follow it by themselves, and finding
             #  that out the hard way costs the leader's potion — 12-13)
@@ -12431,6 +12439,23 @@ class Automation:
                 self.send(f"/{n} @do {b['cmd']}")
             self.log(f"'{b['cmd']}' broke the party — asked {', '.join(missing)} to come through")
             b["t"] = now                            # give them the full wait from here
+        if b.get("sysg"):
+            # a sys goto works from anywhere: whoever isn't here yet is asked to use it (once more after 10 s), and the
+            # walk never goes back 200 rooms for them — after a minute it stops and says so
+            if now - b["t"] > 10 and not b.get("pulled"):
+                b["pulled"] = now
+                for n in missing[:5]:
+                    self.send(f"/{n} @do {b['cmd']}")
+                self.log(f"{', '.join(missing)} not here yet — asked them to '{b['cmd']}' too")
+            if now - b["t"] > 60:
+                self._bring = None
+                self.stop(f"Stopped: {', '.join(missing)} didn't arrive after '{b['cmd']}' (a minute) — get them here, "
+                          f"then Rego")
+                return True
+            self.status = f"Waiting for {', '.join(missing)} to arrive ({b['cmd']})"
+            if self.ready("bring_look", 4):
+                self.send("")
+            return True
         if b.get("item"):
             # used up an item to get here (potion up the waterfall): walking back down to fetch them would cost
             # another potion and leave them stranded again (12-13). Ask each one to use theirs, and wait here
