@@ -1683,6 +1683,25 @@ class Automation:
             w.party_strict_only = False
         if alt is None or self._carry_short(alt):
             return route
+        # (12-14 Omni wipe: Miner's Guild → Quaggoths, 101 rooms with a mine pass; "not everyone is known to carry" it
+        #  swapped in 835 rooms through 30 worm lairs, and the red worms in the Cracked Tunnel killed the party there —
+        #  the third time. Not knowing is no reason to take a deadlier way: the '@have' round on the short way checks
+        #  and fetches the item; the long way is only for when it's no more dangerous)
+        def _bad(rt):
+            n = 0
+            for ex in rt or ():
+                try:
+                    n += bool(self.danger_room(tuple(ex.to)))
+                except Exception:
+                    pass
+            return n
+        b_alt, b_rt = _bad(alt), _bad(route)
+        if b_alt > b_rt:
+            if self.ready("party_carry_note", 60):
+                self.log(f"Go to: not everyone is known to carry {', '.join(w.item_name(n) for n in short)}, but the way "
+                         f"without it ({len(alt)} rooms) goes through {b_alt} dangerous lair(s) — keeping the "
+                         f"{len(route)}-room way; the party's @have check sorts out the item")
+            return route
         if self.ready("party_carry_note", 60):
             self.log(f"Go to: not everyone is known to carry {', '.join(w.item_name(n) for n in short)} — the way "
                      f"without it ({len(alt)} rooms, not {len(route)})")

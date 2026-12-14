@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.243
+
+- **A party Go to no longer swaps a short way for a deadly one just because a member's item isn't known.** When the
+  short way needs an item every walker must carry (a mine pass, an idol) and MudPilot didn't know whether every member
+  had one, it took the way that needs nothing — even 8× longer through dozens of lairs that out-damage the party (a
+  party was killed that way by the red worms in the Cracked Tunnel). Now that swap only happens when the other way is
+  no more dangerous; otherwise it keeps the short way and the party's `@have` check sorts out the item.
+
 ## 0.8.242
 
 - **Go to uses the realm's goto's while leading a party.** With "This realm has goto's" ticked (Settings → Moving), a
