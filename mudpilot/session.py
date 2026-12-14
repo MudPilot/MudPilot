@@ -622,6 +622,17 @@ class Session:
         asked = bool(getattr(self.remote, "_asked_invite", False) or getattr(self.remote, "_in_do", False))
         if from_bot and not asked and self._dup_party_cmd(cmd):
             return                                   # the same invite / @join a moment ago (two parts asked)
+        if not from_bot and re.match(r"^\s*leave(?:\s+party)?\s*$", cmd or "", re.I):
+            # (Dan 12-14: "someone leaving the party intentionally… @where from miserable… they find each other and
+            #  join back up") you're leaving on purpose: tell the leader '@forget', as MegaMUD does
+            try:
+                ld = self.bot.x.leader()
+            except Exception:
+                ld = None
+            me = (self.settings.my_name or "").lower()
+            if ld and ld.lower() != me:
+                self.send(f"/{ld} @forget", from_bot=True)
+                self.log(f"Leaving {ld}'s party — told them @forget (no @where, no fetching, no re-invites)")
         if re.match(r"^\s*(?:disband|leave(?:\s+party)?)\b", cmd or "", re.I) and \
                 (not from_bot or getattr(self.remote, "_in_do", False)):
             # a disband you (or a friend's @do) meant: someone else is going to lead for a bit — no automatic

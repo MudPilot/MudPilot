@@ -78,17 +78,24 @@ def buttons(w):
         if isinstance(c, ttk.Button): out.append(c.cget("text"))
         out += buttons(c)
     return out
-for mode, want, title in (("goto", ["Go", "Run", "Sneak"], "Goto"), ("run", ["Run", "Go", "Sneak"], "Run to"),
-                          ("sneak", ["Sneak", "Go", "Run"], "Sneak to")):
+# (Dan 12-14: one Goto button — the picker has Walk / Run / Sneak by; it remembers the last one)
+for mode, how in (("goto", "walk"), ("run", "run"), ("sneak", "sneak")):
     p = gotodlg.Picker(ap, mode)
     bs = buttons(p)
-    check(f"{mode} picker: {bs[:3]}", bs[:3] == want)
-    check(f"{mode} picker title: {p.title()}", p.title().startswith(title))
+    check(f"{mode} picker: one Go button ({bs[:2]})", bs[:1] == ["Go"] and "Run" not in bs and "Sneak" not in bs)
+    check(f"{mode} picker title: {p.title()}", p.title().startswith("Goto"))
+    check(f"{mode}: How starts on {how} ({p._how.get()})", p._how.get() == how)
     p._items = {"x": ("room", (16, 417))}
     p.tree.insert("", "end", iid="x", text="Market Street")
     p.tree.selection_set("x")
-    picked.clear(); p.go(run=p.run)
+    picked.clear(); p.go(run=p._how_now())
     check(f"{mode} picker sends it the right way ({picked})", picked == [("go" if mode == "goto" else mode, (16, 417))])
+    p.destroy()
+ap._goto_how = False
+p = gotodlg.Picker(ap, "goto"); p._how.set("sneak"); p._how_now(); p.destroy()
+p = gotodlg.Picker(ap, "goto")
+check(f"the next Goto remembers Sneak by ({p._how.get()})", p._how.get() == "sneak")
+p.destroy()
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

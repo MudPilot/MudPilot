@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.240
+
+- **One Goto button.** The Goto, Run and Sneak buttons all opened the same list; now there's just **Goto**, and its
+  window has a **How: Walk / Run / Sneak by** choice for the room you pick (Run and Sneak by work exactly as the old
+  buttons did). It remembers how you went last time.
+- **@forget, as in MegaMUD.** A member who leaves the party on purpose sends `@forget` to the leader (MudPilot does it
+  for you when you type `leave`): the leader stops asking `@where`, fetching them, re-inviting them and waiting for
+  them, until they ask back in (`@invite`) or you invite them. `@forget <name>` forgets someone else.
+- **No more armour recast every round when the leader asks for a heal.** A member's heal sent by the leader (`@do grhe …`)
+  that the game refused ("You have already cast a spell this round!") was blamed on the member's own bless from a moment
+  before — the bless counted as "not up", went out again the next round, and the heal was refused again, over and over.
+  Now a spell the leader asks for is that round's spell: your own blesses wait their turn, a refusal is the heal's, and
+  the heal is tried again next round (twice at most).
+
 ## 0.8.238
 
 - **A character who can't use the item an exit needs now stops and says so**, instead of calling it "no exit". On the

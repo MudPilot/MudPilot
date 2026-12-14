@@ -457,14 +457,7 @@ class App:
             self._goto_img = None
         ttk.Button(top, text=" Goto", image=self._goto_img or "", compound="left",
                    command=lambda: self.open_picker("goto")).pack(side="left", padx=(0, 4))
-        rb = ttk.Button(top, text="» Run", command=lambda: self.open_picker("run"))
-        rb.pack(side="left", padx=(0, 4))
-        Tip(rb, "Run to a room: pick it like Goto — MudPilot walks there with Combat on Run (past everything), "
-                "then puts Combat back the way it was")
-        sb_ = ttk.Button(top, text="◌ Sneak", command=lambda: self.open_picker("sneak"))
-        sb_.pack(side="left", padx=(0, 4))
-        Tip(sb_, "Sneak to a room: pick it like Goto — MudPilot walks there with Combat on Sneak by, "
-                 "then puts Combat back the way it was")
+        # (Dan 12-14: one Goto button — Walk / Run / Sneak by is picked in the Goto window, not three buttons)
         ttk.Button(top, text="⟳ Loop", command=lambda: self.open_picker("loop")).pack(side="left", padx=(0, 6))
         ttk.Button(top, text="↶ Back", command=lambda: self.s.bot.backstep()).pack(side="left", padx=(0, 6))
         ttk.Button(top, text="⚙ Settings", command=self.open_settings).pack(side="left")

@@ -62,7 +62,7 @@ COMMANDS = {
     "@update": "update",             # 0.8.227.37 (Dan): a friend on your Remote tab updates you to the newest release
     "@hangup": "hangup", "@relog": "hangup", "@hang": "hangup",
     "@panic": "party", "@party": "party",
-    "@wait": "party", "@ok": "party", "@waiting": "party", "@comeback": "party", "@share": "party",
+    "@wait": "party", "@ok": "party", "@waiting": "party", "@comeback": "party", "@share": "party", "@forget": "party",
     "@mpsync": "party", "@makeroom": "party", "@stash": "party", "@unstash": "party",
     "@ptrain": "party",              # 0.8.200 party training between MudPilots (training.py)
     # condition reports (pMUD / MudPilot party cures) — read by the party-cure code, nothing to answer
@@ -167,6 +167,7 @@ HELP = [
     ("party", "@panic", "Everyone run", "/Miserable @panic"),
     ("party", "@party", "No words: 'par'. With a command: the whole party does it (go hole) and regroups", "/Miserable @party go hole"),
     ("party", "@comeback", "Walk back to this room", "/Miserable @comeback 17 1637"),
+    ("party", "@forget", "I left on purpose: stop asking @where, fetching or re-inviting me", "/Miserable @forget"),
     ("party", "@ptrain ★", "Party training between MudPilots (Loot tab → Training): 'st …' a member's levels "
      "banked, 'ask', 'trip on/off', 'train <level> <map>/<room>' (the leader's order), 'done <levels>'. Only acted on "
      "with party training ticked, and orders only from the leader", "/Revolution @ptrain ask"),
@@ -333,7 +334,7 @@ class RemoteControl:
 
     # (0.8.201, Dan) "party" commands any member of our party may always send; the rest of the "party" category
     # (@panic @party @share @makeroom @stash @unstash) comes only from our party's leader, or a "party" tick
-    MEMBER_OK = {"@wait", "@ok", "@waiting", "@comeback", "@mpsync", "@ptrain", "@health", "@do",
+    MEMBER_OK = {"@wait", "@ok", "@waiting", "@comeback", "@mpsync", "@ptrain", "@health", "@do", "@forget",
                  "@held", "@blind", "@darkness", "@diseased", "@major", "@poisoned", "@dark"}
 
     def _is_leader(self, sender: str) -> bool:
@@ -1433,6 +1434,7 @@ class RemoteControl:
             self.s._rejoin = None
             self.s.log(f"{s} asked me for an invite — I lead; not waiting for one from them")
         self._asked_invite = True                          # asked for: not held back by a disband pause
+        self.s.comeback.undismiss(s)                       # (they asked back in: @forget is over)
         try:
             self.s.send(f"invite {s}", from_bot=True)
         finally:
@@ -1606,6 +1608,28 @@ class RemoteControl:
             self.s.send(f"/{s} @ok", from_bot=True)   # a bare @ok back, as MegaMUD does
         return None
 
+    def c_forget(self, s, a):
+        """'@forget' (MegaMUD's, Dan 12-14: "tells the party leader to forget about the person that left so it quits
+        inviting and wanting them to join the party again"): the sender left on purpose — no @where, no fetching, no
+        re-invites, no waiting for them, until they ask back in (@invite / join) or you invite them.
+        '@forget <name>' forgets that member instead."""
+        name = (a or "").strip().split()[0] if (a or "").strip() else s
+        cb = self.s.comeback
+        known = list(self.s.state.party or {}) + list(getattr(cb, "missing", {}) or {})
+        try:
+            known += list(self.s.bot.waiting_names())
+        except Exception:
+            pass
+        full = next((n for n in dict.fromkeys(known) if n.lower().startswith(name.lower())), name)
+        cb.dismiss(full, "left on purpose (@forget)" if full.lower() == s.lower() else f"forgotten (@forget from {s})")
+        try:
+            ap = getattr(cb, "_asked", None)
+            if isinstance(ap, dict):
+                ap.pop(full.lower(), None)
+        except Exception:
+            pass
+        return None
+
     def c_comeback(self, s, a):
         if self.s.comeback.is_dismissed(s):
             if self.s.bot.ready(f"cb_dismissed_{s.lower()}", 60):
@@ -1674,6 +1698,18 @@ class RemoteControl:
                 # whatever the leader had me do (ask an NPC, buy, use, give…) may have changed what I carry: the next
                 # @have reads 'i' first instead of answering from the old list (12-13)
                 self._inv_dirty = True
+                b_ = self.s.bot
+                try:
+                    sp_ = b_._cmd_spell(part.strip(), part.split())
+                except Exception:
+                    sp_ = None
+                if sp_:
+                    # (12-14, Dimebag: the leader's '@do grhe miser' — the game's "already cast a spell this round"
+                    #  was blamed on our own armour from a moment before, so armour went out again every round and
+                    #  the heal never landed. It's this round's spell now: our own buffs wait, and a refusal is this
+                    #  cast's, tried again next round)
+                    b_._last_spell_at, b_._last_spell_cmd = time.time(), part.strip()
+                    b_._remote_cast = {"cmd": part.strip(), "t": time.time(), "tries": 0, "who": s}
                 self.s.send(part.strip(), from_bot=True)
         return "ok"
 

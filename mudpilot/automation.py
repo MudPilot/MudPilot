@@ -3963,6 +3963,12 @@ class Automation:
             self.log(f"Door help stopped ({ex})")
         if getattr(self, "_wpn_swap_back", None):
             self._weapon_swap_back()
+        rc_ = getattr(self, "_remote_cast", None)
+        if rc_ and rc_.get("retry_at") and now >= rc_["retry_at"]:
+            rc_["retry_at"], rc_["t"] = None, now
+            self.log(f"'{rc_['cmd']}' (asked by {rc_['who']}) didn't go out — 'already cast a spell this round'; again")
+            self._last_spell_at, self._last_spell_cmd = now, rc_["cmd"]
+            self.s.send(rc_["cmd"], from_bot=True)
         tr = getattr(self, "_tp_resend", None)
         q_ = getattr(self, "_tp_resend_q", None)
         if not tr and q_ and now >= q_[0][1]:
@@ -8438,6 +8444,11 @@ class Automation:
         if "already cast a spell this round" in low:
             left = self.s.clock.left()
             self._cast_block_until = time.time() + ((left[0] if left else 2.5) + 0.2)
+            rc_ = getattr(self, "_remote_cast", None)
+            if rc_ and (getattr(self, "_last_spell_cmd", None) or "") == rc_["cmd"] and time.time() - rc_["t"] < 4:
+                # a spell the leader asked for ('@do grhe miser') didn't go out: again next round, twice at most
+                rc_["tries"] += 1
+                rc_["retry_at"] = self._cast_block_until if rc_["tries"] <= 2 else None
             if (getattr(self, "_last_spell_cmd", None) or "").strip().lower() == (self.cfg.light_cmd or "").strip().lower() \
                     and time.time() - (getattr(self, "_lit_at", 0) or 0) < 4:
                 self._light_next, self._lit_at = 0, 0    # the light never went up: next round, not 20 s on

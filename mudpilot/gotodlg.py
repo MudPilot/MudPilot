@@ -67,10 +67,14 @@ class Picker(tk.Toplevel):
         # 'run' (Dan, 2026-12-07, MegaMUD's Run): the Goto list, but picking a room runs there — Combat set to Run
         # (walk past everything) for the trip, back to what it was on arrival
         self.run = mode if mode in ("run", "sneak") else False      # (the Sneak button: same, Combat on Sneak by)
+        if mode == "goto" and not self.run:
+            # (Dan 12-14: "the goto run and sneak button should just be goto with an option to walk, run, or sneakby"
+            #  — one Goto button; the picker remembers how you went last time)
+            self.run = getattr(app, "_goto_how", False) or False
         mode = "goto" if self.run else mode
         self.app, self.s, self.mode = app, app.s, mode
-        self.title({"run": "Run to location…", "sneak": "Sneak to location…"}.get(self.run, "Goto location…")
-                   if mode == "goto" else "Run a loop…")
+        self.title("Goto location…" if mode == "goto" else "Run a loop…")
+        self._how = tk.StringVar(value=self.run or "walk")
         if self.adding:
             self.title("Add stops to Multi Go to…")
         self.geometry("560x560")
@@ -80,7 +84,7 @@ class Picker(tk.Toplevel):
         e = ttk.Entry(self, textvariable=self.q)
         e.pack(fill="x", padx=8, pady=(8, 4))
         e.focus_set()
-        e.bind("<Return>", lambda ev: self.go(run=self.run))
+        e.bind("<Return>", lambda ev: self.go(run=self._how_now()))
         e.bind("<Down>", lambda ev: (self.tree.focus_set(), self._first()))
         self.q.trace_add("write", lambda *a: self._schedule())
         fr = ttk.Frame(self)
@@ -91,26 +95,28 @@ class Picker(tk.Toplevel):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.tree.bind("<Double-1>", lambda ev: self.go(run=self.run))
-        self.tree.bind("<Return>", lambda ev: self.go(run=self.run))
+        self.tree.bind("<Double-1>", lambda ev: self.go(run=self._how_now()))
+        self.tree.bind("<Return>", lambda ev: self.go(run=self._how_now()))
         self.tree.bind("<KeyPress>", self._type_jump)
         self._typed = ("", 0.0)
         b = ttk.Frame(self)
         b.pack(fill="x", padx=8, pady=8)
         if mode == "goto":
-            order = [self.run or False] + [h for h in (False, "run", "sneak") if h != (self.run or False)]
-            names = {False: "Go", "run": "Run", "sneak": "Sneak"}
-            tips = {False: "Go: walk there with your usual Combat setting",
+            ttk.Button(b, text="Go", style="Accent.TButton",
+                       command=lambda: self.go(run=self._how_now())).pack(side="left")
+            hw = ttk.Frame(self)
+            hw.pack(fill="x", padx=8, pady=(0, 2), before=b)
+            ttk.Label(hw, text="How:").pack(side="left")
+            tips = {"walk": "Walk there with your usual Combat setting",
                     "run": "Run: go there with Combat on Run (walking past everything), then back to your usual "
                            "Combat setting",
-                    "sneak": "Sneak: go there with Combat on Sneak by, then back to your usual Combat setting"}
-            for i, h in enumerate(order):
-                bt = ttk.Button(b, text=names[h], style="Accent.TButton" if i == 0 else "TButton",
-                                command=lambda r=h: self.go(run=r))
-                bt.pack(side="left", padx=(6 if i else 0, 0))
+                    "sneak": "Sneak by: go there with Combat on Sneak by, then back to your usual Combat setting"}
+            for v, lbl in (("walk", "Walk"), ("run", "Run"), ("sneak", "Sneak by")):
+                rb = ttk.Radiobutton(hw, text=lbl, value=v, variable=self._how)
+                rb.pack(side="left", padx=(6, 0))
                 try:
                     from .app import Tip
-                    Tip(bt, tips[h])
+                    Tip(rb, tips[v])
                 except Exception:
                     pass
         else:
@@ -503,6 +509,16 @@ class Picker(tk.Toplevel):
         self.tree.selection_set(iid)
         self.tree.focus(iid)
         self.tree.see(iid)
+
+    def _how_now(self):
+        """Walk / Run / Sneak by, as picked (remembered for the next Goto)."""
+        h = self._how.get() if hasattr(self, "_how") else "walk"
+        h = h if h in ("run", "sneak") else False
+        try:
+            self.app._goto_how = h
+        except Exception:
+            pass
+        return h
 
     def go(self, run=False):
         if getattr(self, "adding", False):
