@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.232
+- Party items: the leader no longer asks a member to hand back something the walk needs everyone to carry (like a levitation potion it had just given them). That left the member without one and the Go to was refused.
+- Party items: once the leader has handed every member what the walk needs, it walks. Before, it asked again and could give up after two rounds.
+- Conversations: a member's notices to the leader ("can't sneak: heavy gear…", "Quest flag: …", "teleported - come to me…") now show even with the @ / bot filter off, so they don't scroll away on the main screen. Routine answers like {ok} stay hidden.
+
 ## 0.8.231
 - Go to list: right-click a room → **Show on map** opens the Map window centred on it, to see the area around it. It doesn't walk.
 

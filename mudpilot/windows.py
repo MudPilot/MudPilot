@@ -411,7 +411,12 @@ class ChatPane(ttk.Frame):
     def is_bot(msg) -> bool:
         """@commands and the bots' automatic {answers} (MegaMUD remote control)."""
         m = (msg or "").strip().strip('"').lstrip(".")
+        if ChatPane.NOTICE_RE.match(re.sub(r"^\(to you\)\s*[\"']?", "", m)):
+            return False      # a member telling you something (Dan 12-13: "{can't sneak: heavy gear}" scrolled away)
         return m.startswith(("@", "{")) or bool(re.match(r"^\(to you\)\s*[\"']?\{", m))
+
+    # MudPilot members' notices to their leader — shown even with '@ / bot' off (answers like {ok} stay hidden)
+    NOTICE_RE = re.compile(r"^\{(?:can't sneak|quest flag|teleported - come to me)\b", re.I)
 
     @staticmethod
     def megamud_line(ch, who, msg):

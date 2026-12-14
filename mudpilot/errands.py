@@ -633,11 +633,21 @@ class Errands:
             n = 0
         picks = [bot.carry_pick(c, own=False) for c in carry]   # (the members' own: they buy, not our stash)
         sets = [frozenset(c) for c in carry]
+        self._carry_all = (frozenset(i for c in sets for i in c), time.time())
         ea = self.active if (leg and self.active) else None
         g_mp = (ea.get("then") or (mp, loop))[0] if ea else mp
         g_after = ea.get("after") if ea else bot.after_goto
         g_target = ea.get("target") if ea else (getattr(bot, "_goto_target", None) if mp.title.startswith("Go to ")
                                                 else None)
+        def _all_given(m):
+            return all(any(time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS for i in c)
+                       for c in sets)
+        if n >= 1 and all(_all_given(m) for m in members):
+            # (Dan 12-13: "after we handed them one we'd just assume they had it" — we just gave every member
+            #  what this walk needs: walk, no third round, no giving up)
+            self._rounds.pop(mp.title, None)
+            bot.log(f"Party items: handed everyone what '{g_mp.title}' needs — walking")
+            return False
         if n >= 2:
             # not 'walking on' without them (Evolution, 2026-11-09: to the Ancient Ruin with no rafts for the
             # party after two rounds of hand-overs that never happened): don't go, say why — a boss hunt or a Go to
@@ -846,6 +856,11 @@ class Errands:
             return False
         me = (self.s.settings.my_name or "").lower()
         members = [n for n in (self.s.state.party or {}) if n.lower() != me]
+        ca = getattr(self, "_carry_all", None)
+        if ca and now - ca[1] < 1800 and cur["num"] in ca[0]:
+            return False      # (Dan 12-13: everyone needs their own for this walk — gave Tommy a levitation potion,
+                              #  then asked him to hand one back 6 s later and he went without) — buy our own
+        members = [m for m in members if now - self.given_to.get((m.lower(), cur["num"]), 0) >= GIVEN_HAVE_SECS]
         if not members:
             return False
         name = w.item_name(cur["num"])
@@ -863,6 +878,8 @@ class Errands:
             pa["given"] = now
             self.asking_key = None                # (the ask is over: later answers are someone else's round)
             bot.send(f"/{yes} @do give {name} to {self.s.settings.my_name}")
+            self.given_to.pop((yes.lower(), cur["num"]), None)     # (theirs is ours now)
+            self.known_have.pop((yes.lower(), cur["num"]), None)
             bot.log(f"{yes} has a {name} — asking them to hand it over")
             return True
         if pa["given"]:
