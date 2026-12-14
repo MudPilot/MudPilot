@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.241
+
+- **Out of mana mid-fight no longer walks away by default.** A level-50+ caster with no mana left for a spell that hurts
+  the monster used to back off a room and rest — the monster usually followed and it made a pile. That's now a setting,
+  **off** by default (Settings → Moving → Running and searching: "Out of mana mid-fight: back off a room and rest"); off,
+  it stays and waits for its next spell. Switched on, it never backs off into a lair room.
+
 ## 0.8.240
 
 - **One Goto button.** The Goto, Run and Sneak buttons all opened the same list; now there's just **Goto**, and its

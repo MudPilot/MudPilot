@@ -700,6 +700,8 @@ class Settings:
     stall_secs: float = 8.0             # being hit but no attack of ours this long: attack again (0 = off)
     bless_st_timers: bool = True        # read bless time-left from 'st' (Paradigm shows "(216s)")
     go_back_if_running: bool = True     # run back the way you came
+    mana_backoff: bool = False          # out of mana mid-fight (a caster that won't melee): back off a room and rest
+                                        # (Dan 12-14: off by default — the monster follows and it makes a pile)
     break_before_running: bool = False
     break_cmd: str = "bre"
     manual_override: bool = True        # an attack / targeted spell you type: that fight's yours until you stop

@@ -6165,6 +6165,9 @@ class Automation:
         that hurts this monster backs off a room and rests to full — standing there neither swinging, resting nor
         moving lasted minutes, until a hang-up. Not a follower (that's the leader's call); not with Rest off."""
         st, cfg, s = self.st, self.cfg, self.s
+        if not getattr(cfg, "mana_backoff", False):
+            return False        # (Dan 12-14: off by default — "most the time monster follow and you end up just making
+            #                     a pile if it keeps running". Settings → Moving → Running)
         if not cfg.auto_rest or not st.max_ma or st.ma is None:
             return False
         if st.party and not self.x.leading():
@@ -6182,6 +6185,13 @@ class Automation:
         costs = [int(sp.get("ManaCost") or 0) for sp in hurt]
         if not costs or st.ma - int(self._spell_reserve() or 0) >= min(costs):
             return False                             # a spell that hurts it is affordable: it casts
+        to_ = self._backoff_room()
+        if to_ is None or self._lair_room(to_):
+            # (Dan 12-14: "only if the room you're walking back into is not a regen room") — resting in a lair just
+            # meets the next spawn
+            if self.ready("mana_backoff_lair", 60):
+                self.log(f"Out of mana for {mob[0]} — not backing off: the way out leads into a lair room")
+            return False
         if not self.ready("mana_backoff", 20):
             return False
         self.log(f"Out of mana for {mob[0]} (MA {st.ma}/{st.max_ma}, the cheapest spell that hurts it is {min(costs)}) "
@@ -6189,6 +6199,29 @@ class Automation:
         self._msg_rest_full = time.time()            # (rest to full: Rest below MA may be off)
         self.flee(count=False)
         return True
+
+    def _backoff_room(self):
+        """The room flee() would take us to (back the way we came, else the first exit shown), or None."""
+        st, cfg = self.st, self.cfg
+        here = st.room
+        room = self.s.world.room(here) if here else None
+        if not room:
+            return None
+        shown = set(st.view.exits) if st.view and st.view.exits else None
+        last = st.history[-2] if len(st.history) >= 2 else None
+        if last and cfg.go_back_if_running and any(ex.to == last and ex.visible and (shown is None or d in shown)
+                                                   for d, ex in room.exits.items()):
+            return tuple(last)
+        for d in sorted(shown or [], key=lambda d: DIRS.index(d) if d in DIRS else 99):
+            ex = room.exits.get(d)
+            if ex is not None:
+                return tuple(ex.to)
+        return None
+
+    def _lair_room(self, key) -> bool:
+        """MME lists monsters that regenerate in this room (a lair: '(Max N): …')."""
+        r = self.s.world.room(key) if key else None
+        return bool(r and re.match(r"\(Max \d+\)", (r.lair or "").strip()))
 
     def _caster_only(self) -> bool:
         """A class whose melee is hopeless next to its spells (a mage): it casts whatever hurts, never swings

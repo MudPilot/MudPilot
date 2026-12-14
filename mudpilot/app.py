@@ -3125,7 +3125,12 @@ class App:
         self._check(rn, "break_before_running", "Break combat before running").grid(row=2, column=0, columnspan=3, sticky="w")
         self._row(rn, 3, "Break command", "break_cmd", kind="entry", width=8)
         self._row(rn, 4, "Search each room", "search_count", width=5, hint="times")
-        ttk.Label(rn, text="Run below HP %: Heal & rest tab.", style="Muted.TLabel").grid(row=5, column=0, columnspan=3,
+        mb_ = self._check(rn, "mana_backoff", "Out of mana mid-fight: back off a room and rest")
+        mb_.grid(row=5, column=0, columnspan=3, sticky="w")
+        Tip(mb_, "A level-50+ caster that won't melee, with no mana for a spell that hurts the monster: leave the "
+                 "fight for the next room and rest to full there.\nNever into a lair room. Off: it stays and waits "
+                 "for its next spell (the monster usually follows you anyway).")
+        ttk.Label(rn, text="Run below HP %: Heal & rest tab.", style="Muted.TLabel").grid(row=6, column=0, columnspan=3,
                                                                                           sticky="w", pady=(4, 0))
         stl = ttk.LabelFrame(f, text="Sneaking and light", padding=8)
         stl.grid(row=1, column=0, columnspan=2, sticky="we", pady=(10, 0))

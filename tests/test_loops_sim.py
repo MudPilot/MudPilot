@@ -36,9 +36,23 @@ real = [sp for sp in spells if not s.spell_too_low(sp)]
 cheap = min(int(sp.get("ManaCost") or 0) for sp in real)
 mob = w.monster_names.get("orc")
 rec = w.monsters.get(mob) if isinstance(mob, int) and hasattr(w, "monsters") else mob
-g.view = RoomView("Somewhere", {"N"}, [("orc", rec)])
 fled = []
 b.flee = lambda count=True: fled.append(count)
+# (Dan 12-14: a setting, off by default; never backs off into a lair room) — 9/1: N is a lair, S isn't
+g.candidates = [(9, 1)]
+g.history = [(9, 1)]
+g.view = RoomView("Somewhere", {"S"}, [("orc", rec)])
+g.ma = 1
+check("setting off (the default): no back-off", not st.mana_backoff and not b._mana_backoff(("orc", rec), rec)
+      and not fled)
+st.mana_backoff = True
+g.view = RoomView("Somewhere", {"N"}, [("orc", rec)])
+if isinstance(getattr(b, "_cool", None), dict):
+    b._cool.clear()
+check("the way out leads into a lair room: stays", not b._mana_backoff(("orc", rec), rec) and not fled)
+g.view = RoomView("Somewhere", {"S"}, [("orc", rec)])
+if isinstance(getattr(b, "_cool", None), dict):
+    b._cool.clear()
 
 g.ma = cheap - 1                                      # more than the 1-2 mana spell, less than any it casts
 b._cool.pop("mana_backoff", None) if isinstance(getattr(b, "_cool", None), dict) else None
