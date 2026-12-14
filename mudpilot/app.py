@@ -3142,6 +3142,10 @@ class App:
         self._check(stl, "light_dim_rooms", "Provide light in dimly lit rooms").grid(row=5, column=0, columnspan=3, sticky="w")
         self._check(stl, "auto_light_items", "Ready a carried light (torch, lantern…) before dark rooms, put it away in "
                     "lit ones; relight and buy more when it burns out").grid(row=6, column=0, columnspan=3, sticky="w")
+        self._check(stl, "dark_hold", "Stop walking when a lit room goes dark (a darkness spell — monsters you can't "
+                    "see)").grid(row=7, column=0, columnspan=3, sticky="w")
+        self._row(stl, 8, "…wait at most (s)", "dark_hold_secs", frm=5, to=600,
+                  hint="then walk on. Rooms that are dark on the map (pyramid level 2, caves) are walked as always")
         rt = ttk.LabelFrame(f, text="Routing (Go to, stash runs, events)", padding=8)
         rt.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
         rt.columnconfigure(3, weight=1)

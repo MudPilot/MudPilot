@@ -86,6 +86,145 @@ def _search_bar(parent, on_search, label="Find"):
     return bar, var
 
 
+ORDER_SEND_MAX = 40          # a list longer than this sends only the monsters with an order (not 'normal' for each)
+ORDER_MSG_CHARS = 180
+
+
+def area_monsters(session, key=None, max_rooms=600) -> tuple:
+    """(area name, [monster names]) for the area you're in: the rooms joined to this one that share its name ('White
+    Corridor', 'Great Pyramid'), and what MME says turns up in them."""
+    from .areafolder import area_name
+    w = session.world
+    key = tuple(key or session.state.room or ())
+    if not key:
+        return "", []
+    area = area_name(w, key)
+    seen, todo = {key}, [key]
+    while todo and len(seen) < max_rooms:
+        r = w.room(todo.pop())
+        for ex in (r.exits.values() if r else ()):
+            k = ex.to
+            if k and k not in seen and area_name(w, k) == area:
+                seen.add(k)
+                todo.append(k)
+    names = []
+    for k in seen:
+        for m, _how in w.room_spawns(k):
+            n = (m.get("name") or "").lower()
+            if n and n not in names:
+                names.append(n)
+    return area, sorted(names)
+
+
+def pick_loop(parent, loops):
+    """A small list of loops to pick from (searchable). None = cancelled."""
+    if not loops:
+        messagebox.showinfo("Send to party", "No loops loaded.", parent=parent)
+        return None
+    d = tk.Toplevel(parent)
+    d.title("Which loop?")
+    d.geometry("420x420")
+    q = tk.StringVar()
+    e = ttk.Entry(d, textvariable=q)
+    e.pack(fill="x", padx=8, pady=(8, 4))
+    lb = tk.Listbox(d, activestyle="none")
+    lb.pack(fill="both", expand=True, padx=8)
+    shown, got = [], []
+
+    def fill(*_a):
+        lb.delete(0, "end")
+        shown.clear()
+        t = q.get().strip().lower()
+        for p_ in sorted(loops, key=lambda x: (x.title or "").lower()):
+            if not t or t in (p_.title or "").lower():
+                shown.append(p_)
+                lb.insert("end", p_.title or p_.start_label)
+
+    def ok(_e=None):
+        sel = lb.curselection()
+        if sel:
+            got.append(shown[sel[0]])
+        d.destroy()
+    q.trace_add("write", fill)
+    lb.bind("<Double-1>", ok)
+    lb.bind("<Return>", ok)
+    ttk.Button(d, text="Send", command=ok).pack(pady=6)
+    fill()
+    e.focus_set()
+    d.transient(parent)
+    d.grab_set()
+    parent.wait_window(d)
+    return got[0] if got else None
+
+
+def loop_monsters(session, mp) -> list:
+    """Monster names MME says turn up in the rooms a loop walks through."""
+    w = session.world
+    rooms = []
+    for st_ in (mp.steps or []):
+        for k in (st_.room, st_.dest):
+            if k and tuple(k) not in rooms:
+                rooms.append(tuple(k))
+    names = []
+    for k in rooms:
+        for m, _how in w.room_spawns(k):
+            n = (m.get("name") or "").lower()
+            if n and n not in names:
+                names.append(n)
+    return sorted(names)
+
+
+def current_loop(session):
+    """The loop being walked, else the last one walked; None if neither."""
+    b = session.bot
+    if getattr(b, "loop", False) and getattr(b, "path", None):
+        return b.path
+    lp = getattr(b, "last_path", None)
+    return lp if lp is not None and getattr(b, "last_loop", False) else None
+
+
+def send_order(session, names=None, label=""):
+    """Send this character's attack order for these monsters (the Monsters list as shown) to every party member:
+    '/<member> @order a=first; b=last; c=normal'. No names = the monsters of the area you're in (Dan, 12-13: "I just
+    want it to be for the area we're in", not every order ever set). Returns (members told, what) or (None, why not)."""
+    from . import gamerules as GR
+    cfg, st = session.settings, session.state
+    me = (cfg.my_name or "").lower()
+    members = [m for m in (st.party or {}) if m.lower() != me]
+    if not members:
+        return None, "You're not in a party — nobody to send it to."
+    order = GR.eff(cfg, "monster_order")
+    area = label
+    if names is None:
+        area, names = area_monsters(session)
+        if not area:
+            return None, "Where you are isn't known yet — look or 'pro' first."
+        if not names:
+            return None, f"MME lists no monsters for {area}."
+    uniq = list(dict.fromkeys((n or "").lower() for n in names if n))
+    if len(uniq) > ORDER_SEND_MAX:
+        uniq = [n for n in uniq if order.get(n)]
+    if not uniq:
+        return None, f"None of {area or 'these'} monsters has an attack order to send."
+    parts = [f"{n}={order.get(n) or 'normal'}" for n in uniq]
+    msgs, cur = [], ""
+    for p_ in parts:
+        if cur and len(cur) + len(p_) + 2 > ORDER_MSG_CHARS:
+            msgs.append(cur)
+            cur = ""
+        cur = f"{cur}; {p_}" if cur else p_
+    if cur:
+        msgs.append(cur)
+    for m in members:
+        for x in msgs:
+            session.send(f"/{m} @order {x}")
+    firsts = [n for n in uniq if order.get(n) == "first"]
+    lasts = [n for n in uniq if order.get(n) == "last"]
+    what = (f"{area}: " if area else "") + f"{len(uniq)} monster(s)" + (f" — first: {', '.join(firsts[:4])}" if firsts else "") + \
+        (f" — last: {', '.join(lasts[:4])}" if lasts else "")
+    return len(members), what
+
+
 class GameData(ttk.Frame):
     TABS = ("Players", "Monsters", "Items", "Spells", "Rooms", "Paths", "Macros", "Aliases", "Messages")
 
@@ -385,6 +524,35 @@ class GameData(ttk.Frame):
             ttk.Button(ord_bar, text=lbl, command=lambda a=o: set_order(a)).pack(side="left", padx=(4, 0))
         ttk.Label(ord_bar, text="  (when it's in a room with other monsters: e.g. a boss that doesn't attack you, last)",
                   style="Muted.TLabel").pack(side="left")
+
+        def send_party():
+            # Dan, 12-13: three MudPilots scripting the nanati — set the order on one, push it to the others
+            # (Dan, 12-13: "asking what loop we're doing and basing the 'area' on just the loop")
+            mp = current_loop(self.s)
+            loops = [p_ for p_ in (self.s.paths or []) if p_.is_loop]
+            if mp is not None and not messagebox.askyesno(
+                    "Send to party", f"Send the attack order for the monsters on '{mp.title}'?\n\n"
+                                     "No = pick another loop.", parent=self):
+                mp = None
+            if mp is None:
+                mp = pick_loop(self, loops)
+                if mp is None:
+                    return
+            if not getattr(mp, "resolved", False):
+                messagebox.showinfo("Send to party", f"'{mp.title}' isn't matched to MME's map, so its rooms (and "
+                                                     "monsters) aren't known.", parent=self)
+                return
+            names = loop_monsters(self.s, mp)
+            if not names:
+                messagebox.showinfo("Send to party", f"MME lists no monsters on '{mp.title}'.", parent=self)
+                return
+            n, out = send_order(self.s, names, label=mp.title)
+            if n is None:
+                messagebox.showinfo("Send to party", out, parent=self)
+                return
+            self.s.log(f"Attack order sent to the party: {out}")
+            messagebox.showinfo("Send to party", f"Sent to {n} party member(s): {out}", parent=self)
+        ttk.Button(ord_bar, text="Send a loop's order to party…", command=send_party).pack(side="right")
         fill("")
         return f
 
@@ -1189,7 +1357,7 @@ class MonsterSpellDialog:
         lvl = cfg.char_level or s.state.level
         sc = s.bot.spellcasting()
         rows = []
-        for sp in s.spell_candidates():
+        for sp in s.spell_candidates(all_known=True):
             try:
                 eff = spell_calc(sp, lvl, m, sc, cfg.spell_dmg_bonus).round_dmg
             except Exception:

@@ -430,6 +430,19 @@ class GameState:
         for cb in self.on_event:
             cb(kind, data)
 
+    STALE_VIEW_SECS = 8.0
+
+    def stale_view(self, now=None) -> bool:
+        """The room on screen is the one we just walked out of: a move went out since it was shown and no room has come
+        in yet (a player's report, 12-13: 'bs tunnel horror' went out after the step out of its room — Paradigm's sneak
+        moves can take a few seconds to answer). Its monsters aren't here. Up to STALE_VIEW_SECS — a move the game
+        refused shows no room, and then we're still where we were."""
+        now = now or time.time()
+        t = getattr(self, "move_sent_at", 0) or 0
+        v = getattr(self, "view", None)
+        return bool(t) and now - t < self.STALE_VIEW_SECS and getattr(self, "move_seq", None) == self.view_seq \
+            and not (v is not None and (v.t or 0) > t)
+
     # ------------------------------------------------------------ outgoing
     def note_command(self, cmd: str):
         """Called for every command sent to the game, so moves can be tracked."""
@@ -449,6 +462,7 @@ class GameState:
         if m and norm_dir(m.group(1)):
             self.pending.append(("move", norm_dir(m.group(1)), before))
             self.move_sent_at = self._sent_at       # (a bless waits for this step's room while sneaking)
+            self.move_seq = self.view_seq           # the room display we left from (stale_view)
             self._sneak_banner = False
             self._sneak_move = True
             return
@@ -462,6 +476,7 @@ class GameState:
                     if ex.accepts(low):
                         self.pending.append(("move", c, before))
                         self.move_sent_at = self._sent_at
+                        self.move_seq = self.view_seq
                         return
         if low in ("rest", "sit"):
             pass
@@ -1090,6 +1105,8 @@ class GameState:
                 t0 = t0[ps[-1].end():].strip()
             who = (t0.split() or [""])[0].lower()
             mine = who in {n.split()[0].lower() for n in (self.party or {}) if n}
+            if not mine:
+                self._monster_walked_in(t0)
             if not mine and not self.need_refresh:
                 self.need_refresh = True
                 self._arrive_refresh = True          # (only this asked for the look: the next room display answers it)
@@ -1128,6 +1145,34 @@ class GameState:
         if AWAKE_RE.search(text):
             self.need_refresh = True              # "The statue animates, and attacks!" — a monster just appeared
             self._event("arrival", text)
+
+    WALK_IN_RE = re.compile(r"^(?:an? |the )?([a-z][a-z' -]*?) (?:[a-z]+s (?:in(?:to)?(?: the room)?|into the room)"
+                            r"(?: from\b.*)?|just arrived(?: from\b.*)?)[.!]?\s*$", re.I)
+
+    def _monster_walked_in(self, t):
+        """Dan, 12-13: "Nanati sorceress walks into the room from the west … should automatically attack it without
+        having to see it displayed in the room." A monster's arrival line puts it on the room's list straight away
+        (the look that follows still corrects the list), so the fight starts on this tick rather than after the room
+        is shown again — and in a dark room, where the room is never shown, at all."""
+        m = self.WALK_IN_RE.match(t or "")
+        if not m or any(e and e[0] == "move" for e in self.pending):
+            return                                   # we're stepping out: that's the room we're leaving
+        name = m.group(1).strip()
+        if not name or name.split()[0].lower() in {n.split()[0].lower() for n in (self.party or {}) if n}:
+            return
+        w = getattr(self, "world", None)
+        rec = w.identify_monster(name, room=self.room) if w is not None and getattr(w, "loaded", False) else None
+        if not rec:
+            return                                   # a player ('Lexia walks into the room…'), not a monster
+        v = self.view
+        if v is None:
+            v = self.view = RoomView("(dark)", None, t=time.time())
+        if any(sh.lower() == name.lower() for sh, _r in v.monsters):
+            return
+        v.monsters = list(v.monsters) + [(name, rec)]
+        self.view_seq += 1
+        self.walked_in_at = time.time()           # automation: fight it now, the look answers in its own time
+        self._event("unseen_monster", name)
 
     def _unseen_monster(self, t):
         """Dan, 2026-10-28: Buddy in a dark room while the party fought a sentry — it can't see the room, so it never

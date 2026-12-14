@@ -27,6 +27,9 @@ if a.shared:
     a.jobs = 1
 env = {**os.environ, "MUDPILOT_NO_RECORD": "1", "MUDPILOT_DEFAULT_BOARD": "Main",
        "PYTHONIOENCODING": "utf-8"}   # Windows console is cp1252: '→' in PASS lines would crash the test
+# (Dan, 12-13) test windows stay behind what you're working on: tests/_quiet/sitecustomize.py
+_quiet = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_quiet")
+env["PYTHONPATH"] = _quiet + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
 files = sorted(glob.glob("tests/test_*.py") + glob.glob("tests/e2e_*.py"))
 if a.names:
     files = [f for f in files if any(n in os.path.basename(f) for n in a.names)]

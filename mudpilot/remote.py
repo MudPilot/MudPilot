@@ -55,7 +55,7 @@ COMMANDS = {
     "@auto-get": "settings", "@auto-sneak": "settings", "@auto-hide": "settings", "@auto-search": "settings",
     "@auto-preattack": "settings", "@attack-last": "settings",
     "@settings": "settings", "@reset": "settings", "@bless": "settings", "@collect": "settings",
-    "@enemy": "settings", "@neutral": "settings", "@friend": "settings",
+    "@enemy": "settings", "@neutral": "settings", "@friend": "settings", "@order": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
     "@frontr": "settings", "@midr": "settings", "@backr": "settings",      # (Dan, 12-10) party rank
     "@divert": "divert",
@@ -106,6 +106,8 @@ HELP = [
     ("inventory", "@stash", "This room is its stash room too: items ticked Auto-stash (Game Data → Items) get hidden "
      "here each time it passes. '@stash raft' hides its raft here (the leader sends that when a loop that doesn't "
      "cross water starts)", "/Revolution @stash"),
+    ("settings", "@order <monster>=first|last|normal ★", "Attack order for monsters (Game Data → Monsters → Attack "
+     "order), several at once with ';'. Game Data's 'Send to party' sends yours", "/Tommy @order nanati sorceress=first"),
     ("settings", "@enemy <monster> ★", "Attack this monster even if it isn't hostile (Game Data → Monsters → "
      "Attitude). '@neutral' / '@friend <monster>' leave it alone; 'off <monster>' back to default",
      "/Evolution @enemy amazon shaman"),
@@ -384,6 +386,8 @@ class RemoteControl:
             return "update" in perms or "hangup" in perms
         if cmd in ("@frontr", "@midr", "@backr") and self._is_leader(sender):
             return True                       # (12-10) our party's leader may place us without a Settings tick
+        if cmd == "@order" and sender.lower() in {m.lower() for m in (self.s.state.party or {})}:
+            return True                       # (12-13) attack order only — which monster first — from anyone we party with
         return need in perms
 
     def _flood_ok(self, sender) -> bool:
@@ -1184,6 +1188,50 @@ class RemoteControl:
 
     def c_friend(self, s, a):
         return self._attitude(s, a, "friend")
+
+    ORDER_WORDS = {"first": "first", "1st": "first", "last": "last", "normal": None, "default": None, "off": None,
+                   "none": None}
+
+    def c_order(self, s, a):
+        """'@order nanati sorceress=first; nanati shadow=last; nanati=normal' (Dan, 12-13: scripting the nanati with three
+        MudPilots — set the order on one, push it to the others). Sets this character's own Attack order (Game Data →
+        Monsters). '@order' alone lists it."""
+        from . import gamerules as GR
+        cfg, w = self.s.settings, self.s.world
+        a = (a or "").strip()
+        if not a or a.lower() == "list":
+            cur = GR.eff(cfg, "monster_order")
+            names = [f"{n} {o}" for n, o in sorted(cur.items())]
+            return ("order: " + ", ".join(names[:8]) + (f" +{len(names) - 8} more" if len(names) > 8 else "")) \
+                if names else "no attack order set"
+        known = {(mm.get("name") or "").lower() for mm in (w.monsters or {}).values() if mm.get("name")}
+        done, bad = [], []
+        for part in [p_.strip() for p_ in a.split(";") if p_.strip()]:
+            m = re.match(r"^(.+?)\s*(?:=|\s)\s*(first|1st|last|normal|default|off|none)$", part, re.I)
+            if not m:
+                bad.append(part)
+                continue
+            name, word = m.group(1).strip().lower(), self.ORDER_WORDS[m.group(2).lower()]
+            if name not in known:
+                bad.append(name)
+                continue
+            cur = dict(GR.layer(cfg, "char", "monster_order"))
+            if word:
+                cur[name] = word
+            elif GR.eff(cfg, "monster_order").get(name) and any(
+                    GR.layer(cfg, sc, "monster_order").get(name) for sc in ("board", "all")):
+                cur[name] = GR.NORMAL                # a shared order says otherwise: this character's 'normal' wins
+            else:
+                cur.pop(name, None)
+            GR.set_layer(cfg, "char", "monster_order", cur)
+            done.append(f"{name} {word or 'normal'}")
+        if done:
+            self.s.log(f"Remote: {s} set the attack order — " + ", ".join(done))
+            cb = getattr(self.s, "on_settings_changed", None)
+            if cb:
+                cb()
+        out = f"order set: {len(done)}" if done else "order: nothing set"
+        return out + (f" (not known: {', '.join(bad[:4])})" if bad else "")
 
     def c_collect(self, s, a):
         """'@collect <item>': auto-get it (Game Data → Items → Auto-get), from across the realm. 0.8.200 (Dan)."""

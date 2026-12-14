@@ -79,6 +79,8 @@ class ControlBox:
         s = self.s
         want = os.path.basename(str(r.get("path_file") or "")).lower()
         mp = next((p for p in s.paths if want and os.path.basename(p.filename or "").lower() == want), None)
+        if mp is None and want:
+            mp = self._path_from_disk(s, want)
         party = [str(n) for n in r.get("party") or [] if str(n).isalnum()][:6]
         fl = str(r.get("follow") or "")
         if fl.isalpha():
@@ -160,6 +162,25 @@ class ControlBox:
             s.log(f"Couldn't find the path '{r.get('title')}' to carry on with — logging in only")
         self._hold_for_leader(s)
         return self.resuming
+
+    @staticmethod
+    def _path_from_disk(s, want):
+        """The loop we were on isn't in the path list (12-13: loaded while another character was still copying paths
+        into the shared folder): read that one file from the folder and add it, rather than log in with no loop."""
+        from .megamud_files import read_mp, resolve_path, find_mp_files
+        try:
+            f = next((f for f in find_mp_files(s.paths_dir) if os.path.basename(f).lower() == want), None)
+            if not f:
+                return None
+            mp = read_mp(f)
+            mp.filename = f
+            if s.world.loaded:
+                resolve_path(s.world, mp)
+            s.paths.append(mp)
+            s.log(f"The loop '{mp.title}' wasn't in the path list — read it from its file")
+            return mp
+        except Exception:
+            return None
 
     @staticmethod
     def _hold_for_leader(s):

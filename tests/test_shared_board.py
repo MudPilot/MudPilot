@@ -61,6 +61,20 @@ put("data-New/boards/Stock/paths/new.mp", "n", now)
 config._shared_done.clear()
 config.share_board("Stock")
 check("a new character's paths join later", rd("paths", "new.mp") == "n" and "1/5" in json.loads(rd("goto_places.json"))["removed"])
+# (12-13 live) another character is still merging (its lock is fresh): wait for it, don't read a half-copied folder
+import threading
+put("data-Late/boards/Stock/paths/late.mp", "late", now)
+lock = os.path.join(sh, ".merge.lock")
+open(lock, "w").close()
+def finish():
+    time.sleep(3)
+    os.remove(lock)
+threading.Thread(target=finish, daemon=True).start()
+config._shared_done.clear()
+t0 = time.time()
+config.share_board("Stock")
+check(f"waits for the other character's merge to finish ({time.time() - t0:.1f} s), then merges its own",
+      time.time() - t0 >= 2.5 and rd("paths", "late.mp") == "late")
 shutil.rmtree(root, ignore_errors=True)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

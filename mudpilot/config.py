@@ -104,7 +104,12 @@ def share_board(board: str) -> None:
         return
     lock = os.path.join(dst, ".merge.lock")
     got = False
-    for _ in range(150):                      # several characters start together after an update: one merges
+    # several characters start together after an update: one merges, the others wait for it to finish — then read the
+    # whole folder. (12-13: they gave up after 15 s while ~4,500 paths were still being copied and loaded half the
+    # folder; a loop missing from the list until the next restart. The merging one keeps the lock fresh, so a lock
+    # only counts as left behind by a crash once it's 60 s stale.)
+    t_end = time.time() + 900
+    while time.time() < t_end:
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             got = True
@@ -116,7 +121,7 @@ def share_board(board: str) -> None:
                     continue
             except OSError:
                 pass
-            time.sleep(0.1)
+            time.sleep(0.2)
         except OSError:
             return
     if not got:
@@ -145,7 +150,7 @@ def share_board(board: str) -> None:
             except OSError:
                 return 0
         for n in sorted(srcs, key=age):           # the most recent Goto list changes go on last
-            _merge_board(os.path.join(DATA_ROOT, n, "boards", key), dst)
+            _merge_board(os.path.join(DATA_ROOT, n, "boards", key), dst, lock)
             done.add(n)
         tmp = f"{mark}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -167,8 +172,17 @@ def _newer(src, dst) -> bool:
         return False
 
 
-def _merge_board(src_board: str, dst: str) -> None:
-    import json, shutil
+def _merge_board(src_board: str, dst: str, lock: str | None = None) -> None:
+    import json, shutil, time
+    touched = [time.time()]
+
+    def touch():
+        if lock and time.time() - touched[0] > 5:
+            touched[0] = time.time()
+            try:
+                os.utime(lock)                    # still merging: the others keep waiting
+            except OSError:
+                pass
     sp, dp = os.path.join(src_board, "paths"), os.path.join(dst, "paths")
     if os.path.isdir(sp):
         cache = os.path.join(sp, MATCH_CACHE)
@@ -182,6 +196,7 @@ def _merge_board(src_board: str, dst: str) -> None:
             for fn in files:
                 if fn == MATCH_CACHE or fn.endswith(".tmp"):
                     continue
+                touch()
                 s = os.path.join(root, fn)
                 d = os.path.join(dp, os.path.relpath(s, sp))
                 if _newer(s, d):
@@ -693,6 +708,8 @@ class Settings:
     manual_max_rounds: int = 4          # …and never longer than this since your last attack
     run_distance: int = 1               # rooms to run
     light_dim_rooms: bool = False       # light up dimly lit rooms too
+    dark_hold: bool = True              # walking: a room that's lit on the map but dark now (a darkness spell): stop
+    dark_hold_secs: int = 60            # …until you can see again, this long at most
     dont_move_unless_sneaking: bool = False
     search_count: int = 1               # searches per room (auto Search: hidden gold and items, every room)
     command_splitter: str = ";"         # split what you type into several commands

@@ -20,4 +20,23 @@ mg = sess("Mage"); mg.settings.attack_spells = ["magm"]
 cands = mg.spell_candidates()
 check(f"Mage with magm set: magm plus the others it may switch to ({len(cands)})",
       len(cands) > 1 and any((x.get("Short") or "").lower() == "magm" for x in cands))
+# (12-13) …but Game Data → Monsters' "Hit it with" still lists them: a priest who melees everything picks a spell
+# just for nanati sorceresses — and it's cast at them, though no attack spell is set
+pr = sess("Priest", 30)
+allk = pr.spell_candidates(all_known=True)
+check(f"Priest, nothing set: the per-monster list still has its spells ({len(allk)})", len(allk) > 0)
+sp = max(allk, key=lambda x: int(x.get("ManaCost") or 0))
+short = sp.get("Short") or sp["Name"]
+rec = next(m for m in pr.world.monsters.values() if m["name"] == "nanati sorceress")
+pr.settings.monster_spells = {"nanati sorceress": {"spell": short, "variants": False}}
+pr.settings.auto_combat = True
+b = pr.bot
+check(f"its pick for the sorceress: {short}", b.monster_spell(rec) == short)
+sent = []
+b.send = lambda c, *a, **k: sent.append(c)
+pr.send = lambda c, *a, **k: sent.append(c)
+pr.state.hp = pr.state.max_hp = 200; pr.state.ma = pr.state.max_ma = 200
+pr.spellbook.find = (lambda f: (lambda x: sp if (x or "").lower() == short.lower() else f(x)))(pr.spellbook.find)
+b.fight([("nanati sorceress", rec)])
+check(f"…and it's cast at her ({sent})", any(x.lower().startswith(short.lower() + " ") for x in sent))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

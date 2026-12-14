@@ -2677,11 +2677,12 @@ class Session:
         """Spells in the game's list that this board's MME data doesn't have."""
         return [r[0] for r in (self.settings.known_spell_rows or []) if not self.spellbook.resolve(*r)]
 
-    def spell_candidates(self):
+    def spell_candidates(self, all_known: bool = False):
         """Attack spells the bot may use: the game's spell list (or, until it's read, what
-        the class can learn at this level), plus anything listed by hand."""
+        the class can learn at this level), plus anything listed by hand. all_known: also with no attack spell set —
+        the per-monster pick (Dan, 12-13: a priest who melees everything but blasts nanati sorceresses)."""
         from .spells import class_spells
-        if not any(self.spellbook.find(x) for x in (self.settings.attack_spells or [])) and \
+        if not all_known and not any(self.spellbook.find(x) for x in (self.settings.attack_spells or [])) and \
                 not (self.settings.multi_spell and self.spellbook.find(self.settings.multi_spell)):
             # (Dan, 12-11: a Mystic with no combat spells set kept casting 'drgn' — "mudpilot shouldn't automatically
             #  select a spell ever if there's no spell set. It should however change spells if the mob has high

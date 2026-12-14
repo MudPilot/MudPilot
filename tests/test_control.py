@@ -61,6 +61,28 @@ back = box.load_resume()
 check("resume picks the loop back up", s._drop_resume and s._drop_resume["path"] is loop and s._drop_resume["loop"])
 check("…and re-invites the party", s._reinvite == ["Revolution"] and back["connect"])
 check("resume.json is used once", not os.path.exists(os.path.join(box.dir, "resume.json")) and box.load_resume() is None)
+# (12-13 live) the loop isn't in the path list (loaded while another character was still copying paths into the
+# shared folder): read it from its file instead of logging in with no loop
+from mudpilot.megamud_files import write_mp
+s.bot.path, s.bot.walking, s.bot.loop = loop, True, True
+box.write_resume() if hasattr(box, "write_resume") else None
+rj = os.path.join(box.dir, "resume.json")
+if not os.path.exists(rj):
+    json.dump({"t": time.time(), "path_file": "Full_Glades.mp", "title": "Full Glades", "walking": True, "loop": True,
+               "party": []}, open(rj, "w", encoding="utf-8"))
+os.makedirs(s.paths_dir, exist_ok=True)
+disk = os.path.join(s.paths_dir, "Full_Glades.mp")
+from mudpilot.megamud_files import Step
+write_mp(MPath(name="Full Glades", author="", start_hash="0000000A", end_hash="0000000A",
+               steps=[Step(hash="0000000A", flags=0, move="N"), Step(hash="0000000B", flags=0, move="S")]), disk)
+s.paths = []
+s.bot.walking, s.bot.path, s._drop_resume = False, None, None
+box.load_resume()
+dp = (s._drop_resume or {}).get("path")
+check(f"a loop missing from the list is read from its file ({getattr(dp, 'filename', None)})",
+      dp is not None and os.path.basename(dp.filename) == "Full_Glades.mp" and dp in s.paths)
+os.remove(disk)
+s.paths = [loop]
 # a Go to on an errand (fetching the golden lion key first) carries on to where it was going
 s.bot.walking, s.bot.path = True, MPath(name="Go to 12/2005 Great Pyramid", author="", start_hash="a", end_hash="b")
 s.bot.errands.active = {"target": (12, 2085), "after": None, "todo": []}

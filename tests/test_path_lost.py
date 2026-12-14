@@ -128,6 +128,8 @@ check(f"Go to 1/3: arrives in 1/3, not in its look-alike 1/100 ({real.k}, {b.sta
 r0 = w.route(S0, T0, level=47)
 real = setup(S0)
 real.dark = {e.to for e in r0[1:5]}           # 1/1, 1/3, 1/4, 1/5 dark
+for k_ in real.dark:                          # …dark on the map too: a lit room gone dark holds the walk (12-13)
+    w.room(k_).light = -200
 b.goto(T0)
 arrived = run(real, lambda: not b.walking, secs=25)
 check(f"dark stretch: arrives ({real.k}, {b.status})", arrived and real.k == T0)
@@ -138,6 +140,8 @@ check(f"…without stopping ({[l for l in logs if 'Stopped' in l]})", not any("S
 # shows only north and south: not 1/1. It mustn't walk on a room behind and call 1/5 "Arrived" at 1/6.
 real = setup(S0)
 real.dark = {(1, 1), (1, 3), (1, 4), (1, 5), (1, 6), (1, 100), (1, 99)}
+for k_ in real.dark:                          # dark on the map (a lit room gone dark holds the walk, 12-13)
+    w.room(k_).light = -200
 real.slips[((1, 101), "E")] = (1, 100)
 b.goto(T0)
 arrived = run(real, lambda: not b.walking, secs=25)

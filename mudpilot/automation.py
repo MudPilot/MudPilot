@@ -4093,9 +4093,10 @@ class Automation:
                 st.need_refresh = False
                 self.send("")
                 self._refresh_at = now
-            return                             # never act on a stale room (e.g. cast at a mob that just died)
+            if not self._walked_in(now):
+                return                         # never act on a stale room (e.g. cast at a mob that just died)
         ra = getattr(self, "_refresh_at", 0)
-        if ra and now - ra < 2.5 and (not st.view or (st.view.t or 0) < ra) and \
+        if ra and now - ra < 2.5 and (not st.view or (st.view.t or 0) < ra) and not self._walked_in(now) and \
                 not (now - getattr(self, "_dig_mon_at", 0) < 3 and st.view and st.view.monsters):
             # (0.8.224, real logs — 1,077 rest starts undone 2 s later: the zombie's parts show up in the room answer;
             #  wait for it, 2.5 s at most. Not when a dig's "…emerges" line already named what's here — combat 7:
@@ -4211,8 +4212,8 @@ class Automation:
             return                             # your corpse is here: recover it before any fight starts
         # 2c. attack on room entry: walked into hostile monsters — the attack goes out now, ahead of
         # blesses and the out-of-combat cast cooldown (healing, cures and rank still come first)
-        if mobs and not hunted and not st.in_combat and any(e and e[0] == "move" for e in st.pending) and \
-                now - getattr(st, "_sent_at", 0) < 3:
+        if mobs and not hunted and not st.in_combat and ((any(e and e[0] == "move" for e in st.pending) and
+                                                          now - getattr(st, "_sent_at", 0) < 3) or st.stale_view(now)):
             # bug hunt 2026-11-29: a swing as we step out isn't a fight here — the attack went out after the move
             # and the game said "You don't see X here!" (PVE 425 / party 102 in 2.7 days). If it follows us in,
             # the next room shows it and we fight it there
@@ -4340,6 +4341,8 @@ class Automation:
             if kt and time.time() - kt < 30:
                 self.status = "Knocked flat — waiting to get up"
                 return                                # can't walk on your back (the party's been told @held)
+            if self._dark_hold(mobs):
+                return
             self.walk(mobs, in_range)
         elif self.x.roam_tick():
             return
@@ -5116,6 +5119,10 @@ class Automation:
             return mobs                              # our own backstab's on its way in: see this fight through
         key = (st.view_seq, st.room)
         names = ", ".join(sorted({sh for sh, _r in mobs}))
+        if being_hit and not st.in_combat and getattr(self, "_attacked_room", st.room) != st.room:
+            being_hit = False                        # (report 12-13: a dae asp's lunges in the last room, within the
+                                                     #  6 s window, read as 'being attacked' in the next one and the
+                                                     #  walker backstabbed a whipvine it was sneaking past)
         if being_hit:
             why = "being attacked"
         elif self._loud_member():
@@ -11638,6 +11645,49 @@ class Automation:
                 self.send(ac[0])
                 self._cast_sent_at = now
 
+    DARK_LOOK_SECS = 4.0
+
+    def _walked_in(self, now) -> bool:
+        """A monster just walked into the room (its arrival line put it on the list — Dan, 12-13): fight it now rather
+        than after the look's answer. Not when we're already fighting something."""
+        st = self.st
+        return now - (getattr(st, "walked_in_at", 0) or 0) < 3 and not st.in_combat and \
+            bool(st.view and st.view.monsters) and not any(e and e[0] == "move" for e in st.pending)
+
+    def _dark_hold(self, mobs) -> bool:
+        """Dan, 12-13: a room that's lit on the map but dark now — a nanati shadow's globe of darkness — has monsters in
+        it you can't see. Walking on ran the party past them and dragged them along in piles. Stop: try the light
+        (_dark_light, earlier in the tick), look again every few seconds, fight what attacks, and walk on once you can
+        see — or after dark_hold_secs. Rooms that are dark on the map (pyramid level 2, caves) are walked as before,
+        and never in the timed pyramid or a room that kills you if you stay."""
+        cfg, st = self.cfg, self.st
+        v = st.view
+        now = time.time()
+        if not getattr(cfg, "dark_hold", True) or not v or v.name != "(dark)" or st.in_combat:
+            self._dark_held = None
+            return False
+        key = st.room or getattr(self, "_expect_dark_room", None)
+        r = self.s.world.room(key) if key else None
+        if r is None or int(r.light or 0) < 0 or self.hurrying() or self.in_deadly():
+            self._dark_held = None
+            return False                             # dark on the map (or unknown): walk it as always
+        dh = getattr(self, "_dark_held", None)
+        if not dh or dh["room"] != key:
+            dh = self._dark_held = {"room": key, "since": now, "look": now, "done": False}
+            self.log(f"{r.name} ({key[0]}/{key[1]}) has gone dark — it's lit on the map, so something darkened it "
+                     f"and may be in there: holding the walk until you can see (up to {int(cfg.dark_hold_secs)} s)")
+        if dh["done"]:
+            return False
+        if now - dh["since"] > float(cfg.dark_hold_secs or 60):
+            dh["done"] = True
+            self.log(f"Still dark after {int(cfg.dark_hold_secs)} s — walking on")
+            return False
+        if now - dh["look"] >= self.DARK_LOOK_SECS and not st.pending:
+            dh["look"] = now
+            self.send("")
+        self.status = f"Room went dark — waiting to see ({int(now - dh['since'])} s)"
+        return True
+
     def _dark_light(self) -> bool:
         """Dan, 12-09 (Omni Miserable, Dark Cave): starlight fades, he's small so it fizzles often, and he fought on
         blind for 30-60 s — the light only went out of combat, and the retry 2 s after a fizzle hit 'You have already
@@ -12087,6 +12137,10 @@ class Automation:
         m = str(move or "").strip()
         if step.dir or not m or m.startswith(("@", ".", "/")) or not cfg.party_teleport_bring:
             return
+        if step.dest and tuple(step.dest) == tuple(getattr(step, "room", None) or st.room or ()) or \
+                m.split()[0].lower() in ("stat", "st", "sta", "look", "l", "i", "inv", "inventory", "exp", "par",
+                                         "party", "spells", "abil", "sc", "score"):
+            return     # a loop's 'stat' step goes nowhere: nobody to bring (12-13: "didn't follow 'stat' — fetching them")
         me = (cfg.my_name or "").lower()
         members = [n for n in st.party if n.lower() != me]
         if not members or not self.x.leading():
