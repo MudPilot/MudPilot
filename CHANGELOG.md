@@ -2,6 +2,19 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.229
+- Game Data → Monsters: the "Send a loop's order to party…" button now sits right after First / Last / Normal. It used to drop off the edge of a narrow window.
+- Darkness: a monster casting at you or your party in the dark ("Nanati sorceress fires an eldritch bolt at …") is now fought. Before, only lines starting with "The" counted as an attack, so a spellcaster you couldn't see was never attacked.
+- Darkness: "*Combat Off*" no longer wipes the monster list in a dark room (the game prints it on every re-attack and kill, and a look in the dark never brings the monsters back). A dead or departed one comes off on "You don't see … here".
+- Darkness: "nanati sorceress" is no longer mistaken for the "big nanati sorceress" already in the room, so both get fought.
+- Darkness: the dark-room wait keeps looking even if one look's answer goes missing, instead of standing blind for the whole minute.
+- Darkness: fights in a dark room no longer pause about 2.5 s after every kill or re-attack.
+- Settings and other pop-ups could flash up and vanish the first time you opened them (the second click worked). Fixed.
+- After a party low-HP hang-up, coming back in to a room too dark to see now counts as "the monsters may still be there", so it goes out again. Before, the "still there?" check needed to see the room, so in the dark it never ran, and the character fought on at low HP.
+- A follower back from a restart sends its leader an automatic "@rego auto". That no longer turns Hands off back off on the leader. A person's @rego still does.
+- Item rules: a drop that doesn't take is tried 3 times, with the pack read again, then left alone for 30 minutes. Before, it was tried every 30 s for as long as the item stayed in the pack.
+- No join / par / invite while mortally wounded. The game refuses them anyway; they go out once you're back up.
+
 ## 0.8.228
 - Shared paths: when several characters start together for the first time on shared paths (after an update), the others now wait until the first has finished copying everyone's paths in. Before, they gave up after 15 s and loaded a half-copied folder, so some loops were missing from their list until the next restart. Also, if a restart can't find the loop it was on in the path list, it now reads that loop straight from its file and carries on, instead of logging in with no loop.
 - A monster that walks into your room ("nanati sorceress moves into the room from the east") is now attacked as soon as that line comes in. Before, MudPilot looked at the room first and waited for the answer, and in a dark room the monster never showed up at all. If you're already fighting something, that fight carries on as usual.

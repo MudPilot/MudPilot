@@ -161,7 +161,13 @@ g.candidates = [(12, 2224)]
 g.view = RoomView(w.rooms[(12, 2224)].name, set(), [], [], [], time.time())
 check("…then waits for Revolution on the far side", b._waiting_for_party_through(time.time()))
 g.view = RoomView(w.rooms[(12, 2224)].name, set(), [], [], ["Revolution"], time.time())
-check("…and carries on once he's there", not b._waiting_for_party_through(time.time()))
+# (0.8.227.120, Dan 12-13: after an '@party <cmd>' / portal the follow can end without the leader being told —
+#  once everyone's here, read our own 'par' and don't step on until it answers with them in it)
+sent.clear()
+check("…once he's there: 'par' to check he's still in the party, still holding",
+      b._waiting_for_party_through(time.time()) and sent == ["par"])
+g.party_read_at = time.time() + 1                       # the 'par' answer came back with Revolution in it
+check("…and carries on once 'par' shows him in the party", not b._waiting_for_party_through(time.time() + 1))
 
 # --- weapon can't hurt it
 b._melee_target = "ghost"

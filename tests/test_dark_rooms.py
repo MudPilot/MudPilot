@@ -78,7 +78,12 @@ check(f"…Enter in the same dark room keeps it ({[w for w, _r in g.view.monster
 rx("\r\n*Combat Off*\r\n" + P)
 g.note_command("")
 rx(DARK_STOCK)
-check(f"…after Combat Off a look doesn't bring it back ({[w for w, _r in g.view.monsters]})",
+# (sim_1213: in the dark *Combat Off* no longer wipes the list — the realm prints it on every re-attack, and a look can't
+#  show what's still here. The dead one goes on its death line or the game's "You don't see X here!")
+check(f"…after Combat Off in the dark it stays listed ({[w for w, _r in g.view.monsters]})",
+      any("sentry" in w for w, _r in g.view.monsters))
+rx("\r\nYou don't see angry dark-elf sentry here!\r\n" + P)
+check(f"…until the game says it isn't here ({[w for w, _r in g.view.monsters]})",
       not any("sentry" in w for w, _r in g.view.monsters))
 g.note_command("u")
 rx(DARK_STOCK)

@@ -1207,6 +1207,11 @@ class Extras:
                 errand = self.b.errands.wanted()     # (an errand picks it up: dropping it again loops — economy hunt)
             except Exception:
                 errand = set()
+            tries_ = getattr(self, "_drop_tries", None)
+            if tries_:
+                here_ = {x[2] for x in memo[2]}
+                for k_ in [k_ for k_ in tries_ if k_ not in here_]:
+                    tries_.pop(k_, None)            # it went: the next one starts counting from scratch
             for q, nm, low, not_droppable in memo[2]:
                 rule = self.b.item_rule(nm)
                 if rule.get("drop") and low not in worn and low not in errand \
@@ -1214,8 +1219,24 @@ class Extras:
                         and self.b.ready("dropitem_" + nm, 30):
                     keep = int(rule.get("keep") or 0)
                     if q > keep:
-                        self.b.log(f"Item rules: dropping {nm}")
+                        # (log review 12-12: 'dropping silver bracelet' 81 times, every 30 s for 42 min — the drop
+                        #  didn't take and the pack was never read again. Re-read it on the 2nd try; after the 3rd,
+                        #  leave that item alone for 30 minutes and say why)
+                        tries = self.__dict__.setdefault("_drop_tries", {})
+                        n_, t0 = tries.get(low, (0, time.time()))
+                        if n_ >= 3:
+                            if time.time() - t0 < 1800:
+                                continue
+                            n_, t0 = 0, time.time()
+                        tries[low] = (n_ + 1, t0)
+                        if n_ + 1 == 3:
+                            self.b.log(f"Item rules: {nm} still in the pack after 3 drops — leaving it for 30 min "
+                                       f"(can't be dropped here?)")
+                        else:
+                            self.b.log(f"Item rules: dropping {nm}")
                         self.send(cfg.drop_cmd.format(qty=q - keep, item=nm))
+                        if n_ + 1 >= 2:
+                            self.send("i")             # see whether it went
                         return True
         if not cfg.drop_unwanted_coins:
             return False

@@ -329,6 +329,8 @@ class Safety:
         """Low-HP and naked hang-ups, checked every poll."""
         self._pvp_hang_tick()
         self._look_tick()
+        if self._party_relog_dark():
+            return
         st, cfg = self.s.state, self.cfg
         if cfg.hangup_if_naked and self.s.telnet.connected and st.inv_seq != getattr(self, "_inv_seen", st.inv_seq):
             self._inv_seen = st.inv_seq
@@ -559,6 +561,23 @@ class Safety:
     def is_pvp_reason(reason) -> bool:
         r = (reason or "").lower()
         return r.startswith(("pvp", "attacked by", "player seen", "enemy seen"))
+
+    def _party_relog_dark(self) -> bool:
+        """Log review 12-13 (omni crew, 14:05, White Corridor 15/256): back in after a party low-HP hang-up to a pitch-black
+        room — a dark room is never shown, so the 'monsters still here?' look below never ran, the low-HP check was
+        disarmed for the relog, and the bot attacked a nanati bladesman at 11% HP and died. Can't see the room while
+        that's still undecided: treat it as 'still here' and go out again (the relog cap still applies)."""
+        pr = getattr(self, "_party_relog", None)
+        st = self.s.state
+        if not pr or pr.get("looked") or not self.s.telnet.connected or not getattr(self.s, "_entered", False):
+            return False
+        v = getattr(st, "view", None)
+        if v is None or v.name not in ("(dark)", "(blind)"):
+            return False
+        if (v.t or 0) < (pr.get("t") or 0):
+            return False                              # a view from before the hang-up
+        pr["looked"] = True
+        return bool(self.hangup("HP: back in to a room too dark to see — the monsters may still be there") or True)
 
     def _party_relog_look(self, state) -> bool:
         """Back in after a party low-HP hang-up: the first room display decides — monsters still here: out again."""

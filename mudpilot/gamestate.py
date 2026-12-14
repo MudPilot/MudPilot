@@ -137,6 +137,10 @@ AWAKE_RE = re.compile(r"\b(?:animates|comes? to life|springs? to life|awakens|st
 # "The angry dark-elf sentry swings at Revolution with their falchion!", "The obsidian statue slashes Buddy for 2 damage!"
 JOIN_ATTACK_RE = re.compile(r"^([A-Z][a-z]+) moves to attack (?:the |an? )?([a-z][\w' -]*?)[.!]?$")
 MON_HITS_RE = re.compile(r"^The ([a-z][\w' -]*?) [a-z]+(?: at)? (you|[A-Z][a-z]+)r?\b")   # ('your feet': 0.8.200)
+# a monster's spell has no 'The' and starts with a capital (White Corridor 12-13, sim_1213): "Nanati sorceress fires an
+# eldritch bolt at Tommy for 88 damage!", "Big nanati sorceress fires a sunbolt at you for 41 damage!"
+MON_SPELL_HITS_RE = re.compile(r"^([A-Z][a-z][\w' -]*?) (?:fires|casts|hurls|throws|shoots|spits|breathes|launches|"
+                               r"blasts|sends|unleashes)\b.*?\b(?:at|on|into) (you|[A-Z][a-z]+)\b.*?\bfor \d+ damage")
 # a monster being friendly at you, not attacking: smiles, nods, gives… (the bishop, Justice Darkbane)
 FRIENDLY_VERBS = {"smiles", "grins", "nods", "waves", "winks", "bows", "looks", "glances", "stares", "peers",
                   "gazes", "beams", "chuckles", "laughs", "giggles", "sighs", "shrugs", "points", "gestures",
@@ -1051,8 +1055,11 @@ class GameState:
         if COMBAT_OFF_RE.search(text):
             self.in_combat = False
             self.need_refresh = True
-            if self.view is not None:
+            if self.view is not None and self.view.name not in ("(dark)", "(blind)"):
                 self.view.monsters = []        # what we saw is stale (it just died) — look again before acting
+            # (sim_1213: in the dark the look shows nothing, so wiping the list lost the nanati that walked in or hit
+            #  us — the realm prints *Combat Off* on every re-attack, too. Kept: the dead one goes on its death line
+            #  (_kill_credit) or on "You don't see X here", one that left on its 'You don't see')
             self._event("combat", False)
         if REST_ON_RE.search(text):
             self.resting = True
@@ -1181,8 +1188,11 @@ class GameState:
         if not t or not t[0].isupper():
             return
         m = JOIN_ATTACK_RE.match(t)
+        ms = None if m else MON_SPELL_HITS_RE.match(t)
         if m:
             who, mon = m.group(1), m.group(2)
+        elif ms:
+            mon, who = ms.group(1)[0].lower() + ms.group(1)[1:], ms.group(2)   # (a player's name finds no monster)
         else:
             m = MON_HITS_RE.match(t)
             if not m:
@@ -1196,8 +1206,12 @@ class GameState:
             if '"' in t or verb in FRIENDLY_VERBS or NPC_REPLY_RE.search(t):
                 return
         v0 = self.view
-        if v0 is not None and any(re.search(rf"\b{re.escape(mon.lower())}\b", sh.lower()) for sh, _r in v0.monsters):
+        ml = mon.lower()
+        if v0 is not None and any(sh.lower() == ml or (re.search(rf"\b{re.escape(ml)}\b", sh.lower()) and
+                                                       not sh.lower().endswith(" " + ml)) for sh, _r in v0.monsters):
             return                                   # 'the ghost' = the Ghost of Justice Darkbane that's already here
+            # (but 'nanati sorceress' isn't the 'big nanati sorceress' listed: the realm names each by its full name —
+            #  "The big nanati sorceress swipes at you" / "The nanati sorceress claws Tommy", sim_1213)
         party = {n.split()[0].lower() for n in (self.party or {})}
         if who.lower() != "you" and who.lower() not in party:
             return

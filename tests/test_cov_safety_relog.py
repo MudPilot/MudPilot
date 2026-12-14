@@ -92,6 +92,24 @@ sf._party_relog = {"n": 2, "t": time.time() - 700, "looked": True}
 sf.hangup("HP 10/100 below 30%")
 check("10 minutes later it's a new bout", sf._party_relog and sf._party_relog["n"] == 1)
 
+# ---- (log review 12-13) back in to a pitch-black room: can't see if they're still there — out again
+s.telnet.connected = True
+s._entered = True
+st.no_hang = False
+sf._party_relog = {"n": 1, "t": time.time() - 5, "looked": False}
+g.view = RoomView("(dark)", None, t=time.time())
+hung = []
+_h = sf.hangup
+sf.hangup = lambda why, *a, **k: hung.append(why) or True
+sf._party_relog_dark()
+check(f"dark after the relog: hangs up again ({hung})", hung and "too dark" in hung[0] and sf._party_relog["looked"])
+hung.clear()
+sf._party_relog = {"n": 1, "t": time.time() - 5, "looked": False}
+g.view = RoomView("Temple", set(), t=time.time())
+sf._party_relog_dark()
+check("a room you can see: left to the look", not hung and not sf._party_relog["looked"])
+sf.hangup = _h
+
 # ---- PvP never by itself; NoHang only logs
 s.telnet.connected = True
 sf.hangup("PvP: attacked by Bob")

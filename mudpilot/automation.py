@@ -4085,9 +4085,14 @@ class Automation:
             self._ticks_this_rest = getattr(self, "_ticks_this_rest", 0) + 1
 
         # keep the room display fresh
+        def _answered(t_):
+            # our look's answer is in: a room shown since — or, in the dark, "pitch black" since (that answer never
+            # makes a new room view, so the dark fight sat out 1.5-2.5 s after every *Combat Off*: sim_1213)
+            v_ = st.view
+            return bool(v_) and ((v_.t or 0) > t_ or (v_.name == "(dark)" and (getattr(st, "dark_at", 0) or 0) > t_))
         if st.need_refresh:
             ra0 = getattr(self, "_refresh_at", 0)
-            if ra0 and st.view and (st.view.t or 0) > ra0 and now - ra0 > 0.3:
+            if ra0 and _answered(ra0) and now - ra0 > 0.3:
                 self._cool.pop("refresh_evt", None)     # our last look's answer is in: no 1.5 s wait for the next
             if self.ready("refresh_evt", 1.5):
                 st.need_refresh = False
@@ -4096,7 +4101,7 @@ class Automation:
             if not self._walked_in(now):
                 return                         # never act on a stale room (e.g. cast at a mob that just died)
         ra = getattr(self, "_refresh_at", 0)
-        if ra and now - ra < 2.5 and (not st.view or (st.view.t or 0) < ra) and not self._walked_in(now) and \
+        if ra and now - ra < 2.5 and not _answered(ra) and not self._walked_in(now) and \
                 not (now - getattr(self, "_dig_mon_at", 0) < 3 and st.view and st.view.monsters):
             # (0.8.224, real logs — 1,077 rest starts undone 2 s later: the zombie's parts show up in the room answer;
             #  wait for it, 2.5 s at most. Not when a dig's "…emerges" line already named what's here — combat 7:
@@ -11682,9 +11687,15 @@ class Automation:
             dh["done"] = True
             self.log(f"Still dark after {int(cfg.dark_hold_secs)} s — walking on")
             return False
-        if now - dh["look"] >= self.DARK_LOOK_SECS and not st.pending:
-            dh["look"] = now
-            self.send("")
+        if now - dh["look"] >= self.DARK_LOOK_SECS:
+            if st.pending and now - dh["look"] >= 2 * self.DARK_LOOK_SECS and all(e and e[0] == "look"
+                                                                                for e in st.pending):
+                # (sim_1213: a look whose answer we never read — glued to a chat line — sat in pending, so no look
+                #  went out again and the walk stood blind the whole 60 s after the light was back)
+                st.pending.clear()
+            if not st.pending:
+                dh["look"] = now
+                self.send("")
         self.status = f"Room went dark — waiting to see ({int(now - dh['since'])} s)"
         return True
 

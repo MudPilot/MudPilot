@@ -94,7 +94,7 @@ check(f"...but not with 'keep 1' ({sent})", not sent)
 st.item_rules = []
 sent.clear(); bot._cool.pop("dropitem_blackwood cudgel", None)
 bot.x.drop_unwanted()
-check(f"...and again once the rule is gone ({sent})", len(sent) == 1)
+check(f"...and again once the rule is gone ({sent})", len([c for c in sent if c.startswith("drop ")]) == 1)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

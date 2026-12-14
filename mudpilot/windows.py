@@ -75,6 +75,12 @@ def keep_popups_up(app):
                 return
             if not w.transient():
                 w.transient(root)
+                if w.state() == "withdrawn" and root.state() == "normal":
+                    # (Tk 8.6 on Windows: 'wm transient' on a window that's just been mapped rebuilds its
+                    #  frame and now and then leaves it withdrawn — Settings flashed up and vanished on the
+                    #  first open, the second click worked. Show it again; the <Map> this makes finds it
+                    #  transient already, so it doesn't come back here)
+                    w.deiconify()
             w.lift()
             w.attributes("-topmost", True)            # in front of the other MudPilots once, as it opens…
             root.after(400, lambda: _untop(w))       # …then a normal window

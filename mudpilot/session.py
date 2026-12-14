@@ -579,6 +579,14 @@ class Session:
                 self._menu_send_said = time.time()
                 self.log(f"Not sending '{(cmd or '')[:30]}' — not in the realm yet (still at the login / menu)")
             return
+        if self._entered and self._mortally_wounded() and \
+                (cmd or "").strip().lower().split(" ", 1)[0] in ("join", "par", "party", "invite", "follow"):
+            # (log review 12-13: lying mortally wounded for 12 min, 'join Seath' / 'par' every 30 s, each answered
+            #  "You may not do that while you are mortally wounded!") — it goes out once you're up again
+            if time.time() - getattr(self, "_mw_said", 0) > 60:
+                self._mw_said = time.time()
+                self.log(f"Not sending '{cmd.strip()[:30]}' — mortally wounded, the game won't take it")
+            return
         if not from_bot and not self._entered:
             try:
                 self._learn_logon(cmd)
@@ -1613,7 +1621,7 @@ class Session:
                 # the walk to them was only to get back to them: nothing of our own to Rego (an @rego for us
                 # would otherwise send us off to where they were — 0.8.115, Buddy: 'Rego carries on to 1/2342')
                 self.bot.resume, self.bot.stop_note = None, ""
-            self.send(f"/{ld} @rego", from_bot=True)
+            self.send(f"/{ld} @rego auto", from_bot=True)       # (auto: never lifts the leader's Hands off)
             self.log(f"Back in {ld}'s party — @rego sent")
             if rj.get("then"):
                 self._drop_resume, self._resume_at = rj["then"], time.time() + 3   # now carry on with it
@@ -2856,6 +2864,10 @@ class Session:
             json.dump(uniq, f)
         os.replace(tmp, self.learned_file)
         self._learned_saved = len(rows)
+
+    def _mortally_wounded(self) -> bool:
+        st = self.state
+        return st.hp is not None and bool(st.max_hp) and st.hp <= 0
 
     def hands_on(self, why):
         """A Go to you started is you saying 'go': Hands off would leave it standing there, the same as Rego (Dan,

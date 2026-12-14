@@ -2184,6 +2184,11 @@ class RemoteControl:
 
     def c_rego(self, s, a):
         b = self.s.bot
+        if (a or "").strip().lower() == "auto" and getattr(self.s.settings, "hands_off", False):
+            # (log review 12-13: a follower back from a restart sends '@rego auto' by itself — it lifted Hands off on
+            #  the leader at 6% HP and walked a 118-step comeback through lairs. Only a person's @rego does that)
+            self.s.log(f"{s} is back in the party (automatic @rego) — Hands off is on, so staying put")
+            return "hands off here — Rego when you're ready"
         if self._busy():
             return self._busy()
         if b.walking or (callable(getattr(b, "parked", None)) and b.parked()):

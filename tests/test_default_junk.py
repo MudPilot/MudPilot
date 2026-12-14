@@ -29,6 +29,37 @@ gs.carrying = "You are carrying 3 gold crowns, diamond, blackwood cudgel, onyx e
 gs.in_combat = False
 b.x.drop_unwanted()
 check(f"drops one from the pack ({sent})", any(c.startswith("drop ") for c in sent))
+# (log review 12-12) a drop that doesn't take: 'dropping silver bracelet' 81 times in 42 min. Now: re-read the pack on
+# the 2nd try, give up on that item for 30 min after the 3rd
+import time as _t
+T = [_t.time()]
+_t.time = lambda: T[0]
+st.item_rules = ["silver bracelet: drop"]
+gs.carrying = "You are carrying 3 gold crowns, silver bracelet"
+b.x._pack_memo = None
+drops = 0
+reread = False
+for _ in range(8):
+    sent.clear()
+    T[0] += 31
+    b.x.drop_unwanted()
+    drops += sum(1 for c in sent if c.startswith("drop "))
+    if len([1 for c in sent if c == "i"]):
+        reread = True
+check(f"a drop that doesn't take: 3 tries, not one every 30 s ({drops})", drops == 3)
+check("…and the pack is read again", reread)
+T[0] += 1800
+sent.clear(); b.x.drop_unwanted()
+check("…tried again after 30 min", any(c.startswith("drop ") for c in sent))
+# a drop that works (the item leaves the pack) starts the count again: junk picked up all day keeps getting dropped
+b.x._drop_tries = {}
+for _ in range(5):
+    gs.carrying = "You are carrying 3 gold crowns, silver bracelet"
+    sent.clear(); T[0] += 31; b.x.drop_unwanted()
+    gs.carrying = "You are carrying 3 gold crowns"
+    b.x.drop_unwanted()
+check(f"…drops that work are never capped ({b.x._drop_tries})", not b.x._drop_tries.get("silver bracelet"))
+st.item_rules = []
 st.drop_default_junk = False
 check("box off: no rule", not b.item_rule("diamond"))
 print("ALL PASS" if ok else "SOME FAILED")

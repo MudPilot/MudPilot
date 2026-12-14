@@ -30,7 +30,7 @@ s._rejoin_tick()
 check(f"he's here: asks for an invite straight away ({sent})", "/Revolution @invite" in sent and "/Revolution @rego" not in sent)
 g.party = {"Revolution": {}, "Buddy": {}}       # joined (players.py joins on their invite)
 sent.clear(); s._rejoin_tick()
-check(f"…then @rego ({sent})", "/Revolution @rego" in sent and not getattr(s, "_rejoin", None))
+check(f"…then @rego ({sent})", "/Revolution @rego auto" in sent and not getattr(s, "_rejoin", None))
 # 2026-10-30: back in at 8/899 with Revolution at 8/16 — 'You don't see buddy here.' 22 times. Not in the same
 # room: ask where they are and walk there first
 from mudpilot.gamestate import RoomView
@@ -63,6 +63,6 @@ s.bot.resume = {"path": None, "loop": False, "after": None, "target": (1, 2342)}
 g.party = {"Revolution": {}, "Buddy": {}}
 sent.clear(); s._rejoin_tick()
 check(f"back in: @rego them, and nothing of ours left to Rego ({sent}, {s.bot.resume})",
-      "/Revolution @rego" in sent and not s.bot.resume)
+      "/Revolution @rego auto" in sent and not s.bot.resume)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

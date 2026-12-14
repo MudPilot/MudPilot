@@ -522,8 +522,6 @@ class GameData(ttk.Frame):
         ttk.Label(ord_bar, text="Attack order:").pack(side="left")
         for lbl, o in (("First", "first"), ("Last", "last"), ("Normal", None)):
             ttk.Button(ord_bar, text=lbl, command=lambda a=o: set_order(a)).pack(side="left", padx=(4, 0))
-        ttk.Label(ord_bar, text="  (when it's in a room with other monsters: e.g. a boss that doesn't attack you, last)",
-                  style="Muted.TLabel").pack(side="left")
 
         def send_party():
             # Dan, 12-13: three MudPilots scripting the nanati — set the order on one, push it to the others
@@ -552,7 +550,10 @@ class GameData(ttk.Frame):
                 return
             self.s.log(f"Attack order sent to the party: {out}")
             messagebox.showinfo("Send to party", f"Sent to {n} party member(s): {out}", parent=self)
-        ttk.Button(ord_bar, text="Send a loop's order to party…", command=send_party).pack(side="right")
+        # (12-13: packed after the long hint it fell off the edge of a narrow window — the button goes first now)
+        ttk.Button(ord_bar, text="Send a loop's order to party…", command=send_party).pack(side="left", padx=(12, 0))
+        ttk.Label(ord_bar, text="  (when it's in a room with other monsters: e.g. a boss that doesn't attack you, last)",
+                  style="Muted.TLabel").pack(side="left")
         fill("")
         return f
 
