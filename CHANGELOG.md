@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.235
+
+- **Leader no longer sits resting at 100% after a party wait.** If the leader started waiting for a member while it was
+  under its own rest line, it rested, then kept "Resting while we wait" after everyone was back to full, until you
+  skipped it. It now re-checks the party while it sits, and gets up when they're over the line or the wait times out.
+- **New monster attitude: Run** (Game Data → Monsters, next to Enemy / Neutral / Friend): leave the room when it's
+  there. MudPilot ships the **gigantic black ooze** set to Run; set it to anything else yourself and yours wins. In a
+  party only the leader runs (the party follows).
+
 ## 0.8.234
 
 - **The stock Tomb Loop works** (Silvermere graveyard's tomb vaults, barrow wights). It came up as "not matched to MME's map",

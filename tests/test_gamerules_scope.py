@@ -25,8 +25,9 @@ check("…Tommy doesn't", GR.eff(tommy, "item_rules") == [])
 check("everyone attacks the nanati sorceress first — any board",
       all(GR.eff(c, "monster_order").get("nanati sorceress") == "first" for c in (dime, tommy, para)))
 GR.set_layer(dime, "board", "monster_attitude", {"town guard": "friend"})
-check("a board rule is only for that board", GR.eff(tommy, "monster_attitude") == {"town guard": "friend"}
-      and GR.eff(para, "monster_attitude") == {})
+_sh = GR.SHIPPED["monster_attitude"]          # (MudPilot's own defaults sit under every level)
+check("a board rule is only for that board", GR.eff(tommy, "monster_attitude") == {**_sh, "town guard": "friend"}
+      and GR.eff(para, "monster_attitude") == _sh)
 GR.set_layer(tommy, "board", "item_rules", ["rope and grapple: get, max 1"])
 GR.set_layer(tommy, "char", "item_rules", ["rope and grapple: never"])
 check("the character's own rule wins over the board's", GR.eff(tommy, "item_rules") == ["rope and grapple: never"])

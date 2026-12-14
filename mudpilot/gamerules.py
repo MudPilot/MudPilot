@@ -109,8 +109,25 @@ def _rule_spec(ln) -> str:
     return str(ln).split(":", 1)[1].strip().lower() if ":" in str(ln) else ""
 
 
+# Monsters MudPilot runs from unless you set them otherwise (Dan 12-14) — the lowest level: any rule of yours wins
+SHIPPED = {"monster_attitude": {"gigantic black ooze": "run"}}
+
+
 def eff(cfg, field: str):
-    """What this character goes by: all < board < character, "normal" taking a shared rule away."""
+    """What this character goes by: shipped < all < board < character, "normal" taking a rule away."""
+    base = SHIPPED.get(field)
+    if base:
+        out = dict(base)
+        out.update(_eff(cfg, field) or {})
+        own = getattr(cfg, field, None) or {}
+        for k, v in own.items():
+            if v == NORMAL:
+                out.pop(k, None)
+        return out
+    return _eff(cfg, field)
+
+
+def _eff(cfg, field: str):
     own = getattr(cfg, field, None)
     shared = [_load(_path(s, _board(cfg))).get(field) for s in ("all", "board")]
     if not any(shared):

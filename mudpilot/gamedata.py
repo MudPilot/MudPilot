@@ -495,6 +495,7 @@ class GameData(ttk.Frame):
         menu.add_command(label="Enemy — attack it", command=lambda: set_att("enemy"))
         menu.add_command(label="Neutral — leave it alone unless it attacks", command=lambda: set_att("neutral"))
         menu.add_command(label="Friend — never start a fight with it", command=lambda: set_att("friend"))
+        menu.add_command(label="Run — leave the room when it's there", command=lambda: set_att("run"))
         menu.add_command(label="Default (MME's alignment)", command=lambda: set_att(None))
         menu.add_separator()
         menu.add_command(label="Attack first — before the others in the room", command=lambda: set_order("first"))
@@ -513,7 +514,8 @@ class GameData(ttk.Frame):
         att_bar = ttk.Frame(f)
         att_bar.pack(fill="x", before=drops)
         ttk.Label(att_bar, text="Attitude:").pack(side="left")
-        for lbl, att in (("Enemy", "enemy"), ("Neutral", "neutral"), ("Friend", "friend"), ("Default", None)):
+        for lbl, att in (("Enemy", "enemy"), ("Neutral", "neutral"), ("Friend", "friend"), ("Run", "run"),
+                         ("Default", None)):
             ttk.Button(att_bar, text=lbl, command=lambda a=att: set_att(a)).pack(side="left", padx=(4, 0))
         ttk.Label(att_bar, text="  (right-click works too · '@enemy <name>' remotely)",
                   style="Muted.TLabel").pack(side="left")
@@ -560,6 +562,10 @@ class GameData(ttk.Frame):
     def _attitude(self, m) -> str:
         att = GR.eff(self.s.settings, "monster_attitude").get((m.get("name") or "").lower())
         if att:
+            nm = (m.get("name") or "").lower()
+            if not GR.source(self.s.settings, "monster_attitude", nm) and \
+                    GR.SHIPPED.get("monster_attitude", {}).get(nm) == att:
+                return att.capitalize() + " (MudPilot's default)"
             return att.capitalize() + self._tag("monster_attitude", m.get("name") or "")
         try:
             return "" if self.s.bot.hostile(m) else "(not hostile)"

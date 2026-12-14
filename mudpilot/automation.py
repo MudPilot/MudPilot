@@ -4179,6 +4179,14 @@ class Automation:
             if self.ready("run", 3):
                 self.flee()
             return
+        # 1a. a monster set to Run from (Game Data → Monsters; shipped: the gigantic black ooze) is here: leave
+        rf_ = self._run_from_here() if cfg.auto_combat else None
+        if rf_ and not self._must_fight_here():
+            if self.ready("run", 3):
+                if self.ready("run_from_said", 20):
+                    self.log(f"The {rf_} is here — set to Run from it (Game Data → Monsters): running")
+                self.flee()
+            return
         # 1b. keep running if Run distance > 1
         if self._run_left and not st.pending and st.room and st.room != self._run_from:
             self._run_left -= 1
@@ -5291,7 +5299,7 @@ class Automation:
         att = eff(self.cfg, "monster_attitude").get((rec.get("name") or "").lower())
         if att == "enemy":
             return True
-        if att in ("neutral", "friend"):
+        if att in ("neutral", "friend", "run"):
             return False
         al = int(rec.get("align") or 0)
         if al in self.GOOD_ALIGNS:
@@ -5299,6 +5307,24 @@ class Automation:
         if al in self.NEUTRAL_ALIGNS:
             return bool(self.cfg.attack_neutral)   # neutral (wild turkey, shopkeepers…) isn't hostile
         return True
+
+    def _run_from_here(self):
+        """The name of a monster in this room whose attitude is Run (Dan 12-14: 'there's a couple monsters that should
+        be run by default… the gigantic black ooze'), or None. A party follower leaves it to the leader (its @panic
+        brings everyone along)."""
+        st = self.st
+        mons = (st.view.monsters if st.view else None) or []
+        if not mons or not st.room:
+            return None
+        if st.party and len(st.party) > 1 and not self.x.leading():
+            return None
+        from .gamerules import eff
+        att = eff(self.cfg, "monster_attitude")
+        for _sh, rec in mons:
+            nm = ((rec or {}).get("name") or _sh or "").lower()
+            if att.get(nm) == "run":
+                return nm
+        return None
 
     def _quest_npc(self, rec) -> bool:
         """rec is this room's quest NPC (board_fixes.QUEST_NPCS) — never attacked, never in an area spell."""
@@ -9552,6 +9578,14 @@ class Automation:
             # only sat down because we were waiting on the party: get up once nobody needs us to wait
             pacing = getattr(self, "_pace_until", 0) > time.time()
             together = (not self.walking) and self.s.partysync.peer_resting()
+            if self.walking and self.x.waiting_on:
+                # (12-14 report: the leader sat on at 100% with everyone 100% on 'par' until skipped by hand — the
+                #  list of who we wait for is only worked out by wait_for_party, which never ran while we sat here.
+                #  Work it out again: it also ends the wait after party_wait_mins)
+                try:
+                    self.x.wait_for_party()
+                except Exception:
+                    pass
             if not self.s.remote.holding() and not self.x.waiting_on and not pacing and not together:
                 self._idle_rest = False
                 self._idle_rest_over = True     # still sitting until the walk moves on: not a rest of its own (below)
