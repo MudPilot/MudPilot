@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.236
+
+- **Much less CPU.** The window relabelled every part of its status display 20 times a second, even when nothing had
+  changed, and that was most of what MudPilot cost the computer. Now a label is only touched when its text changes, the
+  status display updates 5 times a second, and the round timers aren't redrawn while nothing is counting down. The game
+  is still read and acted on just as often as before (in fact a little more often, since each pass is now cheaper).
+  On a test machine: idle 13.7% → 2.4% of a core, walking and fighting 10.2% → about 5%.
+
 ## 0.8.235
 
 - **Leader no longer sits resting at 100% after a party wait.** If the leader started waiting for a member while it was

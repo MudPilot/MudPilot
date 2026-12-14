@@ -183,6 +183,17 @@ class FlowRow(ttk.Frame):
         self.configure(height=y + rowh)
 
 
+def _setw(w, **kw):
+    """w.configure(**kw) only if something would change: a configure makes Tk lay the window out again even when the
+    text is the same (CPU, 12-14)."""
+    try:
+        if all(str(w.cget(k)) == str(v) for k, v in kw.items()):
+            return
+    except (tk.TclError, AttributeError):
+        pass
+    w.configure(**kw)
+
+
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -5860,10 +5871,17 @@ Good to know
         return "break"
 
     # ------------------------------------------------------------------ loop
+    STATUS_SECS = 0.2
+
     def _loop(self):
         try:
             self.s.poll()
-            self._refresh_status()
+            now_ = time.monotonic()
+            if now_ - getattr(self, "_status_at", 0) >= self.STATUS_SECS:
+                # (CPU, 12-14: six MudPilots on the mini PC at ~30% of a core each — most of it relabelling the
+                #  window 20x a second. The bot still reads and acts every 50 ms; the display catches up 5x a second)
+                self._status_at = now_
+                self._refresh_status()
             self._screen_tick()
         except Exception as ex:  # keep the UI alive; surface the problem (log file + trace + errors.log too)
             from . import report as _rep
@@ -6000,27 +6018,25 @@ Good to know
     def _round_tick(self):
         """Reverse bar counting down to the next combat round (10x a second)."""
         try:
-            c = self.s.clock
-            r = c.left()
-            cv = self.sb_roundbar
-            cv.delete("all")
-            if r:
-                rem, frac = r
-                col = "#ff5c5c" if rem < 0.6 else "#e6b450" if rem < 1.5 else "#3d7eff"
-                cv.create_rectangle(1, 1, 1 + int(68 * frac), 10, fill=col, outline="")
-                self.sb_round.configure(text=f"{rem:.1f}s")
-            else:
-                self.sb_round.configure(text="")
-            r = self.s.spellclock.left()
-            cv = self.sb_sroundbar
-            cv.delete("all")
-            if r:
-                rem, frac = r
-                col = "#ff5c5c" if rem < 0.5 else "#e6b450" if rem < 1.0 else "#a070e0"
-                cv.create_rectangle(1, 1, 1 + int(48 * frac), 10, fill=col, outline="")
-                self.sb_sround.configure(text=f"{rem:.1f}s")
-            else:
-                self.sb_sround.configure(text="")
+            for clock, cv, lbl, w, cols in ((self.s.clock, self.sb_roundbar, self.sb_round, 68,
+                                              ((0.6, "#ff5c5c"), (1.5, "#e6b450"), (None, "#3d7eff"))),
+                                             (self.s.spellclock, self.sb_sroundbar, self.sb_sround, 48,
+                                              ((0.5, "#ff5c5c"), (1.0, "#e6b450"), (None, "#a070e0")))):
+                r = clock.left()
+                if r:
+                    rem, frac = r
+                    col = next(c for lim, c in cols if lim is None or rem < lim)
+                    want = (int(w * frac), col, f"{rem:.1f}s")
+                else:
+                    want = None
+                key = "_rt_" + str(id(cv))
+                if getattr(self, key, 0) == want:
+                    continue                    # (CPU, 12-14: idle, it wiped and redrew both bars 10x a second)
+                setattr(self, key, want)
+                cv.delete("all")
+                if want:
+                    cv.create_rectangle(1, 1, 1 + want[0], 10, fill=want[1], outline="")
+                _setw(lbl, text=want[2] if want else "")
         except (tk.TclError, AttributeError):
             pass
         self.root.after(100, self._round_tick)
@@ -6029,7 +6045,7 @@ Good to know
         import os as _os
         s, st, bot = self.s, self.s.state, self.s.bot
         x = bot.x
-        self.sb_dot.configure(foreground="#2fbf71" if s.telnet.connected else "#ff5c5c")
+        _setw(self.sb_dot, foreground="#2fbf71" if s.telnet.connected else "#ff5c5c")
         mp = bot.path if bot.walking else None
         if mp and mp.title.startswith("Go to ") and bot.after_goto:
             name = "→ " + (_os.path.splitext(_os.path.basename(bot.after_goto.filename or ""))[0] or bot.after_goto.title)
@@ -6037,16 +6053,18 @@ Good to know
             name = _os.path.splitext(_os.path.basename(mp.filename or ""))[0] or mp.title
         else:
             name = ""
-        self.sb_path.configure(text=name[:12])
+        _setw(self.sb_path, text=name[:12])
         # rooms left to go, counting down (a loop: left this lap)
-        self.sb_step.configure(text=str(max(0, len(mp.steps) - bot.idx)) if mp else "")
+        _setw(self.sb_step, text=str(max(0, len(mp.steps) - bot.idx)) if mp else "")
         lag = st.lag or 0
-        self.sb_lag.configure(text=f"{lag:.1f}" if lag else "")
-        self.sb_lagbar.delete("all")
+        _setw(self.sb_lag, text=f"{lag:.1f}" if lag else "")
         segs = min(int(lag / 0.5) + 1, 10) if lag else 0
-        for i in range(segs):
-            col = "#2fbf71" if lag < 2 else "#e6b450" if lag < 4 else "#ff5c5c"
-            self.sb_lagbar.create_rectangle(2 + i * 6, 2, 6 + i * 6, 9, fill=col, outline="")
+        col = "#2fbf71" if lag < 2 else "#e6b450" if lag < 4 else "#ff5c5c"
+        if getattr(self, "_lagbar_was", None) != (segs, col):      # (CPU, 12-14: redrawn 20x a second unchanged)
+            self._lagbar_was = (segs, col)
+            self.sb_lagbar.delete("all")
+            for i in range(segs):
+                self.sb_lagbar.create_rectangle(2 + i * 6, 2, 6 + i * 6, 9, fill=col, outline="")
         cfg = s.settings
         if st.resting:
             what = ("Medi." if st.meditating else "Resting") + " to full"
@@ -6062,7 +6080,7 @@ Good to know
             what = "Offline"
         else:
             what = bot.status.split("(")[0].strip()[:26] or "Idle"
-        self.sb_state.configure(text=what)
+        _setw(self.sb_state, text=what)
         if st.resting and cfg.auto_rest:
             if not self.sb_skip.winfo_ismapped():
                 self.sb_skip.pack(side="left", padx=(0, 4), pady=2)
@@ -6088,18 +6106,18 @@ Good to know
             mode = f"{mode} · {why_not}"
             if len(mode) > 120:
                 mode = mode[:119] + "…"
-        self.sb_mode.configure(text=mode, foreground="#ffb347" if why_not else TEXT)
+        _setw(self.sb_mode, text=mode, foreground="#ffb347" if why_not else TEXT)
         rate = s.stats.exp_rate()
-        self.sb_exp.configure(text=f"{rate / 1000:,.0f} k/hr" if rate >= 1000 else f"{rate:,.0f} /hr")
-        self.sb_lvl.configure(text=level_text(st.exp_needed, getattr(st, "_exp_since_line", 0), s.stats.time_to_level()))
-        self.sb_mana.configure(text=f"M:{st.mana_tick}" if st.mana_tick else "M:—")
+        _setw(self.sb_exp, text=f"{rate / 1000:,.0f} k/hr" if rate >= 1000 else f"{rate:,.0f} /hr")
+        _setw(self.sb_lvl, text=level_text(st.exp_needed, getattr(st, "_exp_since_line", 0), s.stats.time_to_level()))
+        _setw(self.sb_mana, text=f"M:{st.mana_tick}" if st.mana_tick else "M:—")
         busy = s.paths_busy
         if busy:
             done, total, label = busy
             if not self.sb_busy_f.winfo_ismapped():
                 self.sb_busy_f.pack(side="right", fill="y", padx=(0, 1), before=self.sb_exp.master)
                 self.sb_busy_bar.pack(side="left", padx=(0, 6))
-            self.sb_busy.configure(text=f"{label}: {done:,}/{total:,}")
+            _setw(self.sb_busy, text=f"{label}: {done:,}/{total:,}")
             self.sb_busy_bar["value"] = 100 * done / max(total, 1)
         elif self.sb_busy_f.winfo_ismapped():
             self.sb_busy_f.pack_forget()
@@ -6154,17 +6172,17 @@ Good to know
             pass
         self._afk_tick()
         st, bot = self.s.state, self.s.bot
-        self.lbl_room.configure(text=f"Room: {st.room_label}")
+        _setw(self.lbl_room, text=f"Room: {st.room_label}")
         if st.max_hp:
             self.pb_hp["value"] = st.hp_pct()
-            self.lbl_hp.configure(text=f"{st.hp}/{st.max_hp}")
+            _setw(self.lbl_hp, text=f"{st.hp}/{st.max_hp}")
         if st.max_ma:
             self.pb_ma["value"] = st.ma_pct()
-            self.lbl_ma.configure(text=f"{st.ma}/{st.max_ma}")
+            _setw(self.lbl_ma, text=f"{st.ma}/{st.max_ma}")
         mobs = bot.attackable() if st.view else []
-        self.lbl_mobs.configure(text=f"Mobs: {len(mobs)}" + (" ⚔" if st.in_combat else ""))
+        _setw(self.lbl_mobs, text=f"Mobs: {len(mobs)}" + (" ⚔" if st.in_combat else ""))
         conn = "Connected" if self.s.telnet.connected else "Offline"
-        self.lbl_status.configure(text=f"{bot.status}   •   {conn}")
+        _setw(self.lbl_status, text=f"{bot.status}   •   {conn}")
         self._connect_btn_refresh()
         self._stop_btn_refresh()
         if getattr(self, "_pct_labels", None) and time.time() - getattr(self, "_pct_at", 0) > 2:
