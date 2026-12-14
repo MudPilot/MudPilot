@@ -50,4 +50,19 @@ b = s.bot
 b.note_line("You must have that item readied to use it!")
 check("'not readied' noted and the pack re-read", time.time() - getattr(b, "_unready_at", 0) < 2
       and "i" in s.telnet.sent)
+
+# 12-14, a Mystic: 'eq titanium fork' → "You may not use that weapon." — can't do that exit: stop and say so, no wall
+from types import SimpleNamespace as NS
+stops = []
+b.stop = lambda why, *a, **k: stops.append(why)
+b.walking = True
+b._ready_try = ("titanium fork", "aim fork east", (9, 1032), "E", time.time())
+s.world.fail_edge((9, 1032), "E")
+b.note_line("You may not use that weapon.")
+check(f"stopped, saying why ({stops[-1:]})", stops and "can't use the titanium fork" in stops[-1]
+      and "aim fork east" in stops[-1])
+check("the exit isn't left failed or walled", (((9, 1032), "E") not in (getattr(s.world, "failed_edges", {}) or {}))
+      and (((9, 1032), "E") not in (getattr(s.world, "walls", {}) or {})))
+check("…and the 'no exit' right after isn't a wall", time.time() - b._unready_at < 2)
+check("remembered: this character can't use it", "titanium fork" in b._cant_use)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

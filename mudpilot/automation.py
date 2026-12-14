@@ -8302,6 +8302,28 @@ class Automation:
                 self.log(f"Can't drain {nm_} (no effect) — won't try again")
         # 0.8.200 (MudPlay's notes): the game's own "too fast" lines. Stock drops a telepath past 4 per 3 s per
         # receiver — an @command that never arrived; send it again once, a moment later
+        rt_ = getattr(self, "_ready_try", None)
+        if rt_ and low.startswith("you may not use that") and time.time() - rt_[4] < 8:
+            # (12-14, Tommy the Mystic on the way to the necromancer: 'eq titanium fork' → "You may not use that
+            #  weapon." — his class can't hold it, so 'aim fork east' did nothing and the 'no exit' after it walled the
+            #  only way in: "MME's map has no way into that area at all" for every Go to after. Not a wall: this
+            #  character can't do that exit. Stop and say so)
+            self._ready_try = None
+            self._unready_at = time.time()
+            item, cmd, rm, d = rt_[:4]
+            self._cant_use = dict(getattr(self, "_cant_use", None) or {}, **{item.lower(): time.time()})
+            fe = getattr(self.s.world, "failed_edges", None) or {}
+            if rm and d:
+                fe.pop((rm, d), None)
+                (getattr(self.s.world, "walls", None) or {}).pop((rm, d), None)
+            if self.walking:
+                where = f" at {rm[0]}/{rm[1]}" if rm else ""
+                party = len(self.st.party or {}) > 1
+                self.stop(f"Stopped: you can't use the {item} (\"You may not use that weapon.\"), and "
+                          f"'{cmd}'{where} needs it in hand — " +
+                          ("let the leader go first and do it for the party (or someone who can use it)" if party
+                           else "someone who can use it has to open that way"))
+            return
         if low.startswith("you must have that item readied"):
             self._unready_at = time.time()           # (the 'no exit' after this isn't a wall — 12-13)
             self.send("i")                           # (re-read the pack: the next try equips it first)
@@ -11429,6 +11451,8 @@ class Automation:
                 if rd_:
                     # the item has to be in hand ('You must have that item readied to use it!'): equip, use, back
                     self.log(f"'{path_text(c)}' needs it in hand: " + " · ".join(rd_))
+                    # (12-14: what we tried to hold, for a 'You may not use that weapon.' answer — a Mystic and the fork)
+                    self._ready_try = (rd_[0][3:].strip(), path_text(c), here, step.dir, now)
                     for x_ in rd_:
                         self.send(x_)
                 else:

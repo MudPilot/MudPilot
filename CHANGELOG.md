@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.238
+
+- **A character who can't use the item an exit needs now stops and says so**, instead of calling it "no exit". On the
+  way to the necromancer, a class that can't wield the titanium fork got "You may not use that weapon." at the fork
+  walls; the "no exit" after it was taken as a wall, and every Go to there afterwards said "MME's map has no way into
+  that area at all". Now it stops with "you can't use the titanium fork … let the leader go first and do it for the
+  party", and the exit isn't marked as missing.
+
 ## 0.8.237
 
 - **Party items: no more "asked the party twice … someone still has none" when everyone has it.** A Go to that needs
