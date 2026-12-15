@@ -455,14 +455,18 @@ class Safety:
 
     def hangup(self, reason: str, manual: bool = False):
         cfg = self.cfg
-        if getattr(cfg, "no_hang", False) and not manual:
-            # pMUD's NoHang: one switch over every automatic hang-up (a boss, a quest step, a corpse run)
+        hands = bool(getattr(cfg, "hands_off", False))
+        if (getattr(cfg, "no_hang", False) or hands) and not manual:
+            # pMUD's NoHang: one switch over every automatic hang-up (a boss, a quest step, a corpse run). Hands off
+            # (or MegaMUD's @auto-all off) means it too — you're at the keys (Dan, 12-14: "hands off should also
+            # disable hangs")
+            sw = "NoHang" if getattr(cfg, "no_hang", False) else "Hands off"
             now = time.time()
             if now - getattr(self, "_nohang_said", 0) > 30:
                 self._nohang_said = now
-                self.s.log(f"Would hang up — {reason} — but NoHang is on")
-                self.s.on_alert(f"NoHang is on — NOT hanging up: {reason}")
-                self.s.notify.send("hangup", f"NoHang on — stayed in: {reason}")
+                self.s.log(f"Would hang up — {reason} — but {sw} is on")
+                self.s.on_alert(f"{sw} is on — NOT hanging up: {reason}")
+                self.s.notify.send("hangup", f"{sw} on — stayed in: {reason}")
             self._pvp_hang = None
             return None
         self.last_reason = reason

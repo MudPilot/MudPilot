@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.244
+- **@auto-all is the Hands off switch now, as in MegaMUD.** `@auto-all off` turns Hands off on (the orange bar
+  shows, nothing automatic); `@auto-all on` switches it off again and carries on with the walk it stopped; a bare
+  `@auto-all` says which. The bar, Settings and @auto-all always agree. Works from a party member and typed in your
+  own command line (it's no longer said out loud in the room).
+- **Hands off also means no hang-ups.** While it's on (the bar, the mode or `@auto-all off`) MudPilot never hangs
+  up or logs out by itself: no low-HP, PvP, player/enemy, message-rule or "died" hang-ups, and scheduled log offs /
+  relogs are skipped. A party member's `@hangup` / `@relog` is refused too (MegaMUD's all-off mode, unless "Allow
+  @hangup in all-off mode" is ticked). Your own ☎ button still works, and the line is still dropped and reconnected
+  if it goes dead. Switch Hands off off and hang-ups are back as normal.
+
 ## 0.8.243
 
 - **A party Go to no longer swaps a short way for a deadly one just because a member's item isn't known.** When the

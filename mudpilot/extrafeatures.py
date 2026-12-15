@@ -124,7 +124,9 @@ class Scheduler:
         s, b = self.s, self.s.bot
         act, arg = it.get("action", ""), (it.get("arg") or "").strip()
         why = None
-        if act == "log on":
+        if act in ("log off", "relog") and getattr(s.settings, "hands_off", False):
+            why = "Hands off is on — you're at the keys"      # (Dan, 12-14: no logging out by itself with Hands off)
+        elif act == "log on":
             if s.telnet.connected:
                 why = "already connected"
             else:

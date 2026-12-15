@@ -5683,7 +5683,21 @@ Good to know
         from .aliases import expand
         st = self.s.settings
         for c in expand(cmd, getattr(st, "aliases", None), st.command_splitter or ";"):
+            if self._own_at(c):
+                continue
             self.s.send(c)
+
+    def _own_at(self, c) -> bool:
+        """'@auto-all on|off' typed in your own command line works on this MudPilot (MegaMUD does it; Dan, 12-14)
+        instead of being said out loud in the room. True = handled here."""
+        parts = (c or "").strip().split(None, 1)
+        if not parts or parts[0].lower() != "@auto-all":
+            return False
+        rem = getattr(self.s, "remote", None)
+        if rem is None:
+            return False
+        self.add_log(rem.c_auto_all("you", parts[1] if len(parts) > 1 else ""))
+        return True
 
     def _stray_key(self, e):
         """A key pressed on the MUD screen, map or anywhere that isn't a text box goes into the

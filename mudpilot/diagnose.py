@@ -21,7 +21,9 @@ def why_not_moving(s) -> list:
     if not s._entered:
         out.append("Not in the realm yet (MudPilot waits for the first HP prompt / room before doing anything).")
     if b.paused:
-        out.append("Everything is paused (@auto-all off or the pause switch).")
+        out.append("Everything is paused.")
+    if getattr(cfg, "hands_off", False):
+        out.append("Hands off is on (the orange bar, or @auto-all off) — nothing automatic until it's switched off.")
     if st.dead:
         out.append("Dead.")
     pg = getattr(b, "_pending_goto", None)

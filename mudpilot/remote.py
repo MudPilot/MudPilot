@@ -140,7 +140,7 @@ HELP = [
     ("execute", "@do", "Runs a command; ^M = Enter between several", "/Miserable @do go portal^Me"),
     ("settings", "@auto-combat", "Switch one on/off (also -nuke (area spells) -heal -rest -bless -light -cash -get -sneak "
                                  "-hide -search -preattack); no on/off = show it", "/Miserable @auto-rest off"),
-    ("settings", "@auto-all", "Everything off (paused) / back on", "/Miserable @auto-all off"),
+    ("settings", "@auto-all", "Hands off on / off (everything automatic off / back on)", "/Miserable @auto-all off"),
     ("settings", "@settings", "Which switches are on", "/Miserable @settings"),
     ("settings", "@nuke ★", "Area spell from this many monsters", "/Miserable @nuke 3"),
     ("settings", "@rest ★", "Rest below / up at HP %", "/Miserable @rest min70 max90"),
@@ -2310,19 +2310,46 @@ class RemoteControl:
         return f"@attack-last: {'on' if self.cfg.attack_last else 'off'}"
 
     def c_auto_all(self, s, a):
+        """MegaMUD's '@auto-all off|on' = the Hands off switch (Dan, 12-14: "turn off and on the hands off mode…
+        similar to how megamud does it"). One switch: the orange bar, Settings and @auto-all always agree. A walk
+        that '@auto-all off' stopped carries on at '@auto-all on', as the old pause did."""
         val = a.strip().lower()
-        if val in ("on", "off"):
-            if self.s.bot.paused == (val == "off"):
-                return f"@auto-all already {val}"
-            self.s.bot.paused = (val == "off")
-            if val == "off":
-                self.s.log("All automation paused by @auto-all off")
-            return f"@auto-all now {val}"
-        return f"@auto-all: {'off' if self.s.bot.paused else 'on'}"
+        b = self.s.bot
+        off_now = bool(getattr(self.cfg, "hands_off", False)) or bool(getattr(b, "paused", False))
+        if val in ("on", "off", "1", "0", "true", "false", "yes", "no"):
+            want_off = val in ("off", "0", "false", "no")
+            word = "off" if want_off else "on"
+            if off_now == want_off:
+                return f"@auto-all already {word}"
+            b.paused = False                       # (the old pause: Hands off is the one switch now)
+            if want_off:
+                self._auto_all_walk = bool(b.walking)
+                self.cfg.hands_off = True
+                self.cfg.save()
+                self.s.on_settings_changed()
+                self.s.log(f"@auto-all off (from {s}) — Hands off is on: nothing automatic")
+                return "@auto-all now off (Hands off)"
+            walk = getattr(self, "_auto_all_walk", False)
+            self._auto_all_walk = False
+            if hasattr(self.s, "hands_on"):
+                self.s.hands_on(f"@auto-all on (from {s})")
+            else:
+                self.cfg.hands_off = False
+                self.s.on_settings_changed()
+            self.cfg.save()
+            if walk and not b.walking:
+                r = getattr(b, "resume", None)
+                if r and (r.get("target") or r.get("path")):
+                    try:
+                        b.rego()
+                    except Exception as e:
+                        self.s.log(f"@auto-all on: couldn't carry on ({e})")
+            return "@auto-all now on"
+        return f"@auto-all: {'off (Hands off)' if off_now else 'on'}"
 
     def c_settings(self, s, a):
         return ", ".join(f"{n} {'on' if getattr(self.cfg, at) else 'off'}" for n, at in AUTO_FLAGS.items() if at) + \
-            (" (all paused)" if self.s.bot.paused else "")
+            (" (all paused — Hands off)" if (self.s.bot.paused or getattr(self.cfg, "hands_off", False)) else "")
 
     # ---- quick setting changes (MudPilot extra): @nuke 2 · @rest min70 max90 · @medi min30 max80 · @heal 60
     def _pct_args(self, a):
@@ -2453,7 +2480,8 @@ class RemoteControl:
 
     def _hangup_allowed(self):
         cfg = self.cfg
-        all_off = not any(getattr(cfg, f) for f in AUTO_FLAGS.values() if f)
+        all_off = not any(getattr(cfg, f) for f in AUTO_FLAGS.values() if f) or bool(getattr(cfg, "hands_off", False))
+        # (MegaMUD: '@auto-all off' is all-off mode — Hands off here, 12-14)
         if all_off and not cfg.allow_hangup_all_off:
             return "Not allowed (all-off mode)"
         if not cfg.afk and not cfg.allow_hangup_not_afk:
