@@ -2792,6 +2792,7 @@ class Automation:
             er.asking = None
         here = self.st.room
         self.no_route_msg = ""
+        self._unwall_shown(here)
         # rooms struck off in the route preview count for that Go to only (and its re-plans on the way)
         ta = getattr(self, "_trip_avoid", None)
         if ta and not isinstance(target, (set, frozenset)) and tuple(target) == ta[0]:
@@ -8632,6 +8633,9 @@ class Automation:
                 return
         if ("no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low)                 and self._rush_retry():
             return
+        if ("no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low) and \
+                self._act_retry():
+            return
         if "no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low:
             self.flee_failed()
             key = (getattr(self, "_resends", None) or (None, 0))[0]
@@ -8685,7 +8689,13 @@ class Automation:
                 mv = key[1]
                 d = next((ex.dir for ex in (rm.exits.values() if rm else [])
                           if ex.dir.lower() == mv or ex.accepts(mv)), mv.upper())
-                self.s.world.wall(st.room, d)
+                ex_w = rm.exits.get(d) if rm else None
+                if not (ex_w is not None and ex_w.kind in ("hidden", "door") and ex_w.action_cmds()
+                        and getattr(self, "_action_room", None) == st.room
+                        and time.time() - getattr(self, "_action_sent_at", 0) < 15):
+                    # (an exit MME says a room command opens — 'clear rubble' — isn't a wall: it can fail and work the
+                    #  next time. route_around only goes round it for a while; 12-14 necromancer walk)
+                    self.s.world.wall(st.room, d)
                 if not self.route_around(st.room, d, f"there's no exit {mv} from {st.room[0]}/{st.room[1]} "
                                                      "(the game says so)"):
                     self.stop(f"Stopped: no exit {mv} from {st.room[0]}/{st.room[1]} and no other way on MME's map")
@@ -8785,6 +8795,11 @@ class Automation:
                 self.log(f"'{ac_[0]}' came out as speech — the game didn't take the attack; looking again first")
         if "*combat engaged*" in low:
             self._atk_refused = 0
+        if self.walking and self.path and st.room and time.time() - getattr(self, "_action_sent_at", 0) < 6 and \
+                self.ACT_FAIL_RE.search(low):
+            # (Dan, 12-14, the necromancer walk: 'clear rubble' at 9/1012 → "After much sweat and trouble, you fail to
+            #  unblock the entrance." — it works now and then. The 'no exit' after it isn't a wall: try again)
+            self._act_failed = (st.room, time.time(), text.strip()[:80])
         if self.walking and self.path and not st.in_combat and re.match(r"^you don'?t see .+ here", low) \
                 and time.time() - getattr(self, "_action_sent_at", 0) < 4:
             # 'ask sphinx fire' → "You don't see sphinx fire here": the path's room action is for a room
@@ -11492,6 +11507,11 @@ class Automation:
             return
         if step.dest and step.dest in rt and here not in rt and not st.in_combat and self._round_wait(step, rt):
             return
+        if step.pre and here and getattr(self, "_act_wait", None) and self._act_wait[0] == here and \
+                now < self._act_wait[1]:
+            self.status = f"'{path_text(step.pre[0])}' didn't work — trying again"
+            self._last_progress = now
+            return
         kd_ = getattr(self, "_key_done", None)
         for c in step.pre:
             ks_ = getattr(self, "_key_skip", None)
@@ -11521,6 +11541,7 @@ class Automation:
                 else:
                     self.send(path_text(c))
                 self._action_sent_at = now          # a room action (ask sphinx / push block): watch its answer
+                self._action_room = here
                 if c.lower().startswith("use ") and step.dir:
                     self._pre_door_dir = step.dir   # 'use lion key w': an unlock of the door this step goes through
         move = step.move
@@ -13005,6 +13026,49 @@ class Automation:
                 return rm, worst.get("name") or "?", int(round(100 * est / hp))
         return None
 
+    ACT_FAIL_RE = re.compile(r"\byou fail to (?!cast\b)\w|\byou are unable to (?:move|clear|budge|push|pull|lift|"
+                             r"shift|unblock|open|climb)|\b(?:does|do|will) ?n[o']t (?:budge|move)\b")
+    ACT_TRIES = 10          # a room command that works now and then ('clear rubble'): this many tries, then as before
+
+    def _unwall_shown(self, here):
+        """A walled / failed exit that the room on screen now shows (opened by hand: 'aim fork west' → "crumbling hole
+        west") is open again — Tommy, 12-14: opened it himself and the Go to still said "no way into that area"."""
+        v = self.st.view
+        w = self.s.world
+        if not here or v is None or not v.exits or time.time() - (v.t or 0) > 30:
+            return
+        shown = {norm_dir(str(e)) or str(e).upper() for e in v.exits}
+        for store in (getattr(w, "walls", None), getattr(w, "failed_edges", None)):
+            for k in [k for k in (store or {}) if k[0] == here and (norm_dir(str(k[1])) or str(k[1]).upper()) in shown]:
+                store.pop(k, None)
+                w.forget_routes()
+                self.log(f"The {DIR_WORDS.get(k[1], k[1]).lower()} exit of {here[0]}/{here[1]} shows open now — "
+                         "planning with it again")
+
+    def _act_retry(self) -> bool:
+        """'No exit' straight after the room command that opens it said it failed ("you fail to unblock the
+        entrance"): not a wall — wait a moment and do it again (Dan, 12-14: "it clearly knows there's a path as it
+        has done this walk already 10 times"). True = handled."""
+        af = getattr(self, "_act_failed", None)
+        st = self.st
+        now = time.time()
+        if not (af and self.walking and self.path and st.room and af[0] == st.room and now - af[1] < 8):
+            return False
+        self._act_failed = None
+        tr = self.__dict__.setdefault("_act_tries", {})
+        n, t0 = tr.get(st.room, (0, now))
+        if now - t0 > 600:
+            n, t0 = 0, now
+        if n >= self.ACT_TRIES:
+            tr.pop(st.room, None)
+            self.log(f"'{af[2]}' {n} times at {st.room[0]}/{st.room[1]} — giving up on it for now")
+            return False
+        tr[st.room] = (n + 1, t0)
+        self._no_exit, self._resends = None, (None, 0)
+        self._act_wait = (st.room, now + 3.0)
+        self.log(f"'{af[2]}' — trying again in a moment ({n + 1} of {self.ACT_TRIES})")
+        return True
+
     def route_around(self, here, d, why) -> bool:
         """An exit on the path won't work: remember it, and take another way to where the path goes next
         (Go to: plan the whole trip again without it). False = there's no other way."""
@@ -13061,6 +13125,9 @@ class Automation:
                 return True
             if not way_:
                 (getattr(w, "failed_edges", None) or {}).pop((here, d), None)
+                # (and the wall: left up, every Go to after said "MME's map has no way into that area at all" —
+                #  the necromancer walk, 12-14)
+                (getattr(w, "walls", None) or {}).pop((here, d), None)
                 w.forget_routes()
                 self.log(f"…but the {DIR_WORDS.get(d, d).lower()} exit is the only way to {dest[0]}/{dest[1]} — "
                          "staying with it")

@@ -62,6 +62,8 @@ class CombatLog:
         self._drops_loaded_for = None
         self.reset_t = time.time()
         self.fight_dmg: dict = {}       # monster name -> damage we've done to it this fight (overkill: HP left)
+        self.fight_party: dict = {}     # monster name -> the party's other members' damage to it this fight
+        self._tot_snap: dict = {}       # monster name -> (yours, party's) as last seen — the kill's round line needs it
         self._fight_room = None
 
     # ------------------------------------------------------------------ storage (drops only)
@@ -172,7 +174,25 @@ class CombatLog:
         out = f"» Round: {r['done']} damage" + (" · " + ", ".join(bits) if bits else "")
         if r["taken"]:
             out += f" · took {r['taken']}"
-        return out
+        return out + self._total_note(r.get("mon"))
+
+    def _total_note(self, mon) -> str:
+        """(A player's ask, 12-14 — as MegaMUD's summary: "can see how close a boss is to dead after a few rounds")
+        the whole fight's damage to this monster, the party's too when their hits show, and of its HP if MME knows it."""
+        if not mon:
+            return ""
+        k = self._key(mon)
+        mine, party = self._tot_snap.get(k, (0, 0))
+        tot = mine + party
+        if tot <= 0:
+            return ""
+        rec = self.s.world.identify_monster(k) if getattr(self.s.world, "loaded", True) else None
+        hp = int((rec or {}).get("hp") or 0)
+        nm = (rec or {}).get("name") or mon
+        s = f" · {tot:,}" + (f" / {hp:,} ({min(100, round(100 * tot / hp))}%)" if hp > 0 else "") + f" total to {nm}"
+        if party:
+            s += f" (yours {mine:,})"
+        return s
 
     def feed_line(self, text: str):
         t = (text or "").strip()
@@ -233,6 +253,8 @@ class CombatLog:
             self._mob(m.group(1))["taken_miss"] += 1
             self._tick_round(None)
             return
+        if " damage!" in t and self._party_hit(t):
+            return
         if "*combat off*" in t.lower():
             self._close_round()
         self._items_line(t)
@@ -246,6 +268,38 @@ class CombatLog:
     def _dealt(self, mon, dmg):
         k = self._key(mon)
         self.fight_dmg[k] = self.fight_dmg.get(k, 0) + dmg
+        self._snap(k)
+
+    def _snap(self, k):
+        self._tot_snap[k] = (self.fight_dmg.get(k, 0), self.fight_party.get(k, 0))
+
+    PARTY_HIT_RE = re.compile(r"^([A-Z][a-z]+)(?:'s)? (.+) for (\d+) damage!$")
+
+    def _party_hit(self, t) -> bool:
+        """'Tommy punches necromancer for 14 damage!' — a party member's hit on a monster in this room counts toward
+        the fight's total (never one on a player, and never a line with 'you' in it)."""
+        m = self.PARTY_HIT_RE.match(t)
+        st = self.s.state
+        if not m or not st.party:
+            return False
+        who = m.group(1).lower()
+        me = (self.s.settings.my_name or "").lower()
+        if who == me or who not in {n.lower() for n in st.party} or re.search(r"\byou(?:r)?\b", m.group(2), re.I):
+            return False
+        mid = " " + m.group(2).lower() + " "
+        best = None
+        for sh, rec in (st.view.monsters if st.view else []):
+            for nm in {(rec or {}).get("name") or "", _base(sh)}:
+                nm = nm.lower()
+                if nm and re.search(r"\s(?:the |an? )?" + re.escape(nm) + r"(?:\s|$)", mid) and \
+                        (best is None or len(nm) > len(best[0])):
+                    best = (nm, rec)
+        if not best:
+            return False
+        k = (best[1] or {}).get("name", "").lower() or self._key(best[0])
+        self.fight_party[k] = self.fight_party.get(k, 0) + int(m.group(3))
+        self._snap(k)
+        return True
 
     def hp_left(self, rec) -> int | None:
         """About how much HP the monster has left: its MME HP less the damage we've done to it since it was last
@@ -268,6 +322,7 @@ class CombatLog:
         if n <= 0:
             return
         self.fight_dmg.clear()          # it died: the next one starts at full HP
+        self.fight_party.clear()
         st = self.s.state
         name = getattr(st, "last_kill_name", None) or (self._round or {}).get("mon")
         if not name and st.view and st.view.monsters:
@@ -289,14 +344,16 @@ class CombatLog:
         self._pending_drop = {"mon": name, "t": time.time(), "room": st.room, "before": before}
 
     def on_room(self, state):
-        if self.fight_dmg:
+        if self.fight_dmg or self.fight_party:
             # another room, or the monster isn't here any more (fled / a fresh one of the same name may come in)
             here = {(r["name"] if r else _base(sh)).lower() for sh, r in (state.view.monsters if state.view else [])}
             if state.room != self._fight_room:
                 self.fight_dmg.clear()
+                self.fight_party.clear()
             else:
-                for k in [k for k in self.fight_dmg if k not in here]:
-                    self.fight_dmg.pop(k, None)
+                for d_ in (self.fight_dmg, self.fight_party):
+                    for k in [k for k in d_ if k not in here]:
+                        d_.pop(k, None)
         self._fight_room = state.room
         pd = self._pending_drop
         if not pd:

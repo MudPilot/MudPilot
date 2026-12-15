@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.246
+- **The round line shows the fight's total.** With Settings → Combat → "Show my damage at the end of each round" on,
+  the "» Round:" line now ends with the whole fight's damage to the monster, and how much of its HP that is when the
+  map knows it — e.g. `· 1,310 / 2,000 (66%) total to cave bear`. Party members' hits on it count too (shown with
+  "(yours …)" for your part). It starts again when the monster dies, leaves, or you move on.
+- Includes 0.8.245 (failed room commands retried; no leftover walls).
+
+## 0.8.245
+- **Room commands that only work now and then are tried again.** On the way to the necromancer, 'clear rubble' at
+  the Crumbling Ruin entrance sometimes says "you fail to unblock the entrance" — the 'no exit' after it was taken as
+  a wall, and the Go to stopped. Now a failed room command ("you fail to…") waits a moment and tries again, up to 10
+  times, and an exit a room command opens is never walled after the command was just tried there.
+- **"No way into that area" after "the only way — staying with it" is fixed.** The exit was left walled for two
+  hours, so every Go to after (Rego included) found no route. The wall is cleared now, and an exit the room shows
+  open again (opened by hand) is planned with straight away.
+
 ## 0.8.244
 - **@auto-all is the Hands off switch now, as in MegaMUD.** `@auto-all off` turns Hands off on (the orange bar
   shows, nothing automatic); `@auto-all on` switches it off again and carries on with the walk it stopped; a bare
