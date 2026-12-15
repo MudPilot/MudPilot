@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.255
+- **Boards where Enter doesn't show the room.** On some stock boards a blank Enter only brings back the prompt, and
+  you have to type `look` to see the room. MudPilot looked with Enter, so on those boards it was working blind: it
+  kept attacking monsters that had died and missed ones that had come in. It now notices this by itself (three Enters
+  in a row that show no room) and looks with `l` instead. It only does that when it hasn't seen the room for a few
+  seconds, so it doesn't fill the screen with full room descriptions. Boards where Enter shows the room are unchanged.
+
 ## 0.8.254
 - **Bosses with a respawn timer: the big spell only if it out-hits your melee.** Since 0.8.251 a character with no
   attack spells set cast its hardest spell at any timed boss. For a fighter-type class that could be a weak spell

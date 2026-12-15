@@ -611,6 +611,18 @@ class Session:
             self._tp_open = [x for x in getattr(self, "_tp_open", []) if now_ - x[1] < 10] + [(cmd, now_)]
         if from_bot and getattr(self.settings, "hands_off", False):
             return                                   # Hands off: nothing goes out unless you type it
+        if self._entered and not (cmd or "").strip():
+            # (0.8.255, player report: "on this stock board the look command is required" — a bare Enter there gets
+            #  only the prompt back, so every look MudPilot did was blind: it kept swinging at what was gone and
+            #  never saw what came in.) Learned in _enter_check; then the bot's Enter goes out as 'l'
+            if from_bot and getattr(self, "enter_no_room", False):
+                # (Dan: "L gives you full room description that isn't often needed") only when the room hasn't been
+                # seen for a few seconds — a keep-alive / prompt Enter right after a look stays a plain Enter
+                v_ = self.state.view
+                if v_ is None or time.time() - float(getattr(v_, "t", 0) or 0) > self.LOOK_FRESH_SECS:
+                    cmd = "l"
+            elif not getattr(self, "_enter_probe", 0):
+                self._enter_probe = time.time()
         if from_bot and self.form_held():
             # the train stats form is up (or coming): nothing automatic may land in its boxes
             h = self._form_hold
@@ -967,6 +979,8 @@ class Session:
         """Drain network events, parse, run the bot. Call ~20x per second."""
         got = False
         now = time.time()
+        if getattr(self, "_enter_probe", 0):
+            self._enter_check(now)
         lp = getattr(self, "_last_poll", 0)
         self._last_poll = now
         if lp and now - lp > 45:
@@ -1369,6 +1383,28 @@ class Session:
         self.on_sent(ans, True)
         self.log(f"Screen pause '{tail[-40:]}' — answered {'N (nonstop)' if ans else 'Enter'} "
                  "(Settings → BBS to switch this off)")
+
+    ENTER_PROBE_SECS = 2.5
+    LOOK_FRESH_SECS = 4
+    ENTER_MISSES = 3
+
+    def _enter_check(self, now):
+        """Did the last bare Enter bring the room back (a room or 'pitch black' view since it went)? Three in a row
+        with nothing: this board needs 'look' — the bot's Enters go out as 'l' from here on (this session)."""
+        p = self._enter_probe
+        if now - p < self.ENTER_PROBE_SECS:
+            return
+        self._enter_probe = 0
+        if getattr(self, "enter_no_room", False):
+            return
+        v = self.state.view
+        if v is not None and float(getattr(v, "t", 0) or 0) >= p:
+            self._enter_misses = 0
+            return
+        self._enter_misses = getattr(self, "_enter_misses", 0) + 1
+        if self._enter_misses >= self.ENTER_MISSES:
+            self.enter_no_room = True
+            self.log("Enter doesn't show the room on this board — MudPilot looks with 'l' instead")
 
     def _quiet_line_tick(self):
         """pMUD's lesson: a line can die while nothing is being sent (idle at a rest spot), and a
