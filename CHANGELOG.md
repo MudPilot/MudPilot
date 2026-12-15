@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.247
+- **After an update the leader waits for the whole party.** Back from a restart, everyone who was in the party
+  counts as away: a member's automatic @rego waits until they're following again (up to "Comeback: wait for a
+  dropped member", 5 min by default), then carries on and says who didn't come back. Before, a member whose
+  "stop until I'm back" didn't arrive (the leader had already closed) was left behind.
+- **An old death no longer follows a character through restarts.** The "died — nothing walks until you start it"
+  hold is only carried over a restart within the hour, and fighting again since the death clears it.
+- **A follower keeps asking to be taken back.** If it can't go to its leader, it asks the leader to come back for
+  it (once a minute); after 5 minutes it says so but keeps asking, for up to half an hour, instead of giving up.
+
 ## 0.8.246
 - **The round line shows the fight's total.** With Settings → Combat → "Show my damage at the end of each round" on,
   the "» Round:" line now ends with the whole fight's damage to the monster, and how much of its HP that is when the

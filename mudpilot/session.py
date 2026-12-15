@@ -111,6 +111,7 @@ class Session:
         self.combatlog = CombatLog(self)
         self.state.on_room.append(self.combatlog.on_room)
         self.state.on_exp.append(self.combatlog.on_exp)
+        self.state.on_exp.append(self._exp_after_death)
         self.state.on_spells.append(self._got_spells)
         self.state.on_located.append(lambda k: self.log(
             f"Location confirmed by '{self.settings.locate_cmd}': {k[0]}/{k[1]} {self.world.room(k).name}"))
@@ -1589,6 +1590,17 @@ class Session:
         self.send(f"join {js[0]}", from_bot=True)
         return True
 
+    REJOIN_GIVE_UP = 1800          # a follower keeps asking its leader to take it back for half an hour
+
+    def _exp_after_death(self, n):
+        """Killing things again since the death (following a party, fighting): it's alive and playing — the 'died,
+        nothing walks till you start it' hold is old news (12-14: a follower's death at 13:33 still held it after two
+        restarts at 16:53 and 17:59, so it never went looking for its leader and sat alone 35 minutes)."""
+        dh = getattr(self.bot, "dead_hold", 0)
+        if dh and n > 0 and time.time() - dh > 60 and not getattr(self.state, "dead", False):
+            self.bot.dead_hold = 0
+            self.log("Fighting again since the death — the death hold is off")
+
     def _rejoin_tick(self):
         """Back from a restart that stopped our leader (control.py): '/Leader @invite' every 15 s until we're in
         their party (players.py joins on their invite), then '/Leader @rego'. Gives up after 5 minutes."""
@@ -1657,17 +1669,30 @@ class Session:
             cb._ask_where(ld)
             cb.fetch["no_invite"] = True
             return
-        if now - rj["t"] > 300:
-            self._rejoin = None
+        if now - rj["t"] > 300 and not rj.get("said"):
+            # (12-14: it gave up here and sat alone 35 minutes — the leader had gone on without it. Say so once, keep
+            #  asking; the leader's @where / @comeback or an invite gets us back)
+            rj["said"] = True
             if rj.get("then"):
                 self.bot.resume = rj["then"]           # staying put: Rego (or @rego) carries on when you say
-                self.log(f"Staying put — not walking {rj['then']['path'].title} without {ld} (Rego carries on)")
-            self.log(f"{ld} didn't invite me back in 5 minutes — giving up (they're still stopped: @rego them)")
-            self.on_alert(f"{ld} didn't invite me back — they may still be stopped")
+                rj["then"] = None
+                self.log(f"Staying put — not walking on without {ld} (Rego carries on)")
+            self.log(f"{ld} hasn't invited me back in 5 minutes — still asking")
+            self.on_alert(f"{ld} hasn't invited me back yet — still asking")
+        if now - rj["t"] > self.REJOIN_GIVE_UP:
+            self._rejoin = None
+            self.log(f"{ld} didn't take me back in {self.REJOIN_GIVE_UP // 60} minutes — giving up")
             return
         if ld.lower() not in here:
-            return          # an invite only works in the same room: ask only when they're here (Buddy, dead in the
-                            # temple, asked Revolution every 15 s from a map away, 2026-10-30)
+            # an invite only works in the same room (Buddy, dead in the temple, asked Revolution every 15 s from a map
+            # away, 2026-10-30). Can't go to them (Hands off, a fresh death): ask them to come here, once a minute
+            if not can_walk and now - getattr(self, "_connected_at", now) > 6 and now - rj.get("cb_asked", 0) >= 60 \
+                    and not getattr(self.settings, "hands_off", False):
+                rj["cb_asked"] = now
+                rm = self.state.room
+                self.send(f"/{ld} @comeback" + (f" {rm[0]} {rm[1]}" if rm else ""), from_bot=True)
+                self.log(f"{ld} isn't here and I can't go to them — asked them to come back for me")
+            return
         if (not rj["tries"] or now - rj["asked"] >= 30) and now - getattr(self, "_connected_at", now) > 6:
             rj["asked"], rj["tries"] = now, rj["tries"] + 1
             self.send(f"/{ld} @invite", from_bot=True)

@@ -94,8 +94,16 @@ class ControlBox:
             # Dan, 2026-10-28: after a restart Miserable looped off without Buddy. Hold the loop and re-invite the
             # party we had, until they're back (up to comeback_wait_mins), instead of running solo.
             now_ = time.time()
-            s._regroup = {"names": party, "t": now_, "asked": 0,
-                          "until": now_ + float(s.settings.comeback_wait_mins or 5) * 60}
+            wait_ = float(s.settings.comeback_wait_mins or 5) * 60
+            s._regroup = {"names": party, "t": now_, "asked": 0, "until": now_ + wait_}
+            # (12-14: a member's '@stop until I'm back' was lost — we'd already closed — and another member's automatic
+            #  @rego walked the loop off without them. Everyone in the party we had counts as away for the restart: an
+            #  @rego from the party waits until they're following again, up to comeback_wait_mins)
+            cb = getattr(s, "comeback", None)
+            if cb is not None:
+                for n in party:
+                    cb.away[n.lower()] = now_ - max(0.0, cb.AWAY_SECS - wait_)
+                cb.restart_names = {n.lower() for n in party}
         self.resuming = {"title": r.get("title"), "loop": bool(r.get("loop")), "connect": bool(r.get("connected"))}
         rm = r.get("room")
         if isinstance(rm, list) and len(rm) == 2 and all(isinstance(x, int) for x in rm) and getattr(s, "state", None):
@@ -456,7 +464,9 @@ class ControlBox:
              "title": mp.title if mp else None, "path_file": os.path.basename(mp.filename) if mp else None,
              "goto": list(goto) if goto else None,
              "stopped_goto": list(stopped_goto) if stopped_goto else None,
-             "died": getattr(bot, "dead_hold", 0) or 0,
+             # (12-14: a 13:33 death was carried through every restart after — only one that's still fresh)
+             "died": (getattr(bot, "dead_hold", 0) or 0) if time.time() - (getattr(bot, "dead_hold", 0) or 0) < 3600
+             else 0,
              "party": list(getattr(s, "_reinvite", None) or []),
              # walking a loop of our own (or a Go to on the way to one) means we're not following anybody, whatever
              # party we were in last — a follower's walking is its leader's. Dan, 2026-11-10: Buddy left

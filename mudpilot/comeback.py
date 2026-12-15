@@ -318,6 +318,8 @@ class Comeback:
             # says, and with it off nothing ever let it go, so the leader stood there for good)
             self.away.pop(mj.group(1).lower(), None)   # back with us: the restart's over
             rw = self.rego_when_back
+            if not any(self.stepped_away(n) for n in list(self.away)):
+                self.restart_names = None
             if rw and not any(self.stepped_away(n) for n in list(self.away)):
                 self.rego_when_back = None
                 if time.time() - rw[1] < self.AWAY_SECS and not self.s.bot.walking:
@@ -867,6 +869,15 @@ class Comeback:
         if any(self.stepped_away(n) for n in list(self.away)):
             return
         self.rego_when_back = None
+        rn = getattr(self, "restart_names", None)
+        if rn:
+            self.restart_names = None
+            gone = [n.capitalize() for n in rn if n not in party]
+            if gone and not b.walking:
+                self.s.log(f"Comeback: {', '.join(gone)} didn't come back after the restart in "
+                           f"{float(self.cfg.comeback_wait_mins or 5):g} min — carrying on ({rw[0]}'s @rego)")
+                b.rego()
+                return
         if now - rw[1] >= self.AWAY_SECS:
             self.s.log(f"Comeback: dropped {rw[0]}'s @rego — held {int(self.AWAY_SECS // 60)} min and not everyone "
                        f"came back")
