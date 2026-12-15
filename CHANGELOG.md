@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.254
+- **Bosses with a respawn timer: the big spell only if it out-hits your melee.** Since 0.8.251 a character with no
+  attack spells set cast its hardest spell at any timed boss. For a fighter-type class that could be a weak spell
+  (acid jet at ~80 a round instead of ~200 from melee) and it cost a fight. Now it only casts when the spell does
+  more a round than your own melee has been doing; before your rounds are known, only full casters use it.
+- **Round line: bow hits count against the monster.** "You loose an arrow and strike X" was counted as a round
+  against "arrow", so its damage was missing from the monster's running total.
+- **Round line: the killing round says "dead".** It used to show a share of MME's HP (like "477 / 800 (60%)") even
+  though the monster had died — it had been hurt earlier, or MME's figure is high.
+
 ## 0.8.253
 - **The leader checks the party before moving on.** A member who just joined or came back in was counted as full HP
   until the next `par`, so the leader could walk on a second after someone rejoined at 12% HP. Now the leader reads

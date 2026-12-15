@@ -36,6 +36,21 @@ g.ma = 5
 casts.clear()
 b._boss_big_spell((rec["name"], rec), rec, "chimera", 1, False)
 check(f"out of mana for it: a cheaper one that hurts it, or melee ({casts})", not casts or casts[0][0].lower() != "gstk")
+g.ma = 131
+# (0.8.254, player report: a ranger with no attack spells cast acid jet at a timed boss instead of its ~200-a-round melee)
+class _CL: my_rounds, my_round_avg = 20, 2000.0
+s.combatlog, cl0 = _CL(), getattr(s, "combatlog", None)
+casts.clear()
+check(f"melee out-hits every spell it knows: melee ({casts})", not b._boss_big_spell((rec["name"], rec), rec, "chimera", 1, False))
+_CL.my_round_avg = 20.0
+check("…the spell out-hits melee: the spell", b._boss_big_spell((rec["name"], rec), rec, "chimera", 1, False))
+_CL.my_rounds = 0
+st.char_class = g.char_class = "Ranger"
+casts.clear()
+check(f"a hybrid with no melee rounds seen yet: melee, not a guess ({casts})",
+      not b._boss_big_spell((rec["name"], rec), rec, "chimera", 1, False))
+st.char_class = g.char_class = "Priest"
+s.combatlog = cl0
 st.monster_spells = {"chimera": {"spell": "disr", "variants": False}}
 check("your own pick for it wins (Game Data → Monsters)", b.monster_spell(rec) == "disr")
 st.monster_spells = {}

@@ -67,7 +67,7 @@ cl._close_round()
 cl.feed_line(f"You slash the {nm.lower()} for 70 damage!")
 cl.on_exp(500)                                   # it died
 note = cl.round_note(time.time() + 0.6)
-check(f"the killing round still shows its total ({note})", f" · 294 / {hp:,}" in (note or ""))
+check(f"the killing round still shows its total, as dead ({note})", " · 294 total to " in (note or "") and "dead" in note)
 cl._close_round()
 cl.feed_line(f"You slash the {nm.lower()} for 30 damage!")
 note = cl.round_note(time.time() + 0.6)

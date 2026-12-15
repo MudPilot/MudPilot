@@ -28,7 +28,7 @@ check("round closed by *Combat Off*", cl._round is None)
 # (12-12, 0.8.227.104 report: "printing too late for killing rounds" — a round *Combat Off* closed is over: no
 #  half-second wait, and the session shows it right under the *Combat Off* line, before the look in the same burst)
 s._round_note(now)
-check(f"the killing round gets its line ({shown})", shown == ["» Round: 100 damage · 1 hit (1 crit) · took 3"])
+check(f"the killing round gets its line ({shown})", len(shown) == 1 and shown[0].startswith("» Round: 100 damage · 1 hit (1 crit) · took 3"))
 s._round_note(now + 1.0)
 check("only once", len(shown) == 1)
 
@@ -39,7 +39,7 @@ cl._round["last"] -= 1
 s._round_note(time.time())
 cl.feed_line("*Combat Off*")
 s._round_note(time.time() + 0.6)
-check(f"no repeat after Combat Off ({shown})", shown == ["» Round: 50 damage · 1 hit"])
+check(f"no repeat after Combat Off ({shown})", len(shown) == 1 and shown[0].startswith("» Round: 50 damage · 1 hit"))
 
 # a closed round left unshown (setting was off) doesn't pop up much later
 shown.clear()

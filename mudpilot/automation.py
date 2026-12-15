@@ -6506,6 +6506,14 @@ class Automation:
         if not got or float(got[2] or 0) <= 0:
             return False
         sp, _rated, eff, ratio, _src = got
+        # (0.8.254, player report: a level-50 ranger with no attack spells set cast acid jet — ~80 a round — at the
+        #  deranged priest instead of its ~200-a-round melee, and died.) Only when the spell out-hits your own melee:
+        #  what your rounds have really done this session, else (nothing seen yet) only a full caster
+        if not (self._caster_only() or self._no_melee(rec)):
+            cl = getattr(self.s, "combatlog", None)
+            seen = float(getattr(cl, "my_round_avg", 0.0) or 0.0) if getattr(cl, "my_rounds", 0) >= 10 else 0.0
+            if (seen and float(eff) < seen) or (not seen and not self.s.full_caster()):
+                return False
         kind = spell_kind(sp) or "single"
         self._cast_pick(sp, eff, ratio, "hardest-hitting: a boss with a respawn timer", mob, rec,
                         "" if kind != "single" else tgt, n)

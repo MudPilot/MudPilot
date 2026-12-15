@@ -20,6 +20,9 @@ _ART = r"(?:the |an? |some )?"
 # "You slash the orc for 12 damage!" · "You critically slash…" · "You surprise the orc and stab it for 300 damage!"
 MY_HIT_RE = re.compile(r"^You (critically |surprise )?(?!gain\b|lose\b)([a-z][a-z'-]*(?: at)?) " + _ART +
                        r"(.+?)(?: (?:with|and) [^!]*?)? for (\d+) damage!", re.I)
+# "You loose an arrow and strike deranged priest for 27 damage!" (a bow: the target follows 'and <verb>')
+AND_HIT_RE = re.compile(r"^You (?:critically |surprise )?[a-z'-]+ (?:an? |the |some )?[a-z' -]+? and [a-z'-]+ " + _ART +
+                        r"(.+?) for \d+ damage!", re.I)
 # "Your flaming magma blast strikes large giant scorpion for 64 damage!"
 MY_SPELL_RE = re.compile(r"^Your (.+?) (?:strikes|hits|burns|blasts|engulfs|freezes|shocks|sears|smites|"
                          r"envelops|lashes|crushes|pierces|batters|withers|rends|scorches|"
@@ -174,9 +177,9 @@ class CombatLog:
         out = f"» Round: {r['done']} damage" + (" · " + ", ".join(bits) if bits else "")
         if r["taken"]:
             out += f" · took {r['taken']}"
-        return out + self._total_note(r.get("mon"))
+        return out + self._total_note(r.get("mon"), r)
 
-    def _total_note(self, mon) -> str:
+    def _total_note(self, mon, r=None) -> str:
         """(A player's ask, 12-14 — as MegaMUD's summary: "can see how close a boss is to dead after a few rounds")
         the whole fight's damage to this monster, the party's too when their hits show, and of its HP if MME knows it."""
         if not mon:
@@ -189,6 +192,11 @@ class CombatLog:
         rec = self.s.world.identify_monster(k) if getattr(self.s.world, "loaded", True) else None
         hp = int((rec or {}).get("hp") or 0)
         nm = (rec or {}).get("name") or mon
+        if r is not None and r.get("killed") == k:
+            # (0.8.254, player report: "477 / 800 (60%)" on the line where it died — it had been hurt before we came
+            #  in, or MME's HP is high. Dead is dead: no percentage)
+            s = f" · {tot:,} total to {nm} — dead"
+            return s + (f" (yours {mine:,})" if party else "")
         s = f" · {tot:,}" + (f" / {hp:,} ({min(100, round(100 * tot / hp))}%)" if hp > 0 else "") + f" total to {nm}"
         if party:
             s += f" (yours {mine:,})"
@@ -217,6 +225,9 @@ class CombatLog:
         m = MY_HIT_RE.match(t)
         if m and not t.lower().startswith(("you gain", "you lose", "you cast")):
             mon, dmg = m.group(3), int(m.group(4))
+            ma = AND_HIT_RE.match(t)
+            if ma and not re.match(r"(?:it|him|her|them)$", ma.group(1), re.I):
+                mon = ma.group(1)       # "You loose an arrow and strike deranged priest" — the priest, not "arrow"
             mm = self._mob(mon)
             self._dealt(mon, dmg)
             mm["hits"] += 1
@@ -335,6 +346,9 @@ class CombatLog:
         if rec:
             name = rec["name"].lower()
         self._mob(name)["kills"] += 1
+        r_ = self._round or self._note_round
+        if r_ is not None:
+            r_["killed"] = name          # its round line says dead, not a share of MME's HP
         self._load()
         d = self.drops.setdefault(name, {"kills": 0, "items": {}})
         d["kills"] += 1
