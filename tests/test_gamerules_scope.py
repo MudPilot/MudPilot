@@ -17,7 +17,7 @@ dime = config.Settings(); dime.save = lambda: None; dime.board = "Stock"
 tommy = config.Settings(); tommy.save = lambda: None; tommy.board = "Stock"
 para = config.Settings(); para.save = lambda: None; para.board = "Paradigm"
 GR.RECHECK = 0
-check("nothing shared: own rules as before", GR.eff(dime, "item_rules") == [] and GR.eff(dime, "monster_order") == {})
+check("nothing shared: own rules as before", GR.eff(dime, "item_rules") == [] and GR.eff(dime, "monster_order") == {"small gibbering horror": "first"})   # (shipped default)
 GR.set_layer(dime, "char", "item_rules", ["diamond: get"])
 GR.set_layer(dime, "all", "monster_order", {"nanati sorceress": "first"})
 check("Dimebag collects diamonds", "diamond: get" in GR.eff(dime, "item_rules"))

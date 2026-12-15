@@ -984,12 +984,15 @@ class Extras:
         now = time.time()
         # (report 12-13: a mana floor for party blesses — blank/0 = the same as your own blesses')
         floor = int(getattr(cfg, "party_bless_min_mana_pct", 0) or getattr(cfg, "bless_min_mana_pct", 25) or 0)
-        if st.max_ma and floor and st.ma_pct() < floor:
-            self.b.status = f"Party bless: holding — mana below {floor}%"
-            return False
+        held = None
         for pb in cfg.party_blesses:
             cast = (pb.get("cast") or "").strip()
             if not cast or not pb.get("enabled", True):
+                continue
+            own = pb.get("min_mana_pct")                 # (this slot's own Min MA % wins — Dan, 12-15)
+            fl_ = int(own or 0) if own is not None else floor
+            if st.max_ma and fl_ and st.ma_pct() < fl_:
+                held = fl_ if held is None else min(held, fl_)
                 continue
             secs = int(pb.get("secs") or 0)
             if not secs:
@@ -1010,6 +1013,8 @@ class Extras:
                     self.b.status = f"Party bless: {cmd}"
                     self.send(cmd)
                     return True
+        if held is not None:
+            self.b.status = f"Party bless: holding — mana below {held}%"
         return False
 
     def wait_for_party(self) -> bool:

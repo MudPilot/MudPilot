@@ -526,6 +526,8 @@ class Settings:
     heal_pct: int = 50
     major_heal_cmd: str = ""            # major heal, cast below major_heal_pct
     major_heal_pct: int = 35
+    greater_heal_cmd: str = ""          # a third, bigger heal (e.g. grhe), cast below greater_heal_pct (Dan, 12-15)
+    greater_heal_pct: int = 0
     heal_min_ma_fight: int = 0          # heal in a fight only while mana is at or above this % (0 = any mana)
     heal_min_ma_rest: int = 0           # out of a fight (resting, walking) only at or above this % (0 = any mana)
     party_heal_ma_same: bool = True     # party heals use the two lines above (Dan, 2026-12-09)…
@@ -572,6 +574,8 @@ class Settings:
     party_priority_bonus: int = 15      # priority players count as this many % lower
     party_major_cmd: str = ""           # major heal for party members ({name}); below party_major_pct
     party_major_pct: int = 50
+    party_greater_cmd: str = ""         # a third, bigger heal for party members ({name}); below party_greater_pct
+    party_greater_pct: int = 0
     party_area_cmd: str = ""            # area heal when party_area_count members are below party_area_pct
     party_area_count: int = 3
     party_area_pct: int = 80
@@ -658,6 +662,7 @@ class Settings:
     bs_max_mobs: int = 0                 # …only with this many monsters in the room or fewer (0 = any number)
     bs_remove_shield: bool = False       # take the off-hand item off for the backstab, back on after
     bs_run_on_fail: bool = False         # a backstab that started the fight but didn't land: run
+    bs_smart: bool = False               # (Dan, 12-15) skip the backstab on monsters it hardly ever lands on (learned)
     bs_weapon_for_spells: bool = True    # still holding the backstab blade when an attack spell goes out: normal weapon first
     backstab_weapon: str = ""            # wield this for a backstab…
     main_weapon: str = ""                # …and this again after (blank = what you had)         # open the main window maximised, after the loading screen
@@ -841,6 +846,7 @@ class Settings:
     danger_opener_pct: int = 50           # dangerous = expected damage ≥ this % of your current HP…
     danger_opener_mobs: int = 3           # …or this many monsters (0 = ignore), or a boss
     danger_big_spells: bool = True        # dangerous fight: hardest-hitting spells, mana throttle off
+    boss_big_spell: bool = True           # a boss with a respawn timer: the hardest-hitting spell you know (12-14)
     danger_check: bool = True             # before a lair: rest up if a full spawn could hurt too much
     danger_stop: bool = False             # …and stop the loop if even full HP isn't enough
     lair_pace: bool = True                # rest while the next lair refills instead of walking in on it empty

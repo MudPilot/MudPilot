@@ -160,7 +160,8 @@ class Timeline:
         hp_start = next((h[1] for h in hp if fight_t and h[0] >= fight_t), hp[0][1] if hp else None)
         sent = [(t, c) for t, c in self.sent if t >= t0]
         heals = [c for _t, c in sent if (cfg.heal_cmd and c.startswith(cfg.heal_cmd)) or
-                 (cfg.major_heal_cmd and c.startswith(cfg.major_heal_cmd))]
+                 (cfg.major_heal_cmd and c.startswith(cfg.major_heal_cmd)) or
+                 (getattr(cfg, "greater_heal_cmd", "") and c.startswith(cfg.greater_heal_cmd))]
         low_seen = min((h[1] for h in hp), default=None)
         tips = []
         if hp_start is not None and hp_start / max_hp < 0.7:

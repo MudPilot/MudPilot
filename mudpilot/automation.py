@@ -2193,6 +2193,44 @@ class Automation:
     SNEAK_FAIL_TRIES, SNEAK_REST_SECS = 3, 300
     BOAT_RE = re.compile(r"\b(?:raft|skiff|canoe|punt)s?\b", re.I)
 
+    SNEAK_ROUND_MAX = 8.0
+
+    def _sneak_round_wait(self, now) -> bool:
+        """Swung at lately (Dan, 12-14: "go ahead and try to sneak... If it can't, wait til the round passes and try
+        again"): send 'sn' and wait for its answer before stepping — with no swing it goes with the move as always. The
+        game says "You may not sneak right now!" while the round we were swung in lasts: hold until it turns, then try
+        once more (a second no walks on, note_line). Running past an umber hulk, 'sn' went with the move into the next
+        room, the no came after we'd left, and regen rooms two apart went by unsneaked. At most 8 s."""
+        st, cfg = self.st, self.cfg
+        if st.view and st.view.monsters:
+            return False
+        nsa = float(getattr(self, "_no_sneak_at", 0) or 0)
+        if nsa and now - nsa < self.SNEAK_ROUND_MAX and getattr(self, "_sneak_retry_room", None) == st.room:
+            clock = getattr(self.s, "clock", None)
+            try:
+                same = clock.same_round(nsa, now - 0.3) if clock is not None else None
+            except Exception:
+                same = None
+            period = float(getattr(clock, "period", 5.0) or 5.0)
+            if same if same is not None else now - nsa < period + 0.3:
+                if self.ready("sneak_round_say", 10):
+                    self.log("Can't sneak yet (swung at this round) — waiting for the round to pass, then trying again")
+                self.status = "Waiting for the round to clear to sneak"
+                return True
+        att = float(getattr(self, "_attacked_at", 0) or 0)
+        if not att or now - att >= self.SNEAK_ROUND_MAX:
+            return False
+        ask = getattr(self, "_sn_ask", None)
+        if ask and ask[0] == st.room and ask[2] == att:
+            if now - ask[1] < 2.5:
+                self.status = "Sneaking — waiting for the answer"
+                return True                          # its answer: sneaking (go), or "may not" (the wait above)
+            return False                             # no answer: on as usual
+        self.send(cfg.sneak_cmd)
+        self._sn_ask = (st.room, now, att)
+        self.status = "Sneaking — waiting for the answer"
+        return True
+
     def _sneak_hopeless(self) -> bool:
         """0.8.227.5 (Dan: "rafts are huge -stealth and pretty much make it impossible to sneak unless you're a sneaking
         class and have done the perfect stealth quest... MudPilot just attempts to sneak over and over and never moves
@@ -5637,6 +5675,8 @@ class Automation:
                 ov = None         # a single-target pick for this monster: a crowded room still gets the area spell
         if ov and not self.spell_ok(self.s.spellbook.find(ov), n_mobs) and self.s.spellbook.find(ov):
             ov = None             # its switch is off (Cast for a single-target spell, Nuke for an area one)
+        if ov is None and nuke and rec and self._boss_big_spell(mob, rec, tgt, len(mobs), aoe_no):
+            return
         if ov is not None and nuke:
             if self._cast_override(ov, mob, rec, tgt, len(mobs)):
                 return
@@ -5837,6 +5877,7 @@ class Automation:
             ac_ = getattr(self, "_attack_cmd", None)
             if getattr(self, "_bs_try", None) and ac_ and self.BS_RE.match(ac_[0]):
                 self._bs_wait = time.time()              # the backstab started the fight: did it land?
+                self._bs_count(mob[0], landed=False)
             self._bs_try = None                          # (the backstab — or the attack — got the fight going)
             bw = getattr(self, "_bs_wait", None)
             if bw and time.time() - bw > self._bs_land_secs():
@@ -5944,6 +5985,8 @@ class Automation:
         tried = getattr(self, "_bs_try", None)
         if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
             return plain
+        if self._bs_hopeless(tgt):
+            return plain
         st = self.st
         if not st.sneaking and (getattr(st, "hidden_room", None) is None or st.hidden_room != st.room):
             # 12-12, a ranger's reports: 'bs' went out right after another kill / with the monster already swinging
@@ -5954,6 +5997,86 @@ class Automation:
         if not self.PLAIN_ATTACK_RE.match(plain + " "):
             self._bs_follow = (plain, time.time())   # bash / smash / jumpkick… once the backstab's in
         return bs
+
+    # ---- smart backstab (Dan, 12-15: "It skips bs'ing monsters that it wont hit anyway. Some of them have real high
+    #      perception and are almost impossible to backstab") — off by default (Settings → Combat)
+    BS_SMART_TRIES = 5          # backstabs that started a fight before it judges a monster
+    BS_SMART_RATE = 0.2         # landing fewer than this: skipped
+    BS_SMART_RETRY = 15         # …but every this-many skips it tries once more (stealth goes up with levels)
+
+    def _bs_file(self):
+        from . import config as _cfgmod
+        return os.path.join(_cfgmod.DATA_DIR, "bs_stats.json")
+
+    def _bs_stats(self) -> dict:
+        d = getattr(self, "_bs_stats_d", None)
+        if d is None:
+            import json
+            try:
+                with open(self._bs_file(), encoding="utf-8") as f:
+                    d = json.load(f)
+            except (OSError, ValueError):
+                d = {}
+            self._bs_stats_d = d
+        me = (self.cfg.my_name or "me").lower()
+        return d.setdefault(me, {})
+
+    def _bs_save(self):
+        import json
+        try:
+            tmp = self._bs_file() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self._bs_stats_d, f, indent=1)
+            os.replace(tmp, self._bs_file())
+        except OSError:
+            pass
+
+    def _bs_count(self, name, landed: bool):
+        """A backstab that started a fight (landed=False, counted as a try) or its "You surprise…" (landed=True)."""
+        st_ = self._bs_stats()
+        if landed:
+            name = getattr(self, "_bs_counted", None)
+            if not name:
+                return
+            self._bs_counted = None
+            rec = st_.setdefault(name, [0, 0, 0])
+            rec[1] = min(rec[0], rec[1] + 1)
+        else:
+            name = re.sub(r"\s+", " ", str(name or "")).strip().lower()
+            if not name:
+                return
+            rec = st_.setdefault(name, [0, 0, 0])
+            rec[0] += 1
+            self._bs_counted, self._bs_counted_at = name, time.time()
+        self._bs_save()
+
+    def _bs_hopeless(self, tgt: str) -> bool:
+        """Smart backstab on, and this monster dodges nearly every backstab: open with the melee command instead."""
+        if not getattr(self.cfg, "bs_smart", False):
+            return False
+        v_ = self.st.view
+        names = [m[0] for m in (v_.monsters if v_ else [])]
+        t = (tgt or "").lower()
+        name = next((n.lower() for n in names if t and (n.lower() == t or t in n.lower().split())), None) \
+            or (names[0].lower() if len(names) == 1 else None)
+        if not name:
+            return False
+        st_ = self._bs_stats()
+        rec = st_.get(name)
+        if not rec or rec[0] < self.BS_SMART_TRIES or rec[1] >= self.BS_SMART_RATE * rec[0]:
+            return False
+        while len(rec) < 3:
+            rec.append(0)
+        rec[2] += 1
+        if rec[2] >= self.BS_SMART_RETRY:
+            rec[2] = 0
+            self._bs_save()
+            self.log(f"Smart backstab: trying {name} again ({rec[1]} of {rec[0]} landed so far)")
+            return False
+        self._bs_save()
+        if self.ready(f"bs_skip_{name}", 300):
+            self.log(f"Smart backstab: not backstabbing {name} — only {rec[1]} of {rec[0]} landed")
+        return True
 
     def _bs_rearm_tick(self, now):
         """(12-12, Dan: "ideally the bs weapon gets eq'd soon as the last fight ended before it even leaves the
@@ -6310,6 +6433,35 @@ class Automation:
             self._aoe_said = (st.room, why)
             self.log(f"No area spells: {why}")
         return why
+
+    def _boss_big_spell(self, mob, rec, tgt, n, aoe_no) -> bool:
+        """A boss with a respawn timer (MME's regen time): the hardest-hitting spell you know that can hurt it, with
+        no setup — even with no attack spells set (Dan, 12-14: "for easy setup for any boss with a regen timer to just
+        always use the hardest hitting spell" — a priest who melees everything swung at chimera and wraithlord when
+        godstrike hurts them). Your own pick for it in Game Data → Monsters still wins (checked before this). Mana
+        kept back for heals (Min mana for combat spells) still is: what's over it picks the spell."""
+        cfg, st = self.cfg, self.st
+        if not getattr(cfg, "boss_big_spell", True) or not float(rec.get("regen_h") or 0) > 0:
+            return False
+        from .spells import spell_kind
+        sb = self.s.spellbook
+        cands = [sp for sp in self.s.spell_candidates(all_known=True)
+                 if sp.get("Number") not in sb.refused and self.spell_ok(sp, n) and not sb.useless(rec, sp)
+                 and not (aoe_no and spell_kind(sp) not in (None, "single"))]
+        if not cands:
+            return False
+        avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
+        # (rated as your attack list is: its resists and what casts have shown — not the raw numbers, which had
+        #  magma blast over comet on the hanging tree)
+        got = sb.choose([sp.get("Short") for sp in cands if sp.get("Short")], rec, st.level or cfg.char_level, avail,
+                        0.0, self.spellcasting(), cfg.spell_dmg_bonus)
+        if not got or float(got[2] or 0) <= 0:
+            return False
+        sp, _rated, eff, ratio, _src = got
+        kind = spell_kind(sp) or "single"
+        self._cast_pick(sp, eff, ratio, "hardest-hitting: a boss with a respawn timer", mob, rec,
+                        "" if kind != "single" else tgt, n)
+        return True
 
     def monster_spell(self, rec):
         """Your per-monster pick: None = automatic, "" = melee only, else a spell's short name."""
@@ -6959,8 +7111,28 @@ class Automation:
             return                                # (a stock board that does have quest flags — Omni — still counts)
         if from_bot and re.match(r"^\s*(?:drop|put)\b", cmd or "", re.I):
             return                                # MudPilot's own junk drops / stashing, not a quest step
+        if from_bot and not getattr(getattr(self.s, "remote", None), "_in_do", False) and \
+                not re.match(r"^\s*(?:say|ask)\b", cmd or "", re.I):
+            # (Dan, 12-14: "miserable on omni still uses abil a lot... it shouldn't, or at least shouldn't hardly
+            #  ever" — every one was after something MudPilot did itself: 'search e' for a hidden exit, a route's
+            #  'touch rod barrier' / 'pull lever', 'drop log' stashing the raft, 'give log to dimebag', 'use potion
+            #  of levitation'. Its own walking and errands aren't quest steps; what you type is, and what a leader
+            #  has you do (@do), and talking to someone ('ask sphinx stars'). A way on behind a quest flag still
+            #  re-reads — that's set where it's walked)
+            return
+        if self._party_give(cmd):
+            return                                # handing a party member something isn't a quest step
         if self.QUEST_CMD_RE.match(cmd or "") and not self._spell_at_monster(cmd) and not self._routine_cmd(cmd):
             self._quest_poke = time.time()            # (12-11: no 'quest watch' on the followers any more)
+
+    def _party_give(self, cmd) -> bool:
+        """'give 50 gold Tommy' / 'give log to dimeb': to a party member or another player here, not to an NPC."""
+        m = re.match(r"^\s*give\s+.+?\s+(?:to\s+)?(\w+)\s*$", cmd or "", re.I)
+        if not m:
+            return False
+        w = m.group(1).lower()
+        names = set(self.st.party or {}) | set(getattr(getattr(self.st, "view", None), "players", None) or [])
+        return len(w) >= 3 and any((n or "").split()[0].lower().startswith(w) for n in names if (n or "").split())
 
     def _routine_cmd(self, cmd) -> bool:
         """Auto-search's bare 'search' in every room and 'use <weapon>' (a bless off something worn or wielded) are
@@ -8523,7 +8695,17 @@ class Automation:
                 self.__dict__.setdefault("_buff_failed", {})[k] = time.time()
                 self._buff_off[k] = True
         if low.startswith("you may not sneak right now"):
-            self._no_sneak_room = st.room             # move on without sneaking here, don't spam 'sn'
+            if (st.view and st.view.monsters) or (getattr(self, "_sneak_retry_room", None) == st.room and
+                                                   time.time() - getattr(self, "_no_sneak_at", 0) < self.SNEAK_ROUND_MAX):
+                self._no_sneak_room = st.room         # move on without sneaking here, don't spam 'sn'
+                self._no_sneak_seq = st.view_seq      # (this visit: the next lap through it sneaks again)
+            else:
+                # nothing here: it's the round we were swung in (12-14: swung at running past an umber hulk, 'sn' in
+                # the next room before the round fired, "You may not sneak right now!", and on unsneaked — regen rooms
+                # two apart went by without sneaking). Wait for a round with no swings, then sneak once more
+                self._no_sneak_at = time.time()
+                self._sneak_retry_room = st.room
+                self._sn_ask = None                   # (after the round: ask again, and wait for that answer too)
         self.x.note_line(text)
         if self.HURT_HINT_RE.search(low) and not low.startswith("you cast ") and "healing" not in low:
             # (Dan, 2026-12-09: Revolution's own "You cast greater mend on Revolution, healing 44 damage!" read as
@@ -8584,6 +8766,8 @@ class Automation:
             self._bs_two = getattr(self, "_bs_two", set()) | {self.cfg.backstab_weapon.lower()}
             self._bs_back = None                          # nothing changed hands: nothing to put back
         if low.startswith("you surprise"):
+            if getattr(self, "_bs_wait", None) or time.time() - getattr(self, "_bs_counted_at", 0) < 15:
+                self._bs_count(None, landed=True)
             self._bs_wait = None                          # the backstab landed
             self._bs_landed_at = time.time()
         elif "*combat off*" in low:
@@ -9927,14 +10111,16 @@ class Automation:
         if st.max_hp:
             hp = st.hp_pct()
             b = bonus if me in pri else 0
-            if not mana_ok(hp):
-                pass
-            elif cfg.major_heal_cmd and hp < cfg.major_heal_pct and afford(cfg.major_heal_cmd):
-                mine = (hp - b, None, cfg.major_heal_cmd)
-            elif cfg.heal_cmd and hp < cfg.heal_pct and afford(cfg.heal_cmd):
-                mine = (hp - b, None, cfg.heal_cmd)
-            broke = not mine and mana_ok(hp) and bool((cfg.major_heal_cmd and hp < cfg.major_heal_pct) or
-                                      (cfg.heal_cmd and hp < cfg.heal_pct))
+            # the biggest heal the HP calls for that you can pay for (Dan, 12-15: "mihe works good for 80-100, mahe
+            # for 70-80 and grhe below 70%" — a third, greater heal), else the next one down
+            tiers = [(c, p) for c, p in ((getattr(cfg, "greater_heal_cmd", ""), getattr(cfg, "greater_heal_pct", 0)),
+                                         (cfg.major_heal_cmd, cfg.major_heal_pct), (cfg.heal_cmd, cfg.heal_pct))
+                     if c and hp < (p or 0)]
+            if mana_ok(hp):
+                c_ = next((c for c, _p in tiers if afford(c)), None)
+                if c_:
+                    mine = (hp - b, None, c_)
+            broke = not mine and mana_ok(hp) and bool(tiers)
             if mine and cfg.smart_rest and not st.in_combat and hp >= int(cfg.smart_rest_safe_hp or 0) \
                     and not self.attackable():
                 # smart resting: out of a fight and out of the danger zone, a heal goes out only when it's the
@@ -9971,15 +10157,19 @@ class Automation:
                 minor = (cfg.party_heal_cmd or "").strip() or (f"{cfg.heal_cmd} {{name}}" if cfg.heal_cmd else "")
                 if not party_mana_ok(hp):
                     continue
-                if cfg.party_major_cmd and hp < cfg.party_major_pct + b and afford(cfg.party_major_cmd):
-                    cands.append((hp - b, name, cfg.party_major_cmd))
-                elif minor and hp < cfg.party_heal_pct + b and afford(minor):
-                    cands.append((hp - b, name, minor))
+                ptiers = [(c, p) for c, p in ((getattr(cfg, "party_greater_cmd", ""),
+                                               getattr(cfg, "party_greater_pct", 0)),
+                                              (cfg.party_major_cmd, cfg.party_major_pct), (minor, cfg.party_heal_pct))
+                          if c and hp < (p or 0) + b]
+                c_ = next((c for c, _p in ptiers if afford(c)), None)
+                if c_:
+                    cands.append((hp - b, name, c_))
             if st.max_hp and st.hp_pct() < cfg.party_area_pct:
                 hurt += 1
         # area heal
         if cfg.party_heal and cfg.party_area_cmd and hurt >= max(2, cfg.party_area_count) and                 (not pma_low or any(c[0] < 30 for c in cands)):
-            major_needed = any(c[2] in (cfg.party_major_cmd, cfg.major_heal_cmd) for c in cands if c[2])
+            major_needed = any(c[2] in (cfg.party_major_cmd, cfg.major_heal_cmd, getattr(cfg, "greater_heal_cmd", ""),
+                                        getattr(cfg, "party_greater_cmd", "")) for c in cands if c[2])
             if cfg.area_over_major or not major_needed:
                 if self.slot_free() and self.ready("heal", 3):
                     self.status = f"Area heal ({hurt} hurt)"
@@ -9992,7 +10182,8 @@ class Automation:
                 return False
         # nobody can heal you? ask for it
         if not mine and cfg.request_heal_pct and st.party and st.max_hp and st.hp_pct() < cfg.request_heal_pct \
-                and (broke or not (cfg.heal_cmd or cfg.major_heal_cmd)) and self.ready("reqheal", 20):
+                and (broke or not (cfg.heal_cmd or cfg.major_heal_cmd or getattr(cfg, "greater_heal_cmd", ""))) \
+                and self.ready("reqheal", 20):
             self.send(cfg.request_heal_cmd.replace("{hp}", str(int(st.hp_pct()))))
             return True
         if not cands or not self.slot_free():
@@ -10006,7 +10197,8 @@ class Automation:
         # unless it's urgent (a major heal), which goes now
         # (a major heal waits for the window too — only someone about to drop gets it at once)
         hp_now = st.hp_pct() if who is None else (st.party.get(who) or {}).get("hp", 100)
-        urgent = cmd in (cfg.major_heal_cmd, cfg.party_major_cmd) and bool(cmd) and hp_now < 30
+        urgent = cmd in (cfg.major_heal_cmd, cfg.party_major_cmd, getattr(cfg, "greater_heal_cmd", ""),
+                         getattr(cfg, "party_greater_cmd", "")) and bool(cmd) and hp_now < 30
         if st.in_combat and not urgent and not self.early_in_round():
             return False
         man = self.manual
@@ -11462,12 +11654,15 @@ class Automation:
         bs_on = bool(cfg.bs_attacks)          # (the box decides — a 'bs …' melee command alone isn't backstabs on)
         sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or bs_on or not dest_room or bool(dest_room.lair)
                                          or not st.party)) or bool(cfg.sneak_by)
-        if sneak_now and ((st.view and st.view.monsters) or getattr(self, "_no_sneak_room", None) == st.room):
+        if sneak_now and ((st.view and st.view.monsters) or (getattr(self, "_no_sneak_room", None) == st.room and
+                                                             getattr(self, "_no_sneak_seq", None) in (None, st.view_seq))):
             sneak_now = False      # the game won't let you sneak with monsters in the room (even peaceful ones)
         if sneak_now and self._sneak_hopeless():
             sneak_now = False
         if sneak_now and bs_on and not st.in_combat and not (st.view and st.view.monsters):
             self._bs_ready()                           # the backstab blade on before sneaking (gear changes end it)
+        if sneak_now and not st.sneaking and cfg.sneak_cmd and not st.in_combat and self._sneak_round_wait(now):
+            return
         if sneak_now and not st.sneaking and cfg.sneak_cmd and not st.in_combat:
             if cfg.dont_move_unless_sneaking:
                 if self.ready("sneak_wait", 2):

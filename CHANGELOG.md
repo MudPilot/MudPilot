@@ -2,6 +2,36 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.251
+- **Typing a bless name no longer casts half of it.** In Settings → Bless, each letter you typed went live at once,
+  so typing 'smit' cast 's' (a move south), 'sm' and 'smi' first. A bless slot now takes effect when you leave the
+  box, or once you've stopped typing for a moment with a spell name it knows. Party bless slots too.
+- **A mana floor for each bless slot.** Settings → Bless has a Min MA % box on every Bless spells and Party bless
+  slot: that bless only goes out above that mana (or Kai) %. Blank = the "Don't bless below MA %" line. For example,
+  keep tiger blank and give boar 90, so boar only runs while there's Kai to spare.
+- **A third heal.** Settings → Heal & rest has a Greater heal under Minor and Major, and the Party tab has a
+  Greater party heal too. The biggest heal whose HP line you're under goes out, for example mihe below 90, mahe
+  below 80, grhe below 70. If you can't afford it, the next one down goes instead. Blank = not used, as before.
+- **Smart backstab (off unless you tick it).** Settings → Combat → "Smart backstab" learns, per monster, how often
+  your backstab lands. A monster it lands on fewer than 1 time in 5 (after 5 tries) gets your melee attack
+  instead. Every 15th time it tries the backstab again, since your stealth improves as you level.
+
+## 0.8.250
+- **Sneaking again after a monster swings.** Right after being swung at (running past a monster), it sends sneak
+  and waits for the answer before stepping on. If the game says "You may not sneak right now!", it waits for the
+  round to pass and tries again; a second no walks on as before. Before, the sneak went out with the move, the
+  game's no came after it had left the room, and the next rooms went by unsneaked. A room it couldn't sneak in is
+  tried again the next time through.
+- **Bosses get your hardest-hitting spell, with no setup.** A monster with a respawn timer (MME's regen time) is
+  fought with the spell you know that does it the most damage, even if you have no attack spells set. Your own
+  spell for it in Game Data → Monsters still wins, and the mana you keep back for heals is still kept. Settings →
+  Combat → "Bosses with a respawn timer: always the hardest-hitting spell I know" turns it off.
+- **Small gibbering horrors first.** They're attacked before the bigger ones by default, so the room doesn't fill
+  up. Set it to Normal in Game Data → Monsters to undo.
+- **Far fewer 'abil' reads.** MudPilot's own walking and errands (searching for a hidden exit, a route's lever or
+  barrier, stashing the raft, handing the party gold or items, drinking a route's potion) no longer count as
+  possible quest steps. What you type, what a leader has you do (@do), and talking to someone still do.
+
 ## 0.8.249
 - **Sys goto's under any spelling.** A sys goto learned as you typed it ('kha') now counts for the one in Settings →
   Moving → Goto's ('khaz'), since the game takes either. Before, the typed one was never planned with, so a

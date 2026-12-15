@@ -30,6 +30,7 @@ st.attack_spells = mage; st.multi_spell = ""; st.char_level = 55; s.state.level 
 s.state.known_spells = st.known_spells = list(mage)
 st.spell_mana_reserve = 0; s.state.max_ma = 514
 st.spell_fallback_melee = True
+st.boss_big_spell = False            # (this is about the melee fallback; a timed boss gets its hardest spell - test_boss_big_spell_order)
 st.spell_min_pct = 100000                   # nothing rates over it: the case that swung at the tree
 b.x.may_cast_attack = lambda: True
 

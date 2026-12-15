@@ -110,7 +110,10 @@ def _rule_spec(ln) -> str:
 
 
 # Monsters MudPilot runs from unless you set them otherwise (Dan 12-14) — the lowest level: any rule of yours wins
-SHIPPED = {"monster_attitude": {"gigantic black ooze": "run"}}
+SHIPPED = {"monster_attitude": {"gigantic black ooze": "run"},
+           # (Dan, 12-14: "attack small gibbering horrors above regular ones so we dont end up with 6 monsters in
+           #  the room") — your own Game Data → Monsters order for it still wins ('normal' takes this away)
+           "monster_order": {"small gibbering horror": "first"}}
 
 
 def eff(cfg, field: str):

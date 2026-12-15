@@ -1322,6 +1322,9 @@ class App:
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "bs_run_on_fail", "Run if the backstab fails (it started the fight but didn't land)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._check(f, "bs_smart", "Smart backstab: skip monsters it hardly ever lands on (learned per monster — "
+                    "under 1 in 5 after 5 tries; tried again now and then)").grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "bs_weapon_for_spells", "Normal weapon back on before an attack spell (if still holding the "
                     "backstab weapon)").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "auto_weapon_swap", "Weapon can't hurt it (needs more magic)? Wield one I carry that can, then mine again after").grid(
@@ -1379,6 +1382,10 @@ class App:
         ttk.Spinbox(dg, from_=0, to=20, width=3, textvariable=self._var("danger_opener_mobs")).pack(side="left", padx=4)
         ttk.Label(dg, text="monsters, or a boss").pack(side="left")
         self._check(dg, "danger_big_spells", "…and use the hardest-hitting spells").pack(side="left", padx=12)
+        bb = ttk.Frame(f)
+        bb.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._check(bb, "boss_big_spell", "Bosses with a respawn timer: always the hardest-hitting spell I know "
+                                          "(unless set per monster in Game Data → Monsters)").pack(side="left")
         self._row(f, r, "Area spell", "multi_spell", kind="entry", width=12,
                   hint="blank = best area spell I know"); r += 1
         af = ttk.Frame(f)
@@ -2350,16 +2357,19 @@ class App:
         ttk.Label(hl, text="spell", style="Muted.TLabel").grid(row=0, column=1, sticky="w")
         ttk.Label(hl, text="below HP %", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
         for i, (lbl, k, pk) in enumerate((("Minor heal", "heal_cmd", "heal_pct"),
-                                          ("Major heal", "major_heal_cmd", "major_heal_pct")), start=1):
+                                          ("Major heal", "major_heal_cmd", "major_heal_pct"),
+                                          ("Greater heal", "greater_heal_cmd", "greater_heal_pct")), start=1):
             ttk.Label(hl, text=lbl).grid(row=i, column=0, sticky="w", pady=2, padx=(0, 8))
             ttk.Entry(hl, textvariable=self._var(k), width=10).grid(row=i, column=1, sticky="w", padx=(0, 6))
             ttk.Spinbox(hl, from_=1, to=100, width=5, textvariable=self._var(pk)).grid(row=i, column=2, sticky="w")
+        ttk.Label(hl, text="the biggest one under its line goes out (blank = not used)", style="Muted.TLabel").grid(
+            row=4, column=0, columnspan=4, sticky="w")
         mh = ttk.Frame(hl)
-        mh.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        mh.grid(row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ttk.Label(mh, text="Only heal when your mana is above (party: Party tab)", style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
         self._pct_row(mh, 1, "  in a fight, MA %", "heal_min_ma_fight", "ma")
         self._pct_row(mh, 2, "  resting / walking, MA %", "heal_min_ma_rest", "ma")
-        ttk.Label(hl, text="Party heals: Party tab.", style="Muted.TLabel").grid(row=4, column=0, columnspan=4,
+        ttk.Label(hl, text="Party heals: Party tab.", style="Muted.TLabel").grid(row=6, column=0, columnspan=4,
                                                                                  sticky="w", pady=(4, 0))
         ot = ttk.LabelFrame(f, text="Cures", padding=8)
         ot.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
@@ -2978,31 +2988,32 @@ class App:
         self._check(ph, "party_heal", "Heal the party (Heal button on)").grid(row=0, column=0, columnspan=4, sticky="w")
         ttk.Label(ph, text="spell", style="Muted.TLabel").grid(row=1, column=1, sticky="w")
         for i, (lbl, k, pk) in enumerate((("Minor", "party_heal_cmd", "party_heal_pct"),
-                                          ("Major", "party_major_cmd", "party_major_pct")), start=2):
+                                          ("Major", "party_major_cmd", "party_major_pct"),
+                                          ("Greater", "party_greater_cmd", "party_greater_pct")), start=2):
             ttk.Label(ph, text=lbl).grid(row=i, column=0, sticky="w", pady=2)
             ttk.Entry(ph, textvariable=self._var(k), width=12).grid(row=i, column=1, sticky="w", padx=4)
             ttk.Label(ph, text="at").grid(row=i, column=2)
             ttk.Spinbox(ph, from_=1, to=100, width=4, textvariable=self._var(pk)).grid(row=i, column=3, sticky="w")
             ttk.Label(ph, text="%").grid(row=i, column=4, sticky="w")
-        ttk.Label(ph, text="Area").grid(row=4, column=0, sticky="w", pady=2)
-        ttk.Entry(ph, textvariable=self._var("party_area_cmd"), width=12).grid(row=4, column=1, sticky="w", padx=4)
-        ttk.Label(ph, text="@").grid(row=4, column=2)
+        ttk.Label(ph, text="Area").grid(row=5, column=0, sticky="w", pady=2)
+        ttk.Entry(ph, textvariable=self._var("party_area_cmd"), width=12).grid(row=5, column=1, sticky="w", padx=4)
+        ttk.Label(ph, text="@").grid(row=5, column=2)
         ar = ttk.Frame(ph)
-        ar.grid(row=4, column=3, columnspan=3, sticky="w")
+        ar.grid(row=5, column=3, columnspan=3, sticky="w")
         ttk.Spinbox(ar, from_=2, to=9, width=3, textvariable=self._var("party_area_count")).pack(side="left")
         ttk.Label(ar, text=" < ").pack(side="left")
         ttk.Spinbox(ar, from_=1, to=100, width=4, textvariable=self._var("party_area_pct")).pack(side="left")
         ttk.Label(ar, text="%").pack(side="left")
-        ttk.Label(ph, text="Request healing at").grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 2))
-        ttk.Spinbox(ph, from_=0, to=100, width=4, textvariable=self._var("request_heal_pct")).grid(row=5, column=3, sticky="w")
-        ttk.Label(ph, text="% (0 = off)").grid(row=5, column=4, columnspan=2, sticky="w")
+        ttk.Label(ph, text="Request healing at").grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        ttk.Spinbox(ph, from_=0, to=100, width=4, textvariable=self._var("request_heal_pct")).grid(row=6, column=3, sticky="w")
+        ttk.Label(ph, text="% (0 = off)").grid(row=6, column=4, columnspan=2, sticky="w")
         # (Dan, 2026-12-09: "don't want to run out of mana healing someone when they can just rest … default should
         #  be what they set the heal/rest tab at but they should be able to be different also")
-        ttk.Label(ph, text="Only heal the party when your mana is above").grid(row=6, column=0, columnspan=6,
+        ttk.Label(ph, text="Only heal the party when your mana is above").grid(row=7, column=0, columnspan=6,
                                                                               sticky="w", pady=(6, 0))
         same = self._var("party_heal_ma_same")
         mf = ttk.Frame(ph)
-        mf.grid(row=7, column=0, columnspan=6, sticky="w")
+        mf.grid(row=8, column=0, columnspan=6, sticky="w")
         spins = []
         for lbl, k in (("in a fight", "party_heal_min_ma_fight"), ("   out of a fight", "party_heal_min_ma_rest")):
             ttk.Label(mf, text=lbl).pack(side="left")
@@ -3020,12 +3031,12 @@ class App:
             for sp in spins:
                 sp.state(["disabled"] if on else ["!disabled"])
         ttk.Checkbutton(ph, text="Same as Heal & rest", variable=same,
-                        command=_same_changed).grid(row=8, column=0, columnspan=6, sticky="w")
+                        command=_same_changed).grid(row=9, column=0, columnspan=6, sticky="w")
         _same_changed()
         ttk.Label(ph, text="0 = any mana. Anyone under 30% HP is healed whatever your mana.",
-                  style="Muted.TLabel", wraplength=300).grid(row=9, column=0, columnspan=6, sticky="w")
-        ttk.Label(ph, text="Minor/Major: {name} = who (blank Minor = your heal + name).",
-                  style="Muted.TLabel", wraplength=300).grid(row=10, column=0, columnspan=6, sticky="w", pady=(4, 0))
+                  style="Muted.TLabel", wraplength=300).grid(row=10, column=0, columnspan=6, sticky="w")
+        ttk.Label(ph, text="Minor/Major/Greater: {name} = who (blank Minor = your heal + name).",
+                  style="Muted.TLabel", wraplength=300).grid(row=11, column=0, columnspan=6, sticky="w", pady=(4, 0))
         pr = ttk.LabelFrame(left, text="Priority", padding=8)
         pr.pack(fill="x", pady=(8, 0))
         self._row(pr, 0, "Heal these first", "party_heal_priority", kind="entry", width=20, hint="")
@@ -3086,16 +3097,38 @@ class App:
             anchor="w", pady=(8, 0))
         return f
 
+    @staticmethod
+    def _slot_pct(mv):
+        """A bless slot's Min MA % box: None = blank (use the general line), else 0-100."""
+        try:
+            s = (mv.get() if mv is not None else "").strip().rstrip("%")
+        except Exception:
+            return None
+        if not s:
+            return None
+        try:
+            return max(0, min(100, int(float(s))))
+        except ValueError:
+            return None
+
     def _pb_save(self):
+        self._bless_settle("pb", self._pb_apply)
+
+    def _pb_apply(self):
         rows = []
-        for _pv, cv, sv in self.pb_vars:
+        mvs = getattr(self, "pb_mvars", None) or [None] * len(self.pb_vars)
+        for (_pv, cv, sv), mv in zip(self.pb_vars, mvs):
             c = cv.get().strip()
             if c:
                 try:
                     secs = int(sv.get() or 0)
                 except ValueError:
                     secs = 0
-                rows.append({"cast": c, "secs": secs, "enabled": True})
+                row = {"cast": c, "secs": secs, "enabled": True}
+                mp = self._slot_pct(mv)
+                if mp is not None:
+                    row["min_mana_pct"] = mp
+                rows.append(row)
         self._ui_pending("party_blesses")
         self.s.settings.party_blesses = rows
         if self._save_after:
@@ -4221,13 +4254,15 @@ Good to know
                     textvariable=self._var("party_bless_min_mana_pct")).pack(side="left", padx=4)
         ttk.Label(mtop, text="0 = same as your own", style="Muted.TLabel").pack(side="left")
         names = self._bless_choices()
+        self._bless_combos = {}
 
         def grid(parent, title, rows, prio):
             box = ttk.LabelFrame(parent, text=title, padding=8)
-            hdr = (("Priority", 0), ("Bless spells", 2), ("Secs", 3)) if prio else (("Bless spells", 2), ("Secs", 3))
+            hdr = (("Priority", 0), ("Bless spells", 2), ("Secs", 3), ("Min MA %", 5)) if prio else \
+                (("Bless spells", 2), ("Secs", 3), ("Min MA %", 5))
             for t, c in hdr:
-                ttk.Label(box, text=t, style="Muted.TLabel").grid(row=0, column=c, sticky="w")
-            out = []
+                ttk.Label(box, text=t, style="Muted.TLabel").grid(row=0, column=c, sticky="w", padx=(4, 0))
+            out, mout = [], []
             for i in range(10):
                 d = rows[i] if i < len(rows) else {}
                 pv = tk.BooleanVar(value=bool(d.get("in_combat") or d.get("priority")))
@@ -4236,18 +4271,34 @@ Good to know
                 if prio:
                     ttk.Checkbutton(box, variable=pv).grid(row=i + 1, column=0)
                 ttk.Label(box, text=f"{i + 1}").grid(row=i + 1, column=1, padx=(2, 4))
-                ttk.Combobox(box, textvariable=cv, values=names, width=10).grid(row=i + 1, column=2, pady=1)
+                cb = ttk.Combobox(box, textvariable=cv, values=names, width=10)
+                cb.grid(row=i + 1, column=2, pady=1)
+                cb.bind("<FocusOut>", self._bless_flush, add="+")
+                self.__dict__.setdefault("_bless_combos", {})[cb] = names
                 ttk.Entry(box, textvariable=sv, width=5).grid(row=i + 1, column=3, padx=(4, 0))
                 if prio:
                     ttk.Button(box, text="⚙", width=2, command=lambda cv=cv: self._bless_more(cv.get())).grid(
                         row=i + 1, column=4, padx=(4, 0))
+                # (Dan, 12-15: "a slot for a bless spell to cast only if above a certain % of mana") — blank = the
+                # 'Don't bless below MA %' line below
+                mp = d.get("min_mana_pct")
+                mv = tk.StringVar(value="" if mp is None else str(mp))
+                ttk.Entry(box, textvariable=mv, width=4).grid(row=i + 1, column=5, padx=(4, 0))
                 out.append((pv, cv, sv))
+                mout.append(mv)
+            box._mvars = mout
             return box, out
 
         simple = [bf for bf in (cfg.buffs or []) if not self._buff_advanced(bf)]
         sbox, self.sb_vars = grid(f, "Bless spells", simple, True)
+        self.sb_mvars = sbox._mvars
         sbox.grid(row=1, column=0, sticky="nw", pady=(8, 0))
         pbox, self.pb_vars = grid(f, "Party bless spells (in a party)", list(cfg.party_blesses or []), False)
+        self.pb_mvars = pbox._mvars
+        for mv in self.sb_mvars:
+            mv.trace_add("write", lambda *a: self._sb_save())
+        for mv in self.pb_mvars:
+            mv.trace_add("write", lambda *a: self._pb_save())
         pbox.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(12, 0))
         for pv, cv, sv in self.sb_vars:
             for v in (pv, cv, sv):
@@ -4257,8 +4308,10 @@ Good to know
                 v.trace_add("write", lambda *a: self._pb_save())
         bb = ttk.Frame(sbox)
         bb.grid(row=11, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Button(bb, text="Reset", command=lambda: [cv.set("") or sv.set("0") or pv.set(False)
-                                                      for pv, cv, sv in self.sb_vars]).pack(side="left")
+        ttk.Button(bb, text="Reset", command=lambda: [cv.set("") or sv.set("0") or pv.set(False) or mv.set("")
+                                                      for (pv, cv, sv), mv in zip(self.sb_vars, self.sb_mvars)]
+                   ).pack(side="left")
+        ttk.Label(mtop, text="   (a slot's Min MA % wins)", style="Muted.TLabel").pack(side="left")
         ttk.Label(pbox, text="'gpro' casts once; 'prot {name}' blesses each member.", style="Muted.TLabel",
                   wraplength=220).grid(row=11, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.sb_status = []
@@ -4419,12 +4472,77 @@ Good to know
     def _buff_advanced(bf) -> bool:
         return bool(str(bf.get("ability") or "").strip() or (bf.get("check_cmd") or "").strip())
 
+    BLESS_SLOT_SETTLE_MS = 1500
+
     def _sb_save(self):
         """Self-bless slots ↔ the simple (timer / wear-off) rules in settings.buffs; ability rules are kept."""
+        self._bless_settle("sb", self._sb_apply)
+
+    def _bless_settle(self, key, fn):
+        """(report 12-15: typing 'smit' in a slot cast 's' — a move south — then 'sm' and 'smi': every keystroke went
+        straight into settings.buffs and the bot cast it) a bless slot takes effect once the typing has settled: 1.5 s
+        after the last change, and not while the box you're in still holds a name that isn't one of your spells;
+        leaving the box applies it at once."""
+        afters = self.__dict__.setdefault("_bless_after", {})
+        if afters.get(key):
+            try:
+                self.root.after_cancel(afters[key])
+            except Exception:
+                pass
+
+        def fire():
+            afters[key] = None
+            if self._bless_typing():
+                afters[key] = self.root.after(self.BLESS_SLOT_SETTLE_MS, fire)
+                return
+            fn()
+        self.__dict__.setdefault("_bless_fns", {})[key] = fn
+        afters[key] = self.root.after(self.BLESS_SLOT_SETTLE_MS, fire)
+
+    def _bless_typing(self) -> bool:
+        """The focus is in a bless slot that holds a half-typed name (not one of the drop-down's spells)."""
+        try:
+            path = str(self.root.tk.call("focus") or "")
+        except Exception:                                  # (the Settings window is gone)
+            return False
+        if "popdown" in path:                              # picking from a slot's drop-down list
+            return True
+        try:
+            w = self.root.nametowidget(path) if path else None
+        except Exception:
+            return False
+        combos = getattr(self, "_bless_combos", None) or {}
+        if w is None or w not in combos:
+            return False
+        try:
+            txt = (w.get() or "").strip()
+        except Exception:
+            return False
+        return bool(txt) and txt.lower() not in {c.lower() for c in combos[w]}
+
+    def _bless_flush(self, *_a):
+        """You left a bless box: what you typed takes effect now (not when it's only its drop-down list opening)."""
+        try:
+            if "popdown" in str(self.root.tk.call("focus") or ""):
+                return
+        except Exception:
+            pass
+        afters = self.__dict__.setdefault("_bless_after", {})
+        for key, fn in list(self.__dict__.get("_bless_fns", {}).items()):
+            if afters.get(key):
+                try:
+                    self.root.after_cancel(afters[key])
+                except Exception:
+                    pass
+                afters[key] = None
+                fn()
+
+    def _sb_apply(self):
         cfg = self.s.settings
         old = {b.get("cast", "").lower(): b for b in (cfg.buffs or []) if not self._buff_advanced(b)}
         rows = []
-        for pv, cv, ev in self.sb_vars:
+        mvs = getattr(self, "sb_mvars", None) or [None] * len(self.sb_vars)
+        for (pv, cv, ev), mv in zip(self.sb_vars, mvs):
             c = cv.get().strip()
             if not c:
                 continue
@@ -4434,6 +4552,11 @@ Good to know
                 every = 0
             b = dict(old.get(c.lower()) or {"name": c, "op": ">=", "value": 0, "enabled": True})
             b.update({"cast": c, "every": every, "in_combat": bool(pv.get()), "priority": bool(pv.get())})
+            mp = self._slot_pct(mv)
+            if mp is None:
+                b.pop("min_mana_pct", None)          # blank: 'Don't bless below MA %'
+            else:
+                b["min_mana_pct"] = mp
             b.setdefault("name", c)
             rows.append(b)
         self._ui_pending("buffs")
