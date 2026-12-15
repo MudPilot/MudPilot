@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.252
+- **Dangerous-lair warning: no more pop-up.** A Go to past a dangerous lair now shows a flashing yellow "Dangerous lair
+  ahead" badge on the toolbar instead of a window. It still waits 10 s before walking on. Click the badge to see which
+  lairs, and to cancel or stop the Go to.
+- **Fewer false dangerous-lair warnings.** A lair that can hold 4 monsters was judged as if all 4 were its hardest
+  hitter, even when 10 kinds spawn there and most are weak. The warning (and Preview route) now counts one of the
+  worst plus average ones for the rest. Route planning still keeps out of lairs the old way.
+
 ## 0.8.251
 - **Typing a bless name no longer casts half of it.** In Settings → Bless, each letter you typed went live at once,
   so typing 'smit' cast 's' (a move south), 'sm' and 'smi' first. A bless slot now takes effect when you leave the

@@ -546,6 +546,13 @@ class App:
                                                              self.add_log("NoWait off — @wait works again")))
         Tip(self.btn_nowait, "NoWait is on: @wait from the party is ignored and the leader doesn't wait for hurt "
                              "members.\nClick to turn NoWait off")
+        # (Dan, 12-15: "instead of the dialog box maybe a yellow flashy … that says something like dangerous lair
+        #  ahead... Should be able to click it and see the pop up") — the route warning is a badge now
+        self.btn_danger = tk.Label(bar, text="⚠ Dangerous lair ahead", background="#d0b000", foreground="#0b0d10",
+                                   font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
+        self.btn_danger.bind("<ButtonRelease-1>", lambda e: self._route_warn_dialog())
+        Tip(self.btn_danger, "This Go to passes a lair that could hurt someone in the party.\n"
+                             "Click for which ones — and to stop the Go to")
         self.btn_sneakby = tk.Label(bar, text="Sneak by", background="#1f5a7a", foreground="#ffffff",
                                     font=("Segoe UI", 9, "bold"), padx=8, pady=1, cursor="hand2")
         self.btn_sneakby.bind("<ButtonRelease-1>", lambda e: self.set_combat_mode("fight", why="clicked the badge"))
@@ -6485,6 +6492,21 @@ Good to know
                         sb.pack(side="left", padx=(12, 0))
                 elif sb.winfo_manager():
                     sb.pack_forget()
+            bd = getattr(self, "btn_danger", None)
+            if bd is not None:
+                bot_ = self.s.bot
+                wu = getattr(bot_, "_route_warn_until", 0) or 0
+                dm = getattr(self, "_danger_msg", None)
+                if dm and (wu or (bot_.walking and time.time() - dm[1] < self.DANGER_BADGE_SECS)):
+                    left = int(wu - time.time()) if wu else 0
+                    txt = "⚠ Dangerous lair ahead" + (f" — walking on in {max(0, left)} s" if wu else "")
+                    if bd.cget("text") != txt:
+                        bd.configure(text=txt)
+                    if not bd.winfo_manager():
+                        bd.pack(side="left", padx=(12, 0))
+                    bd.configure(background="#f0d000" if int(time.time() * 2) % 2 == 0 else "#7a6400")
+                elif bd.winfo_manager():
+                    bd.pack_forget()
             for btn, on_, c1, c2 in ((getattr(self, "btn_pvpmode", None), cfg.pvp_mode, "#9a1840", "#9a1840"),
                                      (getattr(self, "btn_nowait", None), cfg.no_wait, "#d62020", "#5a0c0c"),
                                      (getattr(self, "btn_handsoff", None), cfg.hands_off, "#d08a00", "#5a3c00")):
@@ -7971,10 +7993,23 @@ Good to know
                                  f"No = the safe way round ({scenic} steps, {scenic - short} more)",
                                  "No answer → the safe way round")
 
+    DANGER_BADGE_SECS = 120      # the badge stays up this long into the walk
+
     def _route_warn(self, msg, secs):
-        """A Go to whose way has lairs dangerous for someone in the party (Dan, 12-13): the walk waits here — Cancel
-        stops it (route round by hand), Go now or no answer walks on. Not modal: the window stays usable."""
+        """A Go to whose way has lairs dangerous for someone in the party (Dan, 12-13): the walk waits ROUTE_WARN_SECS
+        and walks on. Since 12-15 a flashing yellow badge, not a window (Dan: "I'm just trying to minimize the # of
+        popups"); clicking it opens _route_warn_dialog."""
+        self._danger_msg = (msg, time.time())
+
+    def _route_warn_dialog(self):
+        """The badge's window: which lairs; Cancel stops the Go to, Go now walks on (Not modal)."""
         bot = self.s.bot
+        dm = getattr(self, "_danger_msg", None)
+        if not dm:
+            return
+        msg = dm[0]
+        wu = getattr(bot, "_route_warn_until", 0) or 0
+        secs = max(0, int(wu - time.time())) if wu else 0
         old = getattr(self, "_route_warn_win", None)
         try:
             if old is not None and old.winfo_exists():
@@ -7989,7 +8024,9 @@ Good to know
         d.attributes("-topmost", True)
         fr = ttk.Frame(d, padding=14)
         fr.pack(fill="both", expand=True)
-        ttk.Label(fr, text=f"This Go to passes {msg}.\n\nCancel to stop and route round it yourself.",
+        ttk.Label(fr, text=f"This Go to passes {msg}.\n\n" + ("Cancel to stop and route round it yourself."
+                                                              if wu else "Stop to end the Go to and route round it "
+                                                              "yourself."),
                   justify="left", wraplength=440).pack(anchor="w")
         left = ttk.Label(fr, text="", style="Muted.TLabel")
         left.pack(anchor="w", pady=(8, 0))
@@ -7998,22 +8035,28 @@ Good to know
         def done(go, timed=False):
             if not timed:
                 self.s.log(f"Route warning: you clicked {'Go now' if go else 'Cancel'}")
-            bot.route_warn_answer(go)
+            if getattr(bot, "_route_warn_until", 0):
+                bot.route_warn_answer(go)
+            elif not go and bot.walking:
+                bot.stop("Stopped: you stopped the Go to from the dangerous-lair warning")
+            if not go:
+                self._danger_msg = None
             try:
                 d.destroy()
             except Exception:
                 pass
         b = ttk.Frame(fr)
         b.pack(fill="x", pady=(10, 0))
-        ttk.Button(b, text="Go now", command=lambda: done(True)).pack(side="right", padx=(6, 0))
-        ttk.Button(b, text="Cancel", style="Accent.TButton", command=lambda: done(False)).pack(side="right")
+        ttk.Button(b, text="Go now" if wu else "Close", command=lambda: done(True)).pack(side="right", padx=(6, 0))
+        ttk.Button(b, text="Cancel" if wu else "Stop the Go to", style="Accent.TButton",
+                   command=lambda: done(False)).pack(side="right")
         d.protocol("WM_DELETE_WINDOW", lambda: done(True))
 
         def tick():
             if not d.winfo_exists():
                 return
             if not getattr(bot, "_route_warn_until", 0):
-                d.destroy()                 # (stopped / answered elsewhere)
+                left.configure(text="Walking on")   # (opened after the wait, or it ran out: Stop still works)
                 return
             if n["t"] <= 0:
                 self.s.log("Route warning: not cancelled — walking on")

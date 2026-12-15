@@ -59,7 +59,7 @@ g.max_hp, g.char_class = 200, "Mage"
 st.route_danger_pct = 60
 worst = next(iter(w.monsters.values()))
 fake = {clear: (90.0, 3, worst), seer: (0.0, 0, None)}
-b.lair_danger = lambda room: fake.get(tuple(room), (0.0, 0, None))
+b.lair_danger = lambda room, mix=False: fake.get(tuple(room), (0.0, 0, None))
 rp.show(clear, [ex_in])
 first = rp.tree.get_children()[0]
 check(f"45% of your HP: orange 'Risky' ({rp.tree.item(first, 'tags')}, {rp.tree.set(first, 'note')})",
@@ -110,7 +110,7 @@ for r in w.rooms.values():
             toll_ex = e
         if trap_ex is None and w.TRAP_RE.search(e.etype or ""):
             trap_ex = e
-b.lair_danger = lambda room: fake.get(tuple(room), (0.0, 0, None))
+b.lair_danger = lambda room, mix=False: fake.get(tuple(room), (0.0, 0, None))
 fake[clear] = (150.0, 3, worst)
 b.held_items = lambda: set()
 cs = routepreview.concerns(b, clear, [item_ex, toll_ex, trap_ex, ex_in])

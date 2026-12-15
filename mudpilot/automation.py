@@ -1713,7 +1713,7 @@ class Automation:
                      f"without it ({len(alt)} rooms, not {len(route)})")
         return alt
 
-    def lair_danger(self, room):
+    def lair_danger(self, room, mix=False):
         """(expected damage to you from this lair's full spawn, max, worst monster) — the worst monster it can spawn,
         as many as it holds, at your AC/DR and kill speed, your share once the party soaks some (danger.py). What's
         really happened there (lair clock) wins when known."""
@@ -1737,8 +1737,19 @@ class Automation:
         worst = max(recs, key=d.mob_dpr)
         if obs is not None:                          # what you took on a bad visit — a healer's heals go further
             return obs * 1.2 * d.healed(), n, worst
-        dpr = d.mob_dpr(worst) * n
-        hp = int(worst.get("hp") or 100) * n
+        # (Dan, 12-15: "None of those lairs are dangerous for tommy" — Huge Cave 1/1753 spawns 10 kinds; it counted a
+        #  full room of the hardest hitter, 4 orc fanatics, ~156% of a L18's HP. mix=True (the route warning, Preview
+        #  route): a likely spawn — one of the worst one there, the rest the average of what can spawn; a lair with
+        #  one deadly kind among weak ones still counts that one in full. Routing keeps the all-worst guard rail)
+        if mix:
+            dprs = [d.mob_dpr(x) for x in recs]
+            avg_dpr = sum(dprs) / len(dprs)
+            avg_hp = sum(int(x.get("hp") or 100) for x in recs) / len(recs)
+            dpr = d.mob_dpr(worst) + (n - 1) * avg_dpr
+            hp = int(worst.get("hp") or 100) + (n - 1) * avg_hp
+        else:
+            dpr = d.mob_dpr(worst) * n
+            hp = int(worst.get("hp") or 100) * n
         try:                                         # the party kills it together (party sync: their best spell)
             team = sum(int(i.get("dmg") or 0) for i in self.s.partysync.info().values())
         except Exception:
@@ -1765,7 +1776,7 @@ class Automation:
         if not hp or not known:
             return None
         try:
-            est, n, worst = self.lair_danger(tuple(room))
+            est, n, worst = self.lair_danger(tuple(room), mix=True)
         except Exception:
             return None
         pct = int(round(100 * est / hp)) if est else 0
@@ -5031,7 +5042,7 @@ class Automation:
             rk = self.room_risk(k, hp=hp)
             if rk and rk[0] >= lim:
                 r = w.room(k)
-                out.append(f"{r.name if r else k} {k[0]}/{k[1]} ({rk[1]} × {rk[2]}, ~{rk[0]}% of {whose} HP)")
+                out.append(f"{r.name if r else k} {k[0]}/{k[1]} (up to {rk[1]}, worst {rk[2]}, ~{rk[0]}% of {whose} HP)")
         if not out:
             return
         msg = (f"{len(out)} dangerous lair(s) on the way" + (f" for {who}" if who else "") + ": "
