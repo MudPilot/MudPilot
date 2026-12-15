@@ -408,6 +408,11 @@ class PartySync:
             self.s.log(f"Party sync: {sender} is short of their training fee — giving them gold" if " fee" in a else
                        f"Party sync: {sender} can't pay a toll — giving them gold when we're together")
             self.pay_tolls()
+            if " fee" not in a:
+                try:
+                    self.s.comeback.left_behind(sender, "couldn't pay a toll and didn't come through")
+                except Exception:
+                    pass
             return None
         if a.startswith("leaving"):
             try:

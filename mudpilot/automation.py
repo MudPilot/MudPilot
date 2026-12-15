@@ -1034,6 +1034,12 @@ class Automation:
             self._cool["par"] = 0                     # a new trip: check who's with us first
         self._expect_seq, self._resends = None, (None, 0)
         self._drift = []
+        if checked and mp.resolved and self.st.party:
+            # (12-14: the party-items check starts the walk with checked=True, which skipped the toll top-up below —
+            #  a follower with no money was left at the Silvermere toll gate while the rest walked on)
+            toll_ = self.path_toll(mp)
+            if toll_:
+                self.s.partysync.pay_tolls(toll_)
         if self.cfg.check_needed_items and not checked and mp.resolved:
             miss = self.missing_items(mp)
             if miss is None:

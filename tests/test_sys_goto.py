@@ -69,14 +69,14 @@ del b.x.leading
 g.party = {}
 g.set_room(ARLYSIA)
 # learning a new one
-st.sys_goto_cmds = "sil, khaz"
+st.sys_goto_cmds = "sil, rhud"
 g.set_room(ARLYSIA)
-b.note_line("sys goto khaz")
+b.note_line("sys goto rhud")
 seq = g.view_seq
 g.set_room((1, 2150)); g.view_seq = seq + 1
 b.note_line("[HP=100/MA=50]:")
-check(f"'sys goto khaz' learned from where it landed ({R.sys_dests()})", R.sys_dests().get("khaz") == (1, 2150))
-check(f"…and said so ({[l for l in logs if 'remembered' in l]})", any("sys goto khaz" in l and "remembered" in l for l in logs))
+check(f"'sys goto rhud' learned from where it landed ({R.sys_dests()})", R.sys_dests().get("rhud") == (1, 2150))
+check(f"…and said so ({[l for l in logs if 'remembered' in l]})", any("sys goto rhud" in l and "remembered" in l for l in logs))
 check("…never learned as an exit of the room it was used in", not w.add_learned(ARLYSIA, "sys goto sil", TEMPLE))
 # (Dan 12-14: "farm necromancer — sys goto sil saves hundreds of rooms round trip") — boss hunts, errands and the
 # walk back to the loop are all Go to's the bot starts itself: the same planner, so they use the goto's too
@@ -86,5 +86,32 @@ b.pilot.target = nb
 plan = b.pilot._build(ARLYSIA)
 check(f"a Go to the bot plans itself (hunt / errand / back to the loop) starts with the goto "
       f"({plan[0].move if plan else plan})", plan and plan[0].move == "sys goto sil")
+
+# --- 12-14: 'kha' typed, 'khaz' listed; a follower's learned landing was the room it was walked into after
+import json
+R._sys_loaded = None; R._sys_healed = False
+ENTRY = (6, 1249)
+json.dump({"sil": [1, 527], "kha": [6, 1252]}, open(R._sys_file(), "w"))
+R._sys_loaded = None
+st.sys_goto_cmds = "sil, khaz, rhud, lost"
+d = R.sys_dests()
+check(f"wrong learned landings forgotten, known ones used ({d})", d.get("sil") == TEMPLE and d.get("khaz") == ENTRY)
+check("…and the file fixed", json.load(open(R._sys_file())) == {})
+R._sys_learn("kha", ENTRY)
+d = R.sys_dests()
+check(f"'kha' learned counts for the listed 'khaz' (sent as 'kha') ({d})", d.get("kha") == ENTRY and "khaz" not in d)
+R._sys_learn("sil", (1, 527))
+check("never learns a landing whose name is known and doesn't match", R.sys_dests().get("sil") == TEMPLE)
+g.set_room(ENTRY); g.view = RoomView("Khazarad, Entry Arch", {"E"}, [], players=[])
+R.note_line("sys goto kha")
+R.note_line("-- Following your Party leader east --")
+g.set_room((6, 1252)); g.view_seq += 1
+R.note_line("Khazarad, Mithril Way")
+check("the leader walking us on after a sys goto isn't learned", R.sys_dests().get("kha") == ENTRY)
+R._sys_learn("lost", (1, 1))
+check("a typed sys goto that isn't listed is planned with too", "lost" in R.sys_dests())
+R._sys_learn("rhudaur", (1, 2))
+check("…a longer spelling of a listed one replaces it ('rhudaur' for 'rhud')", R.sys_dests().get("rhudaur") == (1, 2)
+      and "rhud" not in R.sys_dests())
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

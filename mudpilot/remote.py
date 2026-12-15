@@ -1578,6 +1578,14 @@ class RemoteControl:
         if self.s.bot.waiting_off():
             self.s.log(f"{s} said @wait — ignored (NoWait is on)")
             return None
+        st_ = self.s.state
+        if st_.party and not any(n.lower() == s.lower() for n in st_.party):
+            cb = getattr(self.s, "comeback", None)
+            try:
+                if cb is not None and cb.left_behind(s, "sent @wait from outside the party (left behind)"):
+                    return None          # going back for them — not a hold dropped 20 s later as "not in the party"
+            except Exception:
+                pass
         again = s in self.holds
         self.holds[s] = time.time()
         why = (a or "").strip().strip("()").strip()

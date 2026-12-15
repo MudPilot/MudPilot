@@ -2,6 +2,26 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.249
+- **Sys goto's under any spelling.** A sys goto learned as you typed it ('kha') now counts for the one in Settings →
+  Moving → Goto's ('khaz'), since the game takes either. Before, the typed one was never planned with, so a
+  walk back to Khazarad went by 'sys goto sil' and through the Silvermere toll gate. A sys goto you type that
+  isn't in the list is planned with too.
+- **Sys goto landings learned right.** A follower that the leader walked on straight after a sys goto learned that
+  next room as where the sys goto lands. Now it learns only the room it actually lands in, and a landing that's
+  plainly wrong (Silvermere's and Khazarad's are known) is forgotten by itself.
+
+## 0.8.248
+- **Nobody is left at a toll gate.** The leader hands gold to a member who can't pay before the party walks through
+  a toll. This was skipped when the walk started right after the party-items check.
+- **The leader goes back for a member who didn't make it through.** A member who couldn't pay a toll, or who sends
+  @wait from outside the party a few minutes after dropping out of it, is fetched like a member who stopped
+  following: the walk holds and the leader goes back for them. Before, the toll message was put off "until we're
+  together", and the @wait was dropped as "not in the party any more".
+- **A follower left behind asks to be fetched.** A minute after it's been left behind and is no longer in the
+  leader's party, it asks the leader to come back for it (@comeback with its room), every 2 minutes. Before, it
+  only sent @wait.
+
 ## 0.8.247
 - **After an update the leader waits for the whole party.** Back from a restart, everyone who was in the party
   counts as away: a member's automatic @rego waits until they're following again (up to "Comeback: wait for a

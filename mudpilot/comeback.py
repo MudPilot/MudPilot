@@ -117,6 +117,41 @@ class Comeback:
 
     # ------------------------------------------------------------ lines
     _last_members: list = []
+    MEMBER_RECENT = 15 * 60
+
+    def was_member(self, name) -> bool:
+        """In our party within the last 15 minutes (par / follow lines)."""
+        t = (getattr(self, "_seen_member", None) or {}).get((name or "").lower(), 0)
+        return time.time() - t < self.MEMBER_RECENT
+
+    def left_behind(self, name, why) -> bool:
+        """A member who was with us a minute ago and didn't make it through a party step (a toll they couldn't pay, a
+        door, a teleport) says so — '@mpsync toll', an @wait from outside the party. Leading: hold the walk and go
+        back for them, as for a member who stopped following. 12-14: a follower with no money stuck at the Silvermere
+        toll gate; the leader said "giving them gold when we're together", dropped their three @waits as "not in the
+        party any more" and walked to the loop — they sat at the gate 20 minutes."""
+        b = self.s.bot
+        if not name or not self.cfg.party_comeback or not self.leading() or self.is_dismissed(name) or \
+                self.stepped_away(name) or self._here(name) or self._training(name):
+            return False
+        if any(n.lower() == name.lower() for n in (self.s.state.party or {})) or not self.was_member(name):
+            return False
+        f = self.fetch
+        if f and (f.get("name") or "").lower() == name.lower():
+            return True                              # already going for them
+        if not (b.walking or b.path or f):
+            return False
+        if f:
+            self.missing.setdefault(name, {"t": time.time(), "why": "left behind"})
+            q = self.__dict__.setdefault("queued", [])
+            if name not in q:
+                q.append(name)
+            self.s.log(f"Comeback: {name} {why} — fetching them after {f['name']}")
+            return True
+        self.missing[name] = {"t": time.time(), "why": "left behind"}
+        self.s.log(f"Comeback: {name} {why} — holding the walk and going back for them")
+        self._ask_where(name)
+        return True
 
     PARTY_MOVE_SECS = 20
 
@@ -897,6 +932,9 @@ class Comeback:
                 self.s.send(f"/{ca[0]} @comeback {room[0]}/{room[1]}", from_bot=True)
         if self.s.state.party:
             self._last_members = list(self.s.state.party)
+            sm_, now_ = self.__dict__.setdefault("_seen_member", {}), time.time()
+            for n_ in self.s.state.party:
+                sm_[n_.lower()] = now_
             self._snapshot_party()
             try:
                 self.s.bot.note_loop_mates()

@@ -305,6 +305,14 @@ class Extras:
         now = time.time()
         if not getattr(self, "_behind_since", 0):
             self._behind_since = now
+        if self._left_behind and now - self._behind_since >= 2 * self.BEHIND_SECS and st.room and \
+                not cfg.hands_off and now - getattr(self, "_behind_cb_at", 0) >= 120 and \
+                fl.lower() not in {n.lower() for n in (st.party or {})}:
+            # still left behind a minute on: the @wait is a hold, not a 'come and get me' — ask (12-14: stuck at a
+            # toll gate with no money, it sent @wait every few minutes for 20 minutes and nobody came)
+            self._behind_cb_at = now
+            self.send(f"/{fl} @comeback {st.room[0]}/{st.room[1]}")
+            self.b.log(f"Still no {fl} — asked them to come back for me at {st.room[0]}/{st.room[1]}")
         if now - self._behind_since >= self.BEHIND_SECS and not self._left_behind:
             self._left_behind = f"{fl} isn't here — left behind"
             self.b.log(f"Following {fl} but they haven't been in this room for {self.BEHIND_SECS} s — waiting here")

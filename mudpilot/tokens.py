@@ -29,7 +29,19 @@ import time
 from .megamud_files import Step
 
 # 'sys goto X' landings seen on Omni (Dan's traces 2026-12-08): a room name; the rest are learned the first time one's used
-SYS_GOTO_KNOWN = {"sil": "Temple, Halls of the Dead", "newh": "Newhaven, Arena"}
+SYS_GOTO_KNOWN = {"sil": "Temple, Halls of the Dead", "newh": "Newhaven, Arena", "kha": "Khazarad, Entry Arch"}
+
+
+def sys_same(a, b) -> bool:
+    """'kha' and 'khaz' are the same sys goto: the game takes any abbreviation (12-14: the profile listed 'khaz',
+    the player typed 'sys goto kha' — its landing was learned under 'kha' and never planned with)."""
+    a, b = (a or "").lower(), (b or "").lower()
+    return a == b or (min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)))
+
+
+def sys_known(cmd):
+    """The landing room's name for a sys goto (by abbreviation too), or None."""
+    return next((nm for k, nm in SYS_GOTO_KNOWN.items() if sys_same(k, cmd)), None)
 SYS_GOTO_RE = re.compile(r"^sys goto (\w+)\s*$", re.I)
 SYS_ROOMS = 2            # a sys goto is instant (no spell round): about a look's worth
 TOKEN_ROOMS = 5          # what one use costs, in rooms of walking (a spell round + the look where you land)
@@ -139,32 +151,59 @@ class TokenRouter:
             except (OSError, ValueError, TypeError):
                 self._sys_loaded = {}
         w = a.s.world
+        if not getattr(self, "_sys_healed", False):
+            # (12-14: followers learned the room their leader walked them into a moment later — Temple Healer for
+            #  'sil', Mithril Way for 'kha'. A landing whose name is known and doesn't match is dropped)
+            self._sys_healed = True
+            bad = []
+            for k, v in list(self._sys_loaded.items()):
+                nm, r = sys_known(k), w.room(tuple(v))
+                if nm and r is not None and r.name != nm and any(x.name == nm for x in w.rooms.values()):
+                    bad.append(k)
+            for k in bad:
+                v = self._sys_loaded.pop(k)
+                a.log(f"Go to: forgot 'sys goto {k}' landing at {v[0]}/{v[1]} — that isn't where it goes")
+            if bad:
+                self._sys_save()
         out = {}
-        for c in re.split(r"[,\s]+", getattr(a.cfg, "sys_goto_cmds", "") or ""):
-            c = c.strip().lower()
-            if not c:
+        listed = [c.strip().lower() for c in re.split(r"[,\s]+", getattr(a.cfg, "sys_goto_cmds", "") or "")
+                  if c.strip()]
+        for c in listed:
+            # a landing learned under an abbreviation of it ('kha' for 'khaz') counts; send the one that worked
+            got = next(((k, v) for k, v in self._sys_loaded.items() if sys_same(k, c) and tuple(v) in w.rooms), None)
+            if got:
+                out[got[0]] = tuple(got[1])
                 continue
-            if c in self._sys_loaded and tuple(self._sys_loaded[c]) in w.rooms:
-                out[c] = tuple(self._sys_loaded[c])
-                continue
-            nm = SYS_GOTO_KNOWN.get(c)
+            nm = sys_known(c)
             hits = [k for k, r in w.rooms.items() if nm and r.name == nm] if nm else []
             if len(hits) == 1:
                 out[c] = tuple(hits[0])
+        for k, v in self._sys_loaded.items():
+            # one you typed that isn't in the list: it went somewhere real — plan with it too
+            if k not in out and not any(sys_same(k, c) for c in out) and tuple(v) in w.rooms:
+                out[k] = tuple(v)
         return out
 
-    def _sys_learn(self, cmd, room):
+    def _sys_save(self):
         import json
-        self.sys_dests()
-        if self._sys_loaded.get(cmd) == tuple(room):
-            return
-        self._sys_loaded[cmd] = tuple(room)
         try:
             with open(self._sys_file(), "w", encoding="utf-8") as f:
                 json.dump({k: list(v) for k, v in self._sys_loaded.items()}, f)
         except OSError:
             pass
+
+    def _sys_learn(self, cmd, room):
+        self.sys_dests()
         r = self.a.s.world.room(tuple(room))
+        nm = sys_known(cmd)
+        if nm and r is not None and r.name != nm:
+            return                                   # not where it goes (a room we moved on to)
+        for k in [k for k in self._sys_loaded if sys_same(k, cmd) and k != cmd]:
+            self._sys_loaded.pop(k)                  # ('khaz' learned again as 'kha': one entry)
+        if self._sys_loaded.get(cmd) == tuple(room):
+            return
+        self._sys_loaded[cmd] = tuple(room)
+        self._sys_save()
         self.a.log(f"Go to: 'sys goto {cmd}' lands at {r.name if r else '?'} ({room[0]}/{room[1]}) — remembered")
 
     def _sys_watch(self):
@@ -378,6 +417,8 @@ class TokenRouter:
     def note_line(self, text):
         """The game's answer to a token use that didn't go: fall back to walking at once (not after the step times
         out)."""
+        if "following your party leader" in (text or "").lower() or "you are now following" in (text or "").lower():
+            self._sys_pending = None                 # (the leader walked us on: the next room isn't the landing)
         m = SYS_GOTO_RE.match((text or "").strip())
         if m:
             st = self.a.st
