@@ -59,6 +59,7 @@ class Session:
         self.ansi = AnsiStream()
         self.state = GameState(self.world)
         self.state.on_learn = [self.learn_exit]
+        self.state.member_max_hp = self._member_max_hp
         from .recorder import Recorder
         self.recorder = Recorder(self)
         from collections import deque
@@ -499,6 +500,7 @@ class Session:
         self._party_sent = sent
         return False
 
+    PVP_OFF_RE = re.compile(r"^\s*pvp\s+(?:is\s+)?(?:disabled|off)\s*\.?\s*$", re.I)   # the realm banner line, not chat
     USED_INVITE_RE = re.compile(r"^(\w+) (?:started to follow you|is no longer following you)", re.I)
 
     def _party_sent_used(self, text):
@@ -1747,6 +1749,14 @@ class Session:
             self.bot.hold("reconnect", f"HP {st.hp_pct():.0f}% after a reconnect — resting first")
             self._comeback_hp_until = until
 
+    def _member_max_hp(self, name: str) -> int:
+        """A party member's max HP from their MudPilot's '@mpsync me' (0 = not known)."""
+        ps = getattr(self, "partysync", None)
+        if not ps:
+            return 0
+        me = {k.lower(): v for k, v in ps.info().items()}.get(name.lower()) or {}
+        return int(me.get("hp") or 0)
+
     def _line(self, segs):
         try:
             self.pageback.on_line(plain(segs))      # a page to come back in (also at the BBS menu)
@@ -1822,7 +1832,12 @@ class Session:
                 # first @join did nothing and was never resent)
                 self._join_watch = {**getattr(self, "_join_watch", {}),
                                     mi.group(1): {"t": time.time(), "t0": time.time(), "tries": 1}}
-        if not self._entered:
+        if self.PVP_OFF_RE.search(text):
+            # (report 12-15: Omniverse's realm banner ' PVP Disabled' comes before we count as entered — its 'PVP'
+            #  was read as a PvP-only menu and switched 'This is a PvP realm' on; area spells then held for every
+            #  player in the room, a downed party member included)
+            self.pvp_off_seen = time.time()
+        elif not self._entered:
             for tag in re.findall(r"\b(PVP|PVE)\b", text):
                 self._menu_realms = getattr(self, "_menu_realms", set()) | {tag}   # decided on entering (above)
         if not self.settings.pvp_realm and re.search(r"^Server PvP Message:", text):

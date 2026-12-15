@@ -393,12 +393,14 @@ class Safety:
             #  armed, and the mend to 1 HP hung up again. Coming back in at or under 0 is under the line too)
             if pct < thr:
                 self._hp_armed, self._hp_floor = False, pct
-                s.log(f"Back in at {pct:.0f}% HP (under the {thr}% hang-up line) — not hanging up again; "
-                      "it re-arms once HP is back over the line")
+                self._back_under_at = time.time()
+                s.log(f"Back in at {pct:.0f}% HP (under the {thr}% hang-up line) — not hanging up again unless a "
+                      "monster shows up; it re-arms once HP is back over the line")
                 return
         if pct >= thr:
             if self._hp_armed or self._hp_floor is None or pct >= thr + 3:
                 self._hp_armed, self._hp_floor = True, None
+                self._back_under_at = 0
             return          # (0.8.224, real logs: re-armed at 25.9%, then our own regen swap's 'remove platinum
                             #  ring' (+10 max HP) took it to 24.5% and hung up in an empty room — re-arm 3% over)
         if pct <= 0:
@@ -407,14 +409,34 @@ class Safety:
             # (Dan, 12-11: "never at all if theres no threat regardless of hps" — low HP in a quiet room, nothing
             #  fighting us and HP not dropping, is no reason to hang up)
             return
+        bu = getattr(self, "_back_under_at", 0)
+        mob_ = self._new_monster_since(bu) if bu else None
         if self._hp_armed:
             self._hp_armed, self._hp_floor = False, pct
             self.hangup(f"HP {st.hp}/{st.max_hp} below {thr}%")
+        elif mob_:
+            # (report 12-15, White Corridor: back in at 13% to a clear room, the party walked on a second later into
+            #  a nanati sorceress, and one round took 49 HP to -7 — dead. Back in under the line, a monster showing
+            #  up is the hang-up; the relog cap still stops it going round and round)
+            self._back_under_at = 0
+            self._hp_floor = pct
+            self.hangup(f"HP {st.hp}/{st.max_hp} under {thr}% and {mob_} showed up")
         elif self._hp_floor is not None and pct < self._hp_floor - 10:
             self._hp_floor = pct
             self.hangup(f"HP {st.hp}/{st.max_hp} still falling (under {thr}%)")
 
     THREAT_SECS = 8
+
+    def _new_monster_since(self, t0):
+        """The first monster (not on the ignore list) in a room shown after t0, else None."""
+        v = getattr(self.s.state, "view", None)
+        if v is None or (v.t or 0) <= t0:
+            return None
+        ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
+        for sh, rec in (getattr(v, "monsters", None) or []):
+            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign:
+                return sh
+        return None
 
     def _threat(self) -> bool:
         """Something that could finish us off: a fight on, a monster in the room (not one on the ignore list), or HP

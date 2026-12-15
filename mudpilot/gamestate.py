@@ -240,6 +240,10 @@ COIN_VALUE = {"copper farthing": 1, "silver noble": 10, "gold crown": 100,
               "platinum piece": 10000, "runic coin": 1000000}
 
 
+HIT_FOR_RE = re.compile(r"for (\d+) damage!?")
+MEMBER_HIT_PCT = 15          # a member hit for this % of their max HP since the last 'par' = check before moving
+
+
 @dataclass
 class RoomView:
     name: str
@@ -886,8 +890,14 @@ class GameState:
         mj = re.match(r"^(\w+) started to follow you\.?\s*$", text.strip())
         if mj and mj.group(1) not in self.party:
             # in the party now — don't wait for the next 'par' (or something invites them again)
-            self.party[mj.group(1)] = {"class": "", "ma": 100, "hp": 100, "rank": "", "t": time.time(), "flags": ""}
+            # (HP unknown till a 'par': report 12-15 — a member back in at 12% HP after a low-HP hang-up counted as
+            #  100%, the leader stepped on a second later into a nanati sorceress and the member died. "guess" =
+            #  the leader's wait check asks 'par' first)
+            self.party[mj.group(1)] = {"class": "", "ma": 100, "hp": 100, "rank": "", "t": time.time(), "flags": "",
+                                       "guess": True}
             self.party_seq += 1
+        if self.party and " damage" in text:
+            self._member_hit(text)
         if self._party_reading:
             m = PARTY_ROW_RE.match(text)
             if m:
@@ -911,6 +921,33 @@ class GameState:
         self.known_spell_rows = out
         for cb in self.on_spells:
             cb(out)
+
+    def _member_hit(self, text: str):
+        """A party member hit hard since the last 'par' (Dan, 12-15: 'if the leader sees a party member take substantial
+        damage it should check par before moving again'): their entry becomes a guess, so the leader's wait check asks
+        'par' before the next step, whatever the par interval."""
+        m = HIT_FOR_RE.search(text)
+        if not m:
+            return
+        dmg = int(m.group(1))
+        head = text[:m.start()]
+        me = (getattr(self, "my_name", "") or "").lower()
+        for name, info in self.party.items():
+            if name.lower() == me:
+                continue
+            if not (re.search(rf"\b{re.escape(name)}\s*$", head) or
+                    re.match(rf"\s*{re.escape(name)} is (?:struck|hit|burned|blasted|engulfed|shocked)\b", text)):
+                continue
+            info["hurt"] = info.get("hurt", 0) + dmg
+            mx = 0
+            fn = getattr(self, "member_max_hp", None)
+            try:
+                mx = int(fn(name) or 0) if fn else 0
+            except Exception:
+                mx = 0
+            if info["hurt"] >= (mx * MEMBER_HIT_PCT / 100 if mx else 30):
+                info["guess"] = True
+            return
 
     def _scan_locate(self, text: str) -> bool:
         if time.time() > self.locate_until:

@@ -4760,6 +4760,8 @@ class Automation:
                 continue          # can't be killed (the pyramid's stone sphinx: 9999 HP, 0 exp) — even if it swings
             if rec and not only and not self.hostile(rec) and not self._attacked_me(shown):
                 continue          # guards, the mayor, shopkeepers — leave them alone unless they start it
+            if self._evil_blocked(shown, rec):
+                continue          # the game refused it ('turn off your evil warnings'): swinging again does nothing
             if rec and self._too_strong_mob(rec) and not st.in_combat and not self._attacked_me(shown) \
                     and time.time() - getattr(self, "_attacked_at", 0) > 6:
                 continue          # ran from it twice lately (fight3 #2): not starting that fight again
@@ -5370,6 +5372,40 @@ class Automation:
 
     # MME alignment: 0 Good, 1 Evil, 2 Chaotic evil, 3 Neutral, 4 Lawful good, 5 Neutral evil, 6 Lawful evil
     GOOD_ALIGNS, NEUTRAL_ALIGNS = {0, 4}, {3}
+
+    def _evil_refused_line(self):
+        """'To do this action, you must turn off your evil warnings.' — the game won't let this character swing at a
+        good monster (report 12-15: 'aa Dhelvanen' every 3.5 s for minutes with 'Also attack good monsters' ticked).
+        The target goes on a this-session leave-alone list; nothing in settings changes."""
+        ac = getattr(self, "_attack_cmd", None)
+        if not ac or time.time() - (ac[1] or 0) > 6:
+            return
+        words = str(ac[0] or "").split()
+        sh = None
+        if self.st.view and len(words) > 1:
+            tail = " ".join(words[1:]).lower()
+            for shown, rec in self.st.view.monsters:
+                for nm in {shown.lower(), ((rec or {}).get("name") or "").lower(), self.target_word((shown, rec)).lower()}:
+                    if nm and (tail == nm or nm.endswith(tail) or tail.endswith(nm)):
+                        sh = ((rec or {}).get("name") or shown).lower()
+                        break
+                if sh:
+                    break
+        if not sh and len(words) > 1:
+            sh = " ".join(words[1:]).lower()
+        if not sh:
+            return
+        ref = self.__dict__.setdefault("_evil_refused", set())
+        if sh not in ref:
+            ref.add(sh)
+            self.log(f"The game won't let you attack {sh} (your evil warnings are on) — leaving it alone this session")
+        self._attack_cmd = None
+
+    def _evil_blocked(self, shown, rec) -> bool:
+        ref = getattr(self, "_evil_refused", None)
+        if not ref:
+            return False
+        return ((rec or {}).get("name") or shown).lower() in ref or shown.lower() in ref
 
     def hostile(self, rec) -> bool:
         """Good/Lawful good (guards, the mayor) → you'd get evil points: leave them.
@@ -6432,7 +6468,8 @@ class Automation:
             party = {n.lower() for n in st.party} | {(cfg.my_name or "").lower()}
             others = [p.split()[0].strip(".,") for p in (st.view.players or [])
                       if p.split() and p.split()[0].strip(".,").lower() not in party]
-            if others and cfg.pvp_realm:          # on a PVE realm an area spell can't touch another player
+            if others and cfg.pvp_realm and not getattr(self.s, "pvp_off_seen", 0):
+                # on a PVE realm an area spell can't touch another player (nor where the game says 'PVP Disabled')
                 why = f"{', '.join(others)} in the room (not in the party)"
             elif time.time() - getattr(self.x, "_party_broke_at", 0) < 5:
                 why = "the party just broke up"
@@ -6797,11 +6834,18 @@ class Automation:
             sp = sb_.find(seq[d["i"]])
             # (an area curse waits for the AoE safety too: a stranger, a guard, the Wooden Hut's friendly Enigma Lord)
             area_ = bool(sp) and (int(sp.get("Targets") or 0) in (0, 6, 10) or spell_kind(sp) in ("divided", "full"))
-            if sp and self.spell_ok(sp, n_mobs) and not sb_.useless(boss[1], sp) and not (area_ and self.aoe_blocked()):
+            dead_ = (getattr(self, "_dopen_dead", None) or {}).get(seq[d["i"]].lower(), 0) >= 2
+            if sp and not dead_ and self.spell_ok(sp, n_mobs) and not sb_.useless(boss[1], sp) and \
+                    not (area_ and self.aoe_blocked()):
                 break
             d["i"], d["tries"] = d["i"] + 1, 0       # unknown, too dear, or no use on the boss: the next one
         if d["i"] >= len(seq):
             self._danger_open_done = True
+            return False
+        if not st.in_combat and not d.get("cmd") and not self.slot_free():
+            # this round's spell already went (a bless, a heal): engage now — a swing still fits in this round — and
+            # the curse goes next round (report 12-15: 'armr' on walking in, then nothing till the next round for
+            # 'disf': a whole round without an attack. Dan: "he can bless then engage in the same round")
             return False
         if not self.slot_free() or not self.ready("dopen", 1.5):
             return True
@@ -6825,6 +6869,17 @@ class Automation:
             return
         low = text.lower()
         mine = time.time() - d["sent"] < 3 and getattr(self, "_last_spell_cmd", None) == d.get("cmd")
+        if time.time() - d["sent"] < 3 and low.strip() == "your command had no effect.":
+            # (report 12-15: 'disf' — divine disfavour, a spell learned from an item — got this on every fight all
+            #  day: not a spell this character can cast. Twice and it's dropped from the opener for the session)
+            seq_ = d.get("seq") or []
+            sh_ = seq_[d["i"]].lower() if d["i"] < len(seq_) else None
+            if sh_:
+                bad = self.__dict__.setdefault("_dopen_dead", {})
+                bad[sh_] = bad.get(sh_, 0) + 1
+                if bad[sh_] == 2:
+                    self.log(f"Dangerous-fight opener '{sh_}': the game says 'Your command had no effect' — not a "
+                             "spell you can cast? Leaving it out this session (Settings → Combat to change it)")
         if mine and "already cast a spell this round" in low:
             # (hunt 12-06 fight_openers: PVE Miserable 12-06, 7 of 56 openers — mist went out a second after a bless
             #  and the game said "You have already cast a spell this round!": the curse never went up, but counted as
@@ -8747,8 +8802,10 @@ class Automation:
             # the death line comes before 'You gain … experience' — Evolution's 'fist nightshade' went out in between:
             # "You don't see nightshade here!" (2026-11-11). Same wait for the room to show again
             self._kill_at = time.time()
+        if low.startswith("to do this action, you must turn off your evil warnings"):
+            self._evil_refused_line()
         if "combat off" in low:
-            mine = time.time() - max(getattr(self, "_last_spell_at", 0), getattr(self, "_al_sent_at", 0)) < 0.8
+            mine =time.time() - max(getattr(self, "_last_spell_at", 0), getattr(self, "_al_sent_at", 0)) < 0.8
             if not mine:
                 self._cast_target = None
                 self._area_armed = 0                  # the area spell stopped: send it again if still crowded

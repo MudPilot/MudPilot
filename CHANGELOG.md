@@ -2,6 +2,24 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.253
+- **The leader checks the party before moving on.** A member who just joined or came back in was counted as full HP
+  until the next `par`, so the leader could walk on a second after someone rejoined at 12% HP. Now the leader reads
+  `par` first whenever someone joins, rejoins, or takes a big hit (15% of their HP since the last `par`), whatever the
+  par interval, then waits for anyone who needs to rest.
+- **Back in under the hang-up line: hang up again if a monster shows up.** After a low-HP hang-up, coming back in
+  still under the line keeps you in a quiet room. But if a monster then turns up before HP is back over the line,
+  MudPilot hangs up again (the relog limit still applies), instead of fighting at 13% HP.
+- **"PVP Disabled" isn't a PvP realm.** A realm banner reading "PVP Disabled" was taken as a PvP-only menu and switched
+  "This is a PvP realm" on. Where the game says PvP is disabled, area spells no longer wait for other players in the
+  room (a downed party member stopped them for a whole fight).
+- **No more swinging at a monster the game won't let you attack.** "To do this action, you must turn off your evil
+  warnings" now puts that monster on a leave-alone list for the session, instead of re-sending the attack every few
+  seconds.
+- **A bless or heal no longer costs the first swing.** With a dangerous-fight opener set, a bless cast on walking in
+  made the opener wait a whole round for the spell slot, with no attack. Now you engage at once and the opener goes
+  next round. An opener the game twice answers with "Your command had no effect" is left out for the session.
+
 ## 0.8.252
 - **Dangerous-lair warning: no more pop-up.** A Go to past a dangerous lair now shows a flashing yellow "Dangerous lair
   ahead" badge on the toolbar instead of a window. It still waits 10 s before walking on. Click the badge to see which

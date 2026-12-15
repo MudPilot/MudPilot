@@ -1027,7 +1027,7 @@ class Extras:
         now = time.time()
         fresh = max(20.0, 4 * float(cfg.party_check_secs or 5))
         members = {n: i for n, i in st.party.items() if n.lower() != self.me()}
-        stale = [n for n, i in members.items() if now - i.get("t", 0) > fresh]
+        stale = [n for n, i in members.items() if now - i.get("t", 0) > fresh or i.get("guess")]
         if stale and float(cfg.party_check_secs or 0) > 0:
             # don't walk on an old 'par' (it can lapse on a long walk): ask, and hold a few seconds for it
             if not getattr(self, "_stale_since", 0):
