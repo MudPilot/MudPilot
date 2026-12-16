@@ -1004,7 +1004,31 @@ class Automation:
             # leading: a '.@auto-combat off' to run here switched the followers off too — they fight at the loop as well
             self.s.send("@auto-combat on", from_bot=True)
 
+    def _forget_too_strong(self, why: str):
+        """You started it yourself (a Go to, Rego, a loop or path you picked): try again past what we ran from.
+        (0.8.258, player report "not attacking": after running from a cave worm twice, the worm loop he picked and
+        Rego'd twice walked out of the room with the worm in it and never attacked it, for the whole 30 minutes)"""
+        d = getattr(self, "_too_strong", None)
+        if not d:
+            return
+        rooms = set(d)
+        names = ", ".join(sorted({v[1] for v in d.values()}))
+        self._too_strong = {}
+        w = self.s.world
+        ua = getattr(w, "user_avoid", None)
+        if ua:
+            w.user_avoid = frozenset(r for r in ua if tuple(r) not in rooms) or None
+        self.log(f"{why} — trying the {names} again (you started it yourself)")
+
+    def _user_started(self, n=5) -> bool:
+        try:
+            return any(f.startswith(("app.", "gotodlg.")) for f, _fn in _callers(2, n))
+        except Exception:
+            return False
+
     def start_path(self, mp: MPath, loop: bool | None = None, checked: bool = False):
+        if getattr(self, "_too_strong", None) and self._user_started():
+            self._forget_too_strong(f"{'Loop' if loop else 'Path'} {mp.title}")
         self._expect_dest = None                     # (a step from the walk before isn't this one's — m1617c E1)
         self.no_route_msg = ""                       # (a walk is going: an old plan's reason isn't @status's answer — flags2 #8)
         self._opening_dir = None                     # (nor the last door opened, on another loop — loopsD D1)
@@ -3919,6 +3943,8 @@ class Automation:
         self._rego_retry = None
         self.resume = None
         self.stop_note = ""
+        if getattr(self, "_too_strong", None) and self._user_started():
+            self._forget_too_strong("Rego")
         if r.get("target"):
             self.log("Rego: carrying on to where we were going")
             return self._rego_goto(r, r["target"], r.get("after"))
@@ -3996,6 +4022,8 @@ class Automation:
             self.acct_summary = f"{parts}{gap}"
             self.rest_share = self.acct.get("resting", 0) / tot      # (0.8.228: the spell tuner weighs mana by it)
             self.acct, self.step_gaps, self._acct_since = {}, [], now
+            if lag is not None:
+                self._lag_last = lag                     # (_answer_secs: the last 10 minutes' figure until new ones)
             self.step_lags = []
 
     LAG_HINT_SECS = 1.5
@@ -4572,7 +4600,7 @@ class Automation:
             return False
         rnd = float(cfg.spell_round_secs or 4.5) + 1.5
         if self._pre_sent and time.time() - self._pre_sent < rnd and not (
-                getattr(self, "_pre_ooc", False) and not st.in_combat and time.time() - self._pre_sent >= 0.4):
+                getattr(self, "_pre_ooc", False) and not st.in_combat and time.time() - self._pre_sent >= self._answer_secs()):
             # (hunt 12-06 fight_openers, Dan 12-06 "instant spells shouldn't cost the round": a room curse cast out of
             #  combat goes off at once — mist's "An opalescent white mist billows…" names neither 'you cast' nor the
             #  spell, so the attack sat out ~6 s. No *Combat Engaged* and no refusal/fizzle by 0.4 s: it's done)
@@ -4609,6 +4637,16 @@ class Automation:
         self._pre_cmd = cfg.cast_cmd.format(short=short, target=target).strip()
         self.send(self._pre_cmd)
         return True
+
+    def _answer_secs(self) -> float:
+        """How long the game takes to answer a command here: the recent step → room shown median + a little, 0.4-2 s.
+        (0.8.258, player report from a board ~1 s away: the pre-attack spell was refused "You have already cast a
+        spell this round!", but the refusal landed after the fixed 0.4 s had counted it as cast — straight to melee)"""
+        lags = sorted(getattr(self, "step_lags", None) or [])
+        lag = lags[len(lags) // 2] if len(lags) >= 3 else getattr(self, "_lag_last", None)
+        if lag is None:
+            return 0.8
+        return max(0.4, min(2.0, float(lag) + 0.3))
 
     def _pre_name_in(self, low: str) -> bool:
         """The spell's own name in a line ('A black wind sweeps throughout the room!'): its round went off - room
@@ -9853,6 +9891,13 @@ class Automation:
         for that same reason until the next fight ends or SKIP_HOLD_SECS pass. Rest switched back on (quiet) still
         only skips over the lines."""
         st = self.st
+        if not quiet and getattr(self.cfg, "hands_off", False):
+            # (0.8.258, player report "stuck on resting to full at 100%, can't skip": Hands off was on, so nothing
+            #  automatic could get up and walk — yet it said 'carrying on')
+            self.log("Hands off is on — MudPilot does nothing by itself, so it can't get up and carry on. Switch Hands "
+                     "off off (toolbar) to carry on")
+            self.s.on_alert("Hands off is on — switch it off to carry on")
+            return False
         under = self._under_rest_line()
         resting = st.resting or getattr(self, "_rest_begun", False)
         if under and quiet:

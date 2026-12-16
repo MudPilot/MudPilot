@@ -93,9 +93,25 @@ r = b._pre_attack(mobs, chief, "chief")
 check(f"pre-attack again ({sent})", r is True and sent == ["mist"])
 b.note_line("An opalescent white mist billows through the room!")
 check("0.1 s later: still letting it land", b._pre_attack(mobs, chief, "chief") is True)
+b.step_lags = [0.1] * 5                      # a quick board: the game answers in ~0.1 s
 b._pre_sent -= 0.5
 check("out of combat, nothing refused by 0.4 s: instant — the attack goes now, not ~6 s later",
       b._pre_attack(mobs, chief, "chief") is False)
+# 0.8.258 (report, a board ~1 s away): the refusal came after 0.4 s — counted as cast, straight to melee
+b._pre_done, b._pre_tries, b._pre_sent = False, 0, 0.0
+b._cool = {}; slot["free"] = True; g.in_combat = False
+b.step_lags = [1.0] * 5
+sent.clear(); b._pre_attack(mobs, chief, "chief")
+b._pre_sent -= 0.6
+check("~1 s lag: 0.6 s on, still waiting for the game's answer", b._pre_attack(mobs, chief, "chief") is True)
+b.note_line("You have already cast a spell this round!")
+check("…the refusal lands at 1 s: not done, it goes again", not b._pre_done and b._pre_tries == 0 and not b._pre_sent)
+sent.clear(); b._cool = {}
+r = b._pre_attack(mobs, chief, "chief")
+check(f"…and the next try is the spell, not melee ({sent})", r is True and sent == ["mist"])
+b._pre_sent -= 1.4
+check("…nothing refused by 1.3 s: done, the attack goes", b._pre_attack(mobs, chief, "chief") is False)
+b.step_lags = []
 # a pre-attack spell that engaged combat (it fires on the round): the attack still waits for that round
 b._pre_done, b._pre_tries, b._pre_sent = False, 0, 0.0
 b._cool = {}; slot["free"] = True; g.in_combat = False

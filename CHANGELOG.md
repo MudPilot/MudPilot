@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.258
+- **Boards where Enter doesn't show the room: always `l`.** Once MudPilot has learned that a blank Enter brings back only
+  the prompt, every look it does goes out as `l` (a second one within 3 s of a look is dropped). Before, a look within
+  a few seconds of the last room view still went out as a blind Enter — most of them are "look again after the fight".
+  It's also remembered for that character, so it isn't learned again after every reconnect.
+- **Pre-attack spell on a laggy connection.** An out-of-combat room spell counted as cast if nothing was refused
+  within 0.4 s. On a board ~1 s away, "You have already cast a spell this round!" came later, so it went straight to
+  melee and never cast it. The wait now follows how quickly the game answers you (the step → room shown time).
+- **Your own Rego or loop pick tries a "too strong" monster again.** After running from the same monster twice,
+  MudPilot leaves it alone for 30 minutes. Rego, or picking a loop or path yourself, now clears that (like your own
+  Go to already did), so a loop on that monster's room fights it again.
+
+### Good to know
+- **⏩ while Hands off is on** now says Hands off is on instead of "carrying on": with Hands off nothing automatic
+  happens, resting included, until you switch it off.
+
 ## 0.8.257
 - **Bring a member back in by itself once the room is clear.** New in Settings → Remote → Bring back in by page:
   - *Go straight to waiting* (for the member who hangs up): after a low-HP hang-up in a party, it reconnects at once

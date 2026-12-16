@@ -95,5 +95,17 @@ check("…but not once you're under a rest line", not b._rest_barred())
 b._rest_skip = time.time() - 31; g.hp = 380
 check("…nor after 30 s", not b._rest_barred())
 
+# 0.8.258 (player report "stuck on resting to full at 100%, can't skip"): Hands off on — ⏩ says so, not 'carrying on'
+resting(380, 120)
+b._rest_skip = 0
+st.hands_off = True
+said = []
+_log = b.log
+b.log = lambda m, *a, **k: said.append(m)
+r = b.skip_rest()
+check(f"Hands off: ⏩ says Hands off is on ({said[-1:]})", r is False and said and "Hands off is on" in said[-1])
+st.hands_off = False
+b.log = _log
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

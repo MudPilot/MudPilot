@@ -615,14 +615,17 @@ class Session:
             # (0.8.255, player report: "on this stock board the look command is required" — a bare Enter there gets
             #  only the prompt back, so every look MudPilot did was blind: it kept swinging at what was gone and
             #  never saw what came in.) Learned in _enter_check; then the bot's Enter goes out as 'l'
-            if from_bot and getattr(self, "enter_no_room", False):
-                # (Dan: "L gives you full room description that isn't often needed") only when the room hasn't been
-                # seen for a few seconds — a keep-alive / prompt Enter right after a look stays a plain Enter
-                v_ = self.state.view
-                if v_ is None or time.time() - float(getattr(v_, "t", 0) or 0) > self.LOOK_FRESH_SECS:
-                    cmd = "l"
+            if from_bot and self._enter_known():
+                # 0.8.258 (player report: "still not always using l to look (just enter)"): on such a board a bare
+                # Enter brings back only the prompt, so every one is blind — most of the bot's Enters are "look again
+                # after the fight / what's left". Always 'l'; a second look within a few seconds of one is dropped
+                if time.time() - getattr(self, "_look_sent_at", 0) < self.LOOK_FRESH_SECS:
+                    return
+                cmd = "l"
             elif not getattr(self, "_enter_probe", 0):
                 self._enter_probe = time.time()
+        if self._entered and (cmd or "").strip().lower() in ("l", "look"):
+            self._look_sent_at = time.time()
         if from_bot and self.form_held():
             # the train stats form is up (or coming): nothing automatic may land in its boxes
             h = self._form_hold
@@ -1385,8 +1388,47 @@ class Session:
                  "(Settings → BBS to switch this off)")
 
     ENTER_PROBE_SECS = 2.5
-    LOOK_FRESH_SECS = 4
+    LOOK_FRESH_SECS = 3
     ENTER_MISSES = 3
+
+    def _enter_key(self) -> str:
+        cfg = self.settings
+        return f"{(cfg.host or '').lower()}:{cfg.port}:{(cfg.my_name or '').lower()}"
+
+    def _enter_known(self) -> bool:
+        """This board doesn't show the room on Enter (learned this session, or remembered for this character)."""
+        if getattr(self, "enter_no_room", False):
+            return True
+        key = self._enter_key()
+        if getattr(self, "_enter_known_key", None) != key:
+            self._enter_known_key = key
+            try:
+                import json
+                from . import config as _c
+                with open(os.path.join(_c.DATA_DIR, "enter_no_room.json"), encoding="utf-8") as f:
+                    self.enter_no_room = bool((json.load(f) or {}).get(key))
+            except Exception:
+                self.enter_no_room = False
+        return bool(getattr(self, "enter_no_room", False))
+
+    def _enter_remember(self):
+        """(0.8.258: it was learned again after every reconnect — three more blind Enters each time)"""
+        try:
+            import json
+            from . import config as _c
+            fn = os.path.join(_c.DATA_DIR, "enter_no_room.json")
+            try:
+                with open(fn, encoding="utf-8") as f:
+                    d = json.load(f) or {}
+            except Exception:
+                d = {}
+            d[self._enter_key()] = True
+            tmp = fn + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=1)
+            os.replace(tmp, fn)
+        except Exception:
+            pass
 
     def _enter_check(self, now):
         """Did the last bare Enter bring the room back (a room or 'pitch black' view since it went)? Three in a row
@@ -1395,7 +1437,7 @@ class Session:
         if now - p < self.ENTER_PROBE_SECS:
             return
         self._enter_probe = 0
-        if getattr(self, "enter_no_room", False):
+        if self._enter_known():
             return
         v = self.state.view
         if v is not None and float(getattr(v, "t", 0) or 0) >= p:
@@ -1404,6 +1446,7 @@ class Session:
         self._enter_misses = getattr(self, "_enter_misses", 0) + 1
         if self._enter_misses >= self.ENTER_MISSES:
             self.enter_no_room = True
+            self._enter_remember()
             self.log("Enter doesn't show the room on this board — MudPilot looks with 'l' instead")
 
     def _quiet_line_tick(self):
