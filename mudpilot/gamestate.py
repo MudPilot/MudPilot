@@ -1235,6 +1235,7 @@ class GameState:
             if not m:
                 return
             mon, who = m.group(1), m.group(2)
+            mon = self._attacker_name(mon)
             if re.search(r"dying|\bdies\b|death|collapses|falls dead|flees|runs away|vanishes|shatters", t, re.I):
                 return                               # "The sentry insults you with his dying breath."
             # talking or a gesture isn't an attack: "The ghost gives you a stern look, "Be wary…"" put a 'ghost' (an
@@ -1264,6 +1265,20 @@ class GameState:
         v.monsters = list(v.monsters) + [(mon, rec)]
         self.view_seq += 1
         self._event("unseen_monster", mon)
+
+    def _attacker_name(self, mon):
+        """Mayhem (0.8.253, 12-16, stock board): "The dark goblin archer shoots an arrow at you with their shortbow!"
+        read as a monster called 'dark goblin archer shoots an' (the verb + its object swallowed into the name), which
+        is no monster — so the archer shot him for minutes until he typed 'l'. When the whole name isn't a monster,
+        try it cut just before a verb ('… archer' + 'shoots'), longest first."""
+        w = getattr(self, "world", None)
+        if w is None or not getattr(w, "loaded", False) or w.identify_monster(mon):
+            return mon
+        words = mon.split()
+        for i in range(len(words) - 1, 0, -1):
+            if words[i].endswith("s") and w.identify_monster(" ".join(words[:i])):
+                return " ".join(words[:i])
+        return mon
 
     def _pop_display_entry(self, kinds=("move", "look", "peek")):
         while self.pending:

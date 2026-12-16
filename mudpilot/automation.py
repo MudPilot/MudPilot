@@ -8419,11 +8419,28 @@ class Automation:
             return
         if not self.ready(f"fast_coin_{ck}", 1.0):
             return
-        self.send(self.FAST_COIN_CMD.get(ck) or f"get {ck}")
+        cmd = self.FAST_COIN_CMD.get(ck) or f"get {ck}"
+        if getattr(self, "_coin_amount_syntax", False) and cmd != f"get {ck}":
+            cmd = f"get {m.group(1)} {ck}"      # this board wants the amount: 'get 1 gold' (see _coin_syntax_line)
+        self._fast_coin_sent = (cmd, m.group(1), ck, time.time())
+        self.send(cmd)
+
+    def _coin_syntax_line(self):
+        """(0.8.256, player report, stock board) "g gold crown" → "Syntax: GET {Amount} {Currency}". Paradigm takes it;
+        this board wants the amount. From now on (this session) it's 'get <amount> gold', and this one goes again."""
+        fs = getattr(self, "_fast_coin_sent", None)
+        if not fs or time.time() - fs[3] > 4 or getattr(self, "_coin_amount_syntax", False):
+            return
+        self._coin_amount_syntax = True
+        self._fast_coin_sent = None
+        self.log(f"'{fs[0]}' isn't taken on this board — picking up coins as 'get <amount> {fs[2]}' instead")
+        self.send(f"get {fs[1]} {fs[2]}")
 
     def note_line(self, text: str):
         low = text.lower()
         st = self.st
+        if "syntax: get {amount} {currency}" in low:
+            self._coin_syntax_line()
         self._st_line(text)
         if "{can't sneak:" in low:
             self._no_sneak_heard(text)

@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.256
+- **Monsters shooting at you from the room are fought back.** A line like "The dark goblin archer shoots an arrow
+  at you" was read as a monster called "dark goblin archer shoots an", which isn't one, so an archer you hadn't seen
+  could shoot you for minutes until you typed `look`. The attacker's name is now found before the verb, so it goes on
+  the room's list and is fought straight away.
+- **Gold pickup on boards that want an amount.** Some stock boards answer "g gold crown" with
+  "Syntax: GET {Amount} {Currency}", so dropped gold was left on the floor. MudPilot now notices that answer and picks
+  gold up as "get 3 gold" (with the amount from the drop line) from then on.
+
 ## 0.8.255
 - **Boards where Enter doesn't show the room.** On some stock boards a blank Enter only brings back the prompt, and
   you have to type `look` to see the room. MudPilot looked with Enter, so on those boards it was working blind: it
