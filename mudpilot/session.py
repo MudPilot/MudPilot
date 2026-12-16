@@ -1685,6 +1685,23 @@ class Session:
             self.bot.dead_hold = 0
             self.log("Fighting again since the death — the death hold is off")
 
+    REDIRECT_RE = re.compile(r"^(\w+) telepaths: \{not inviting: I follow (\w+) ")
+
+    def _rejoin_redirect(self, text):
+        """The one we're asking for an invite follows someone else: ask that leader instead (c_invite's answer)."""
+        rj = getattr(self, "_rejoin", None)
+        if not rj:
+            return
+        m = self.REDIRECT_RE.match(text or "")
+        if not m or m.group(1).lower() != rj["leader"].lower():
+            return
+        me = (self.settings.my_name or "").lower()
+        new = m.group(2)
+        if new.lower() in (me, rj["leader"].lower()):
+            return
+        self.log(f"{rj['leader']} follows {new} — asking {new} for the invite instead")
+        rj.update(leader=new, asked=0, tries=0, t=time.time())
+
     def _rejoin_tick(self):
         """Back from a restart that stopped our leader (control.py): '/Leader @invite' every 15 s until we're in
         their party (players.py joins on their invite), then '/Leader @rego'. Gives up after 5 minutes."""
@@ -1878,6 +1895,7 @@ class Session:
         except Exception as ex:
             self.log(f"Auto bring-back: {ex}")
         self.comeback.feed_line(text)
+        self._rejoin_redirect(text)
         self.multigoto.feed_line(text)
         self.hangup_items.note_line(text)
         self._disband_then_join(text)

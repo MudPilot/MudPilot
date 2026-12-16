@@ -16,7 +16,7 @@ import time
 
 DISC_RE = re.compile(r"^([A-Z][a-z]+) just (?:disconnected!*|left the Realm\.?)\s*$")
 BACK_RE = re.compile(r"^([A-Z][a-z]+) just entered the Realm\.?\s*$")
-NOT_HERE_RE = re.compile(r"^You don't see (\w+) here\.?\s*$", re.I)
+NOT_HERE_RE = re.compile(r"^You don't see (\w+) here[.!]?\s*$", re.I)   # (Omni says "here!")
 UNFOLLOW_RE = re.compile(r"^([A-Z][a-z]+) is no longer following you\.?\s*$")
 REMOVED_RE = re.compile(r"^([A-Z][a-z]+) has been removed from your followers\.?\s*$")   # you typed 'uninvite X'
 JOINED_RE = re.compile(r"^([A-Z][a-z]+) (?:started to follow|is now following) you\b")

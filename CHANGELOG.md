@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.263
+- **The party stays together after an update.** Two things split it: on boards that answer "You don't see X here!"
+  (with an exclamation mark), the leader's invite on getting back in wasn't seen to have missed, so it walked off on
+  its loop without the member who wasn't back yet — it now waits and fetches them. And if the leader logged off first,
+  a follower could briefly join another member and come back asking that member for an invite; a member who follows
+  someone now answers "I follow <leader> — ask <leader>", and the asker switches to the real leader.
+
 ## 0.8.262
 - **No more looking every 6 seconds next to a monster it won't fight.** Standing still with a boss it stops short of
   (or an ignored monster) in the room counted as "busy", so it sent a look every few seconds for as long as it waited.

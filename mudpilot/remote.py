@@ -1418,6 +1418,12 @@ class RemoteControl:
             self.reply(w["channel"], w["who"], out)
 
     def c_invite(self, s, a, looked=False):
+        fl = getattr(getattr(self.s.bot, "x", None), "_following", None)
+        if fl and fl.lower() != s.lower():
+            # we're in someone else's party: they lead, not us (Dan, 12-16, Omni: Tommy came back from an update
+            # asking Dimebag — the leader it had for a second while Miserable logged off first — and heard "not in
+            # my room" for 5 minutes while Miserable walked the loop without it). Point them at the leader
+            return f"not inviting: I follow {fl} — ask {fl}"
         if self._here(s) is False:
             if not looked and self.s.telnet.connected:
                 # our view may be old (they've just walked in): look before saying no
