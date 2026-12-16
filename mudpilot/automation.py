@@ -9698,6 +9698,14 @@ class Automation:
         return hp, ma
 
     # ---------------------------------------------------------- smart resting
+    def _medi_first(self) -> bool:
+        """Dan, 12-16: "for healers it doesn't make sense to rest, it's more efficient to meditate and heal" — Heal &
+        rest → 'Meditate first': while mana isn't full, sit down to meditate even when it's HP that's low; the usual
+        out-of-fight heals (Heal & rest, 'resting / walking, MA %') turn the mana into HP. Mana full and still short
+        of 'Rest until HP' → rest."""
+        cfg = self.cfg
+        return bool(getattr(cfg, "meditate_first", False) and (cfg.meditate_cmd or "").strip() and self.st.max_ma)
+
     def _smart_act(self, dh, full, mobs):
         """Smart resting's next step ('heal' / 'rgen' / 'meditate' / 'rest'), or None for the usual rules."""
         st, cfg = self.st, self.cfg
@@ -10073,6 +10081,13 @@ class Automation:
             act = self._smart_act(dh, full, mobs)
             if act in ("heal", "rgen"):
                 return self._smart_cast(act)       # stands us up just after the tick; we sit straight back down
+        if st.resting and not topped and self._medi_first() and getattr(st, "meditating", False) \
+                and st.ma_pct() >= 100 and low_hp and cfg.rest_cmd and self.ready("medi_to_rest", 8):
+            # Meditate first (Dan, 12-16): mana's full and no heal's going out — rest the HP back
+            self.status = "Mana's full — resting the HP back"
+            self._begin_swap("rest")
+            self.send(cfg.rest_cmd)
+            return True
         if st.resting:
             self._rest_broke_at = 0
             if topped:
@@ -10159,6 +10174,8 @@ class Automation:
                 medi = cfg.use_meditate and low_ma and not low_hp_kind and not self._fled
                 if act in ("meditate", "rest"):
                     medi = act == "meditate" and bool(cfg.meditate_cmd)   # smart resting's pick
+                if self._medi_first() and st.ma_pct() < 100:
+                    medi = True                      # Meditate first: mana back, the heals do the HP
                 now_ = time.time()
                 no_rest_, no_med_ = now_ < getattr(self, "_sick_rest_until", 0), now_ < getattr(self, "_sick_med_until", 0)
                 if not medi and no_rest_ and cfg.use_meditate and not no_med_ and st.ma_pct() < 100:

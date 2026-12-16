@@ -557,6 +557,7 @@ class Settings:
     auto_rest: bool = True
     rest_cmd: str = "rest"
     use_meditate: bool = False           # meditate (not rest) when only mana is low
+    meditate_first: bool = False         # healers: meditate (not rest) while mana isn't full; heals do the HP
     # gear swaps (MegaMUD Health tab Pre-rest/Post-rest/Pre-med/Post-med); ^M separates commands
     auto_regen_gear: bool = False        # put on the best HP / mana regen gear in your pack to rest, fighting gear after
     rest_swap_on: bool = False

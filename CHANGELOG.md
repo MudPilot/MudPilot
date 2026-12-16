@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.260
+- **Meditate first (for healers).** New in Settings → Heal & rest → Rest: *Meditate first (healers)*. While your mana
+  isn't full, MudPilot meditates instead of resting even when it's HP that's low, and your usual out-of-fight heals
+  turn the mana into HP. Once mana is full and HP is still short of *Rest until HP*, it rests. Needs a meditate
+  command; off until you tick it.
+
 ## 0.8.259
 - **No more attacking a monster that isn't there in a dark room.** In the dark the room never shows, so a monster that
   had walked in (or hit you) stayed on MudPilot's list after it left, and it kept sending `bash <monster>` every few

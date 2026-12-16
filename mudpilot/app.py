@@ -2400,6 +2400,7 @@ class App:
         ttk.Entry(rp, textvariable=self._var("rest_cmd"), width=8).grid(row=4, column=1, sticky="w")
         self._check(rp, "use_meditate", "Meditate when only mana is low").grid(row=5, column=0, sticky="w")
         ttk.Entry(rp, textvariable=self._var("meditate_cmd"), width=8).grid(row=5, column=1, sticky="w")
+        self._check(rp, "meditate_first", "Meditate first (healers)").grid(row=5, column=2, sticky="w", padx=8)
         ttk.Label(rp, text="Hide command").grid(row=6, column=0, sticky="w", pady=3)
         ttk.Entry(rp, textvariable=self._var("hide_cmd"), width=8).grid(row=6, column=1, sticky="w")
         ttk.Label(rp, text="when Hide is on", style="Muted.TLabel").grid(row=6, column=2, sticky="w", padx=8)
