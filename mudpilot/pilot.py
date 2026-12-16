@@ -319,7 +319,10 @@ class Pilot:
                 # walk round the rooms it's opened from, do each there, come back, go through
                 det = {"key": key, "stops": self._stops(cur, ex)}
                 tour = self._tour(cur, det, depth=depth)
-                if marks:
+                if marks and not depth:
+                    # (only for the trip itself, not inside a tour's own legs — Dan, 12-16: Buddy's Go to Storm
+                    #  Fortress planned for minutes with the window stalling: 40 starts per gate, again inside each
+                    #  nested tour, four deep, is millions of routes)
                     # (Dan, 12-13, the Great Pyramid's push blocks under the timer: "do the steps first, then go through
                     #  the exits" — walking up to the wall, then back to the block, then to the wall again cost ~90 of
                     #  221 steps. Leave the way to the wall wherever it's shortest to go to the block first)

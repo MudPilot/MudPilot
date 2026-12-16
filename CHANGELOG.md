@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.265
+- **Go to no longer freezes on routes with gates inside gates.** Where a way through is opened from somewhere else (a
+  lever, a push block) and the walk to *that* is behind another such gate, the planner tried up to 40 starting points
+  for every gate at every level — millions of route searches. A Go to into the Storm Fortress sat on "Calculating
+  route" for minutes with the window stalling every 30 s; the same plan now takes about 6 s.
+
 ## 0.8.264
 - **Running from a "Run" monster no longer blocks your route.** Leaving a room because a monster set to Run (Game Data
   → Monsters — the gigantic black ooze by default) walked in counted as running from the room's *other* monster. Twice,
