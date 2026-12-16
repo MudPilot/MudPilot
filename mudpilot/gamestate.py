@@ -460,11 +460,11 @@ class GameState:
         self.lag_pending_done = False
         before = list(self.candidates)
         if low == "" or low in ("l", "lo", "loo", "look"):
-            self.pending.append(("look", None, before))
+            self.pending.append(("look", None, before, time.time()))
             return
         m = re.match(r"^(?:l|lo|loo|look)\s+(\w+)$", low)
         if m and norm_dir(m.group(1)):
-            self.pending.append(("peek", norm_dir(m.group(1)), before))
+            self.pending.append(("peek", norm_dir(m.group(1)), before, time.time()))
             return
         m = re.match(r"^(?:go\s+)?(\w+)$", low)
         if m and norm_dir(m.group(1)):
@@ -1280,7 +1280,25 @@ class GameState:
                 return " ".join(words[:i])
         return mon
 
+    LOOK_STALE_SECS = 8
+
+    def _drop_stale_looks(self):
+        """A look / peek the game never answered (its answer was read with something else) sits at the front for good,
+        and from then on every room display goes to the command before it: Dimebag (Omni, 12-16) peeked east ('l e')
+        behind a stale look — the room next door went down as ours, and it swung 'aa thin nanati shadow' at it for
+        minutes ("Your command had no effect."), our real room read as the peek. The game answers in a second or two:
+        one older than LOOK_STALE_SECS isn't coming."""
+        now = time.time()
+        stale = [e for e in self.pending if e and e[0] in ("look", "peek") and len(e) > 3
+                 and isinstance(e[3], (int, float)) and now - e[3] > self.LOOK_STALE_SECS]
+        for e in stale:
+            try:
+                self.pending.remove(e)
+            except ValueError:
+                pass
+
     def _pop_display_entry(self, kinds=("move", "look", "peek")):
+        self._drop_stale_looks()
         while self.pending:
             e = self.pending.popleft()
             if e[0] in kinds:
@@ -1294,6 +1312,7 @@ class GameState:
         its big giant rat from upstairs ('Your command had no effect.'), while our real room went down as the peek.
         Tell them apart by what's shown: our room's name + exits, or the room the peek looks into."""
         kinds = ("move", "look", "peek")
+        self._drop_stale_looks()
         waiting = [e for e in self.pending if e[0] in kinds]
         if len(waiting) < 2 or waiting[0][0] not in ("look", "peek"):
             return self._pop_display_entry()

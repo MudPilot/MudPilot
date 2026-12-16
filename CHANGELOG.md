@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.261
+- **Never attacking the room next door after a "heard something" look.** When MudPilot hears movement it looks that way
+  (`l e`). If an earlier look of its own had never been answered, that peek's answer — the room next door — was taken
+  as your room, and from then on every answer was one behind: it kept swinging at a monster in the next room ("Your
+  command had no effect.") while your real room was read as the peek. A look the game hasn't answered within 8 s is
+  now dropped, so each answer goes to the right command.
+
 ## 0.8.260
 - **Meditate first (for healers).** New in Settings → Heal & rest → Rest: *Meditate first (healers)*. While your mana
   isn't full, MudPilot meditates instead of resting even when it's HP that's low, and your usual out-of-fight heals
