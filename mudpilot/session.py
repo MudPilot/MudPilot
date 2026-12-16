@@ -1827,6 +1827,10 @@ class Session:
         except Exception as ex:
             self.log(f"Combat summary: {ex}")
         self._party_sent_used(text)
+        try:
+            self.pageback.note_line(text)            # auto bring-back (a member dropped / came back in)
+        except Exception as ex:
+            self.log(f"Auto bring-back: {ex}")
         self.comeback.feed_line(text)
         self.multigoto.feed_line(text)
         self.hangup_items.note_line(text)

@@ -523,6 +523,15 @@ class Safety:
             self.hung_up_until = float("inf")
             self._party_relog = None
             return
+        if reason.startswith("HP") and not manual and in_party and getattr(cfg, "page_back_first", False):
+            # (Dan, 12-15) Settings > Remote "go straight to waiting": reconnect now and sit at the menu until a
+            # party member pages us back in (their auto bring-back does it once the room's clear) - no looks
+            try:
+                if self.s.pageback.wait(reason):
+                    self._party_relog = None
+                    return
+            except Exception:
+                pass
         pr = getattr(self, "_party_relog", None)
         if pr and time.time() - pr.get("t", 0) > 600:
             pr = self._party_relog = None        # (an old one: this is a new bout)

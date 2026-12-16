@@ -5190,6 +5190,13 @@ Good to know
         p1.pack(fill="x")
         self._check(p1, "page_back", "Wait at the BBS menu for a party member's page (players ticked 'hangup' above may "
                                      "bring me back with @bringback)").pack(side="left")
+        p1b = ttk.Frame(pb)
+        p1b.pack(fill="x", pady=(4, 0))
+        self._check(p1b, "page_back_first", "Go straight to waiting (don't log back in to look first)").pack(side="left")
+        p1c = ttk.Frame(pb)
+        p1c.pack(fill="x", pady=(4, 0))
+        self._check(p1c, "auto_bringback", "When I lead: bring a member who dropped back in by myself once my room "
+                                           "is clear").pack(side="left")
         p2 = ttk.Frame(pb)
         p2.pack(fill="x", pady=(4, 0))
         ttk.Label(p2, text="Wait up to").pack(side="left")

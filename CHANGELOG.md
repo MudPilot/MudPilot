@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.257
+- **Bring a member back in by itself once the room is clear.** New in Settings → Remote → Bring back in by page:
+  - *Go straight to waiting* (for the member who hangs up): after a low-HP hang-up in a party, it reconnects at once
+    and waits at the MajorMUD menu, instead of logging back in twice to look. That makes a higher hang-up level cheap.
+  - *When I lead: bring a member who dropped back in by myself once my room is clear* (for the leader): when a party
+    member drops, the leader pages them back in once its room has had no monsters and no combat for a few seconds,
+    again every 45 s (up to 8 times) until they're in; the usual comeback then invites them.
+  The member still has to let the leader @relog them (Remote tab, 'hangup'). Both are off until you tick them.
+
 ## 0.8.256
 - **Monsters shooting at you from the room are fought back.** A line like "The dark goblin archer shoots an arrow
   at you" was read as a monster called "dark goblin archer shoots an", which isn't one, so an archer you hadn't seen

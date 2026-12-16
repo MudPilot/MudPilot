@@ -13,7 +13,13 @@ board, menus included ("revolution5219 is paging you from Paradigm: …"). So:
     the PVE and the PVP realm), it's waiting after a low-HP hang-up, the page came from the user ID that sender's
     MudPilot shared, that sender may @relog it, and the code is new. Then the usual check: monsters still in the room
     = straight back out.
-Both the page command and the page line are settings (Settings → Remote), for boards that word them differently."""
+Both the page command and the page line are settings (Settings → Remote), for boards that word them differently.
+
+Dan, 2026-12-15 ("if Tommy hangs low in Nanati's again I want him to relog immediately but wait, and the party
+leader @bringback Tommy as soon as the room is clear, then invite him"): two settings, both off unless ticked -
+  - page_back_first (the one who hangs up): skip the two 1-minute looks and go straight to waiting at the menu;
+  - auto_bringback (the leader): a member who drops is paged back in by itself once your room has had no monsters
+    and no combat for a few seconds, again every 45 s until they're in (comeback then @wheres and invites them)."""
 from __future__ import annotations
 
 import re
@@ -52,9 +58,20 @@ def recv_regex(template: str):
         return None
 
 
+DROP_RE = re.compile(r"^([A-Z][a-z]+) just (?:disconnected|hung up)", re.I)
+BACK_RE = re.compile(r"^([A-Z][a-z]+) just entered the Realm", re.I)
+
+
 class PageBack:
+    AUTO_FIRST = 20       # s after they drop: their MudPilot reconnects and gets to the menu first
+    AUTO_EVERY = 45       # s between pages to the same member
+    AUTO_TRIES = 8
+    CLEAR_SECS = 4        # your room: no monsters and no combat for this long
+
     def __init__(self, session):
         self.s = session
+        self._auto = {}              # name -> {"t", "n", "last"}: members to page back in once the room's clear
+        self._clear_since = 0.0
         self.waiting = None          # {"t", "until", "why"} — at the menu after a low-HP hang-up, waiting for a page
         self._codes = set()
         self._rx = (None, None)
@@ -98,6 +115,11 @@ class PageBack:
         return True
 
     def tick(self):
+        if self._auto:
+            try:
+                self._auto_tick(time.time())
+            except Exception as ex:
+                self.s.log(f"Auto bring-back: {ex}")
         w = self.waiting
         if not w:
             return
@@ -173,7 +195,56 @@ class PageBack:
             s._enter_sent_at = time.time()
 
     # ------------------------------------------------------------ sender
-    def bring_back(self, name: str) -> str:
+    def note_line(self, text: str):
+        """Game lines: a party member dropping (auto bring-back on) or coming back in."""
+        t = (text or "").strip()
+        m = BACK_RE.match(t)
+        if m:
+            k = next((n for n in self._auto if n.lower() == m.group(1).lower()), None)
+            if k:
+                del self._auto[k]
+                self.s.log(f"Auto bring-back: {k} is back in")
+            return
+        m = DROP_RE.match(t)
+        if not m or not getattr(self.s.settings, "auto_bringback", False):
+            return
+        name = m.group(1)
+        me = (self.s.settings.my_name or "").lower()
+        if name.lower() == me or not any(n.lower() == name.lower() for n in (self.s.state.party or {})):
+            return
+        self._auto[name] = {"t": time.time(), "n": 0, "last": 0.0}
+        self.s.log(f"Auto bring-back: {name} dropped - paging them back in once this room is clear")
+
+    def _auto_tick(self, now):
+        s, cfg = self.s, self.s.settings
+        if not getattr(cfg, "auto_bringback", False):
+            self._auto.clear()
+            return
+        st = s.state
+        if not getattr(s, "_entered", False) or not s.telnet.connected or st.in_combat or \
+                (st.view and st.view.monsters):
+            self._clear_since = 0.0
+            return
+        if not self._clear_since:
+            self._clear_since = now
+        if now - self._clear_since < self.CLEAR_SECS:
+            return
+        give_up = max(5, int(getattr(cfg, "page_wait_mins", 60) or 60)) * 60
+        for name, r in list(self._auto.items()):
+            if now - r["t"] > give_up or r["n"] >= self.AUTO_TRIES:
+                del self._auto[name]
+                s.log(f"Auto bring-back: {name} didn't come back in after {r['n']} pages - giving up")
+                continue
+            if now - r["t"] < self.AUTO_FIRST or now - r["last"] < self.AUTO_EVERY:
+                continue
+            r["n"] += 1
+            r["last"] = now
+            said = self.bring_back(name, from_bot=True)
+            s.log(f"Auto bring-back: room's clear - {said}")
+            if said.startswith("Can't"):
+                del self._auto[name]
+
+    def bring_back(self, name: str, from_bot: bool = False) -> str:
         """'@bringback Buddy': page Buddy's BBS user ID to come back in. Returns what happened, for the log."""
         s, cfg = self.s, self.s.settings
         peer_k = next((k for k in (s.partysync.peers or {}) if k.lower() == (name or "").lower()), None)
@@ -187,5 +258,5 @@ class PageBack:
         tmpl = getattr(cfg, "page_cmd", "") or DEFAULT_CMD
         msg = f"@mpsync enter {peer_k or name} {rk} {cfg.my_name} {code}"
         line = tmpl.replace("{userid}", str(uid)).replace("{message}", msg)
-        s.send(line)                       # (yours: typed, so Hands off doesn't hold it)
+        s.send(line, from_bot=from_bot)    # (typed: Hands off doesn't hold it; auto bring-back: it does)
         return f"Paged {peer_k or name} ({uid}) to come back in"

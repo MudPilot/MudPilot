@@ -944,6 +944,8 @@ class Settings:
     refresh_secs: int = 6
     page_back: bool = True               # low-HP hang-up in a party: wait at the menu for a member's page (pageback.py)
     page_wait_mins: int = 60
+    page_back_first: bool = False        # low-HP hang-up in a party: straight to the menu wait, no 1-minute looks
+    auto_bringback: bool = False         # leading: page a member who dropped back in once the room is clear
     page_cmd: str = "/p {userid} {message}"                          # how this board sends a page
     page_recv: str = "{userid} is paging you from {where}: {message}"   # how a page shows up here
     update_others: bool = True           # updating one MudPilot updates the others here / in the party (20 s to say no)
