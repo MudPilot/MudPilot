@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.262
+- **No more looking every 6 seconds next to a monster it won't fight.** Standing still with a boss it stops short of
+  (or an ignored monster) in the room counted as "busy", so it sent a look every few seconds for as long as it waited.
+  Only a monster it would actually fight keeps it checking that often now; otherwise it's the idle keep-alive (8 min).
+  Anything that attacks you still shows up by itself.
+- **Enter in a pitch-dark room no longer teaches "this board needs 'l'".** In the dark, Enter only answers "The room is
+  very dark", which wasn't counted as an answer — three of those and every later Enter went out as a look. It now
+  counts, and the old learned setting is forgotten once (boards that really need 'l' learn it again in three Enters).
+
 ## 0.8.261
 - **Never attacking the room next door after a "heard something" look.** When MudPilot hears movement it looks that way
   (`l e`). If an earlier look of its own had never been answered, that peek's answer — the room next door — was taken

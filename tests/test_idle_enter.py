@@ -20,7 +20,11 @@ g.view = RoomView("Bank", ["north"]); g.view.monsters = []
 b.walking = False; g.resting = False; g.in_combat = False
 check("standing in the bank is idle", b._idle_here())
 g.view.monsters = [("giant rat", None)]
+b.attackable = lambda: [("giant rat", None)]  # one we'd fight
 check("a monster here: not idle (keep looking every few seconds)", not b._idle_here())
+b.attackable = lambda: []                     # one we won't fight (a boss we stop short of, an ignored mob)
+check("a monster we won't fight (the aged titan): still idle — no 'l' every 6 s", b._idle_here())
+del b.attackable
 g.view.monsters = []
 b.walking = True
 check("walking: not idle", not b._idle_here())

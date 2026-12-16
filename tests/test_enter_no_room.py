@@ -70,5 +70,22 @@ for i in range(2):
 s.send("", from_bot=True); s.state.view = RoomView("(dark)", None, t=time.time() + 0.1); s._enter_check(time.time() + 3)
 s.send("", from_bot=True); s._enter_check(time.time() + 3)
 check("'pitch black' counts as the room: the count starts again", not getattr(s, "enter_no_room", False))
+# 12-16: in the dark Enter only answers "The room is very dark - you can't see anything" (no '(dark)' view): three
+# of those learned "Enter doesn't show the room" for good
+s, out, logs = make("VeryDark")
+for i in range(4):
+    s.send("", from_bot=True); s.state.dark_at = time.time() + 0.1; s._enter_check(time.time() + 3)
+check("'very dark' answers count as Enter working", not getattr(s, "enter_no_room", False))
+# a flag learned before 0.8.262 (true) is forgotten; the new one (2) is kept
+import json
+from mudpilot import config as _c
+fn = os.path.join(_c.DATA_DIR, "enter_no_room.json")
+json.dump({"h:1:old": True, "h:1:new": 2}, open(fn, "w"))
+s, out, logs = make("Old")
+s._enter_key = lambda: "h:1:old"
+check("an old (pre-0.8.262) flag is forgotten", not s._enter_known())
+s, out, logs = make("New")
+s._enter_key = lambda: "h:1:new"
+check("a new one is kept", s._enter_known())
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

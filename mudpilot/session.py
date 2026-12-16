@@ -1406,7 +1406,9 @@ class Session:
                 import json
                 from . import config as _c
                 with open(os.path.join(_c.DATA_DIR, "enter_no_room.json"), encoding="utf-8") as f:
-                    self.enter_no_room = bool((json.load(f) or {}).get(key))
+                    # (2 since 0.8.262: a 'true' from before was often learned in a pitch-dark room, where Enter
+                    #  only says "very dark" — Miserable / Tommy, 12-16, looked with 'l' for good after that)
+                    self.enter_no_room = (json.load(f) or {}).get(key) == 2
             except Exception:
                 self.enter_no_room = False
         return bool(getattr(self, "enter_no_room", False))
@@ -1422,7 +1424,7 @@ class Session:
                     d = json.load(f) or {}
             except Exception:
                 d = {}
-            d[self._enter_key()] = True
+            d[self._enter_key()] = 2
             tmp = fn + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, indent=1)
@@ -1440,9 +1442,10 @@ class Session:
         if self._enter_known():
             return
         v = self.state.view
-        if v is not None and float(getattr(v, "t", 0) or 0) >= p:
-            self._enter_misses = 0
-            return
+        if (v is not None and float(getattr(v, "t", 0) or 0) >= p) or \
+                float(getattr(self.state, "dark_at", 0) or 0) >= p:
+            self._enter_misses = 0              # ("The room is very dark - you can't see anything" is Enter's answer
+            return                              #  in the dark: Enter works here)
         self._enter_misses = getattr(self, "_enter_misses", 0) + 1
         if self._enter_misses >= self.ENTER_MISSES:
             self.enter_no_room = True

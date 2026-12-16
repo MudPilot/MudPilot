@@ -3895,7 +3895,14 @@ class Automation:
         if self.walking or st.resting or st.in_combat or getattr(self, "_planning", False) or not st.room:
             return False
         if st.view and st.view.monsters:
-            return False
+            # (Dan, 12-16: standing by a boss it won't touch — the aged titan in the Throne Room, a party member's
+            #  kai topping up — it sent 'l' every 6 s for minutes. Only a monster we'd fight keeps the room busy;
+            #  one that attacks says so by itself)
+            try:
+                if self.attackable():
+                    return False
+            except Exception:
+                return False
         if getattr(self, "_rego_retry", None):
             return False
         return True
