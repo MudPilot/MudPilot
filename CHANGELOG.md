@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.259
+- **No more attacking a monster that isn't there in a dark room.** In the dark the room never shows, so a monster that
+  had walked in (or hit you) stayed on MudPilot's list after it left, and it kept sending `bash <monster>` every few
+  seconds — "Your command had no effect." each time. That answer to your own attack now takes the monster off the
+  list. If it walks back in or attacks again, MudPilot fights it again straight away.
+
 ## 0.8.258
 - **Boards where Enter doesn't show the room: always `l`.** Once MudPilot has learned that a blank Enter brings back only
   the prompt, every look it does goes out as `l` (a second one within 3 s of a look is dropped). Before, a look within

@@ -81,6 +81,7 @@ class Ent:
 fake = type("F", (), {})()
 fake.s, fake.entry, fake.add_log = s, Ent(), lambda m: None
 fake.send_typed = lambda c: App.send_typed(fake, c)
+fake._own_at = lambda c: App._own_at(fake, c)
 App.send_typed(fake, "k orc")
 check(f"typed 'k orc' -> {sent}", sent == ["kill orc"])
 sent.clear()

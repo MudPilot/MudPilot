@@ -7559,6 +7559,31 @@ class Automation:
         self.send(self.spell_list_cmd())
         return True
 
+    def _attack_no_effect(self):
+        """Dan, 12-16 (Omni, a dark cavern): 'bash angry dark priest' → "Your command had no effect." again and again,
+        every few seconds for minutes. In the dark the room never shows, so the priest that had walked in (or hit
+        us) stayed on the list after it had gone. Our own attack answered 'no effect' = it isn't here: off the list.
+        One that walks in or attacks again goes straight back on (gamestate._monster_walked_in / _unseen_monster)."""
+        ac = getattr(self, "_attack_cmd", None)
+        lc = getattr(self, "_last_cmd", None)
+        st = self.st
+        if not ac or time.time() - float(ac[1] or 0) > 4 or not lc or lc[0] != ac[0]:
+            return
+        v = st.view
+        if v is None or not v.monsters:
+            return
+        words = str(ac[0]).strip().lower().split()
+        if len(words) < 2:
+            return                                   # no target named ('a' with the game's own pick): can't tell
+        tgt = " ".join(words[1:])
+        keep = [(sh, r) for sh, r in v.monsters if self.target_word((sh, r)).lower() != tgt and sh.lower() != tgt]
+        if len(keep) == len(v.monsters):
+            return
+        v.monsters = keep
+        st.view_seq += 1
+        self._attack_cmd = None
+        self.log(f"'{ac[0]}': the game says 'Your command had no effect' — it isn't here; off the room's list")
+
     @staticmethod
     def target_word(mob) -> str:
         """The whole name as the room shows it: 'smash large stitched zombie', never 'smash zombie' - the last word
@@ -9037,6 +9062,8 @@ class Automation:
                 if self.locate_now("no exit where the path expects one"):
                     self.log("'No exit in that direction' — checking where we really are")
                 self._drop_bad_learned()
+        if low.strip() == "your command had no effect.":
+            self._attack_no_effect()
         kt_ = getattr(self, "_key_try", None)
         if kt_ and low.strip() == "your command had no effect." and time.time() - kt_[3] < 4:
             # our 'use <key> <dir>' at a locked door did nothing: the wrong side for that key (12-12 report) —
