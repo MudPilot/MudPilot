@@ -4301,7 +4301,9 @@ class Automation:
             if self.ready("run", 3):
                 if self.ready("run_from_said", 20):
                     self.log(f"The {rf_} is here — set to Run from it (Game Data → Monsters): running")
-                self.flee()
+                # (mark=False — Dan, 12-16: two runs from the ooze in Labyrinth Passage 1/2073 were put down to the
+                #  minotaur there, "too strong" for 30 min — the only way through to 1/2124, so "No walkable route")
+                self.flee(mark=False)
             return
         # 1b. keep running if Run distance > 1
         if self._run_left and not st.pending and st.room and st.room != self._run_from:
@@ -7602,7 +7604,7 @@ class Automation:
             s = rec["name"] if rec else re.sub(r"^\d+\s+", "", s)
         return s.strip()
 
-    def flee(self, onward=False, retry=False, count=True):
+    def flee(self, onward=False, retry=False, count=True, mark=True):
         """Run. Only ever through an exit the room actually shows right now — a wrong guess
         ("There is no exit in that direction!") costs a round while you're being hit. count=False: not a run from
         something too strong (backing off to rest for mana) — not counted by _note_run."""
@@ -7658,7 +7660,7 @@ class Automation:
             if not onward and not retry:
                 self._run_left = max(int(cfg.run_distance or 1), 1) - 1
                 self._run_from = here
-                if count:
+                if count and mark:
                     self._note_run(here)
             self.send(dirs[0].lower())                  # n / se / u … like MegaMUD
         else:

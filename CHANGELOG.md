@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.264
+- **Running from a "Run" monster no longer blocks your route.** Leaving a room because a monster set to Run (Game Data
+  → Monsters — the gigantic black ooze by default) walked in counted as running from the room's *other* monster. Twice,
+  and that monster was marked too strong for 30 minutes and its room routed round — when it was the only way through,
+  Go to stopped with "No walkable route". Only real low-HP runs count now.
+
 ## 0.8.263
 - **The party stays together after an update.** Two things split it: on boards that answer "You don't see X here!"
   (with an exclamation mark), the leader's invite on getting back in wasn't seen to have missed, so it walked off on

@@ -34,5 +34,26 @@ st.monster_attitude = {}
 s.state.party = ["Miserable", "Revolution"]
 b.x.leading = lambda: False
 check("a party follower leaves it to the leader", b._run_from_here() is None)
+# Dan 12-16: two ooze runs in Labyrinth Passage 1/2073 marked the minotaur there "too strong" for 30 minutes — the
+# only way to 1/2124, so "No walkable route". Running from a Run monster isn't running from what's too strong
+import time
+del b.flee
+b.x.leading = lambda: True
+s.state.party = []
+st.auto_combat = True
+mino = {"name": "big minotaur"}
+s.state.view = types.SimpleNamespace(monsters=[("gigantic black ooze", ooze), ("big minotaur", mino)], exits=["N"],
+                                     t=0, items=[])
+b._run_from_here = lambda: "gigantic black ooze"
+b._must_fight_here = lambda: False
+s.send = lambda *a, **k: None
+b.send = lambda *a, **k: None
+for i in range(3):
+    b._cool["run"] = 0
+    b.flee(mark=False)
+check(f"ooze runs don't mark the room too strong ({getattr(b, '_too_strong', {})})",
+      not getattr(b, "_too_strong", {}))
+b.flee(); b._flee_at = 0; b.flee()
+check("two real runs still do", (6, 866) in getattr(b, "_too_strong", {}))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
