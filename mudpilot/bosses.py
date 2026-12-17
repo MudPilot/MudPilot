@@ -119,9 +119,20 @@ class BossTracker:
                     out.append(rec)
                 continue
             b = rec if rec.get("boss") else self.s.world.boss_named(rec["name"])
-            if b and b.get("boss") and b not in out:
+            if b and b.get("boss") and b not in out and self._could_be(rec, b):
                 out.append(b)
         return out
+
+    def _could_be(self, rec, boss) -> bool:
+        """A monster that only shares the boss's name (MME has a 400-exp 'dark mage' and the 2,000,000-exp 'Dark Mage';
+        the game shows the small one as "small dark mage") is the boss only in one of the boss's own rooms (Dan,
+        2026-12-17: a small dark mage on the Black House stairs, 200 exp, went down as 'Boss killed: Dark Mage')."""
+        if rec is boss or rec.get("boss") or not boss.get("spawn_rooms"):
+            return True
+        here = getattr(self.s.state, "room", None)
+        if not here:
+            return True
+        return tuple(here) in {tuple(r) for r in boss["spawn_rooms"]}
 
     # ------------------------------------------------------------ by hand (pMUD's Monster Stats window)
     def respawn_secs(self, num) -> float:
@@ -240,15 +251,21 @@ class BossTracker:
             self.save()
             self.on_change()
 
+    def _exp_fits(self, mon, n) -> bool:
+        """Exp worth this boss: at least a tenth of what MME says it gives (a party splits it). 200 exp isn't the
+        2,000,000-exp Dark Mage (Dan, 2026-12-17)."""
+        want = float(mon.get("exp") or 0)
+        return not n or n <= 0 or want <= 0 or n * 10 >= want
+
     def on_exp(self, n):
         now = time.time()
         for mon in self.bosses_in_view():
-            if self.killable(mon):
+            if self.killable(mon) and self._exp_fits(mon, n):
                 self._pending[mon["num"]] = (now, self.s.state.room)
         # its death line ("The crimson mist suddenly solidifies and vanishes in a shower of blood!") already took it
         # off the room list before this exp line: count the one the exp was credited to
         b = self._tracked(getattr(self.s.state, "last_kill_rec", None))
-        if b and self.killable(b):
+        if b and self.killable(b) and self._exp_fits(b, n):
             self._pending[b["num"]] = (now, self.s.state.room)
         if not self._pending and n > 0:
             # 2026-12-06 hunt (Miserable PVE 12-05 22:44, Bloody Executioner by hand): a cast between rounds printed
@@ -275,7 +292,7 @@ class BossTracker:
         if (self.data.get(str(rec["num"])) or {}).get("manual"):
             return rec
         b = rec if rec.get("boss") else self.s.world.boss_named(rec["name"])
-        return b if b and b.get("boss") else None
+        return b if b and b.get("boss") and self._could_be(rec, b) else None
 
     def record_kill(self, mon: dict, by="you", when: float | None = None):
         when = when or time.time()

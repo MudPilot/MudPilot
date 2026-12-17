@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.267
+- **A small monster with a boss's name is no longer counted as the boss.** Killing an ordinary "dark mage" (shown
+  as "small dark mage", 200 exp) on the Black House stairs went down as a kill of the 2,000,000-exp Dark Mage boss,
+  and its timer said it was dead. A same-name monster now only counts as the boss in the boss's own room, and the
+  exp has to be at least a tenth of what the boss is worth (a party's split share still counts).
+
 ## 0.8.266
 - **Party finds itself again after a server outage.** When the game comes back, characters can log in to different
   rooms. The leader read "You don't see X here!" as "not logged in yet" and waited for a "just entered the Realm" line
