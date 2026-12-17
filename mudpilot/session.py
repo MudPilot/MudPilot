@@ -1762,19 +1762,6 @@ class Session:
             return
         v = self.state.view
         here = {p.split()[0].lower() for p in (v.players if v else []) if p}
-        can_walk = not getattr(self.bot, "dead_hold", 0) and not getattr(self.settings, "hands_off", False)
-        if v and self.state.room and ld.lower() not in here and now - getattr(self, "_connected_at", now) > 6 \
-                and can_walk and now - rj.get("went", 0) > 180 and not self.bot.walking and cb is not None:
-            # (no @where at all while we can't walk to them — dead in the temple, Hands off — and once per 3 min
-            # otherwise: Buddy, dead, @where'd Revolution every minute, 2026-10-30)
-            # they're not in this room — 'invite' only works in the same room ("You don't see buddy here."):
-            # ask where they are and walk there first (Buddy and Evolution, 2026-10-30, logged back in at 8/899
-            # with Revolution at 8/16 and asked for an invite 22 times)
-            rj["went"] = now
-            self.log(f"{ld} isn't here — asking where they are and going to them before asking for an invite")
-            cb._ask_where(ld)
-            cb.fetch["no_invite"] = True
-            return
         if now - rj["t"] > 300 and not rj.get("said"):
             # (12-14: it gave up here and sat alone 35 minutes — the leader had gone on without it. Say so once, keep
             #  asking; the leader's @where / @comeback or an invite gets us back)
@@ -1791,13 +1778,15 @@ class Session:
             return
         if ld.lower() not in here:
             # an invite only works in the same room (Buddy, dead in the temple, asked Revolution every 15 s from a map
-            # away, 2026-10-30). Can't go to them (Hands off, a fresh death): ask them to come here, once a minute
-            if not can_walk and now - getattr(self, "_connected_at", now) > 6 and now - rj.get("cb_asked", 0) >= 60 \
+            # away, 2026-10-30). Ask them to come here, once a minute — a follower never goes looking for its leader
+            # (Dan, 2026-12-17: "followers shouldn't goto the leader at all, the leader should come to them ...
+            # unless summoned" — Tommy walked 155 rooms alone after the party died at 3/560)
+            if now - getattr(self, "_connected_at", now) > 6 and now - rj.get("cb_asked", 0) >= 60 \
                     and not getattr(self.settings, "hands_off", False):
                 rj["cb_asked"] = now
                 rm = self.state.room
                 self.send(f"/{ld} @comeback" + (f" {rm[0]} {rm[1]}" if rm else ""), from_bot=True)
-                self.log(f"{ld} isn't here and I can't go to them — asked them to come back for me")
+                self.log(f"{ld} isn't here — staying put; asked them to come back for me")
             return
         if (not rj["tries"] or now - rj["asked"] >= 30) and now - getattr(self, "_connected_at", now) > 6:
             rj["asked"], rj["tries"] = now, rj["tries"] + 1

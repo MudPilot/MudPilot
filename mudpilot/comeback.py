@@ -320,6 +320,7 @@ class Comeback:
         self.s.log(f"Comeback: {sender} teleported to {room[0]}/{room[1]} — walking there to rejoin")
         self._ask_where(sender, ask=False)
         self.fetch["no_invite"] = True
+        self.fetch["summoned"] = True                # (they asked us to come: the one time a follower goes to them)
         self.answer(sender, msg)
         return True
 
@@ -591,6 +592,17 @@ class Comeback:
         self.s.send(f"/{lead} @comeback {room[0]}/{room[1]}" if room else f"/{lead} @comeback", from_bot=True)
         return True
 
+    def _our_leader(self, name) -> bool:
+        """`name` is the leader we follow / were following (a rejoin, the last 'following', a break 10 min ago)."""
+        x = self.s.bot.x
+        rj = getattr(self.s, "_rejoin", None) or {}
+        known = {(rj.get("leader") or "").lower(), (getattr(x, "_followed", None) or "").lower(),
+                 (getattr(x, "_following", None) or "").lower()}
+        ll = getattr(self, "_left_leader", None)
+        if ll and time.time() - ll[1] < 600:
+            known.add((ll[0] or "").lower())
+        return bool(name) and name.lower() in known - {""}
+
     def answer(self, sender, msg) -> bool:
         """'{Rotting Glade, Trail - map 17 room 1637; exits: …}' from the member we asked @where."""
         f = self.fetch
@@ -622,9 +634,23 @@ class Comeback:
             f["phase"] = "invite" if not f.get("no_invite") else "going"
             return True
 
-        def go(ts, f=f):
+        follower = not self.leading() and not f.get("summoned") and (bool(f.get("no_invite"))
+                                                                    or self._our_leader(f["name"]))
+
+        def go(res, f=f):
+            ts, far = res
             if self.fetch is not f or f.get("phase") != "going":
                 return                               # (called off while the toll check was worked out)
+            if follower:
+                # a follower never walks off alone to find its leader: it stays put and asks them to come (Dan,
+                # 2026-12-17: Tommy walked 155 rooms + a sys goto by himself chasing Miserable round town after the
+                # party died at 3/560 — "followers shouldn't goto the leader at all, the leader should come to them
+                # ... unless summoned")
+                self.s.log(f"Comeback: {f['name']} is at {room[0]}/{room[1]} — staying here; asked them to come for me")
+                here = self.s.state.room
+                self.s.send(f"/{f['name']} @comeback" + (f" {here[0]}/{here[1]}" if here else ""), from_bot=True)
+                self._finish()
+                return
             if self.meet_outside_toll(f, room, ts=ts):
                 return
 
@@ -633,18 +659,25 @@ class Comeback:
                     self.s.log(f"Comeback: no route to {f['name']} — carrying on")
                     self._finish()
             b.goto_bg(room, done=done)               # (off the window's thread — HUNT_1123 #24)
-        self._toll_check(room, go)
+        self._toll_check(room, go, far=follower)
         return True
 
-    def _toll_check(self, room, then):
+    def _toll_check(self, room, then, far=None):
         """then(toll_stop(room)), the toll check's route worked out on the route planner's thread (bgplan) when
         there's a window: on the window's thread every @where answer froze it for ~2 s (ui_freeze.log 11-19 → 11-30,
         party Miserable / PVE / Revolution's PVE: 13 stalls). Headless (tests) it's right here, as before."""
         after = getattr(self.s, "tk_after", None)
+        if far is not None:
+            # (far=True: also how far it is, for a follower — then((toll, rooms if too far else 0)))
+            work = lambda: (None, 0) if far else (self.toll_stop(room), 0)
+            done = lambda res, err: then((None, 0) if err else res)
+        else:
+            work = lambda: self.toll_stop(room)
+            done = lambda res, err: then(None if err else res)
         if after is None or getattr(self.s.bot, "_planning", False):
-            return then(self.toll_stop(room))
+            return then(work())
         from . import bgplan
-        bgplan.plan(self.s, lambda _a: self.toll_stop(room), lambda res, err: then(None if err else res), after=after)
+        bgplan.plan(self.s, lambda _a: work(), done, after=after)
 
     MM_WHERE_RE = re.compile(r"^\{?\s*(.+?)\s*\(Exits?:\s*([A-Z, ]*)\)", re.I)
 
@@ -1001,7 +1034,13 @@ class Comeback:
             return                                   # …and give them the chance before going anywhere
         if st.in_combat or st.resting:
             return
-        if f["phase"] == "asked" and now - f["t"] > 10 and not f.get("searched"):
+        if f["phase"] == "asked" and now - f["t"] > 10 and not f.get("searched") and not self.leading() \
+                and (f.get("no_invite") or self._our_leader(f["name"])):
+            # a follower whose leader doesn't answer: wait where we are (they may be at the login menu, or dead). Dan,
+            # 2026-12-17: Miserable logged in but hadn't entered the realm, so Dimebag walked back into 3/560 — the
+            # room of crimson mists that had just killed the party — "where we last saw them"
+            f["searched"] = 1
+        elif f["phase"] == "asked" and now - f["t"] > 10 and not f.get("searched"):
             room = self._search_from(f["name"])
             if room:
                 s.log(f"Comeback: {f['name']} didn't answer @where — going back to {room[0]}/{room[1]}, where we "

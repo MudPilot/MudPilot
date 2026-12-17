@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.268
+- **Followers no longer go looking for their leader.** After a party broke up (a death, hang-ups), a follower would
+  walk off on its own to wherever the leader was — over 150 rooms across town in one case — or, when the leader
+  hadn't answered yet (still at the login menu), back into the room where the party had just been killed. Now a
+  follower stays where it is and asks the leader to come for it, once a minute. It only goes to the leader when the
+  leader asks it to come (a teleport's "come to me").
+
 ## 0.8.267
 - **A small monster with a boss's name is no longer counted as the boss.** Killing an ordinary "dark mage" (shown
   as "small dark mage", 200 exp) on the Black House stairs went down as a kill of the 2,000,000-exp Dark Mage boss,
