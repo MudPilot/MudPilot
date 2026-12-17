@@ -1786,9 +1786,24 @@ class Automation:
     def _lair_fights(self, rec) -> bool:
         """A lair monster that would end up in a fight walking through: one we'd attack, or one that attacks on sight."""
         try:
-            return bool(self.hostile(rec) or self.is_aggressive(rec))
+            if self.is_aggressive(rec):
+                return True
+            # (Dan, 12-17: "these are all non hostiles... Unless the character is evil these are not dangerous lairs" —
+            #  Sheriff Lionheart / guardsmen counted for a priest with 'Also attack good monsters' ticked. Walking
+            #  past, a good monster only fights an evil character)
+            if int(rec.get("align") or 0) in self.GOOD_ALIGNS and \
+                    (not self._me_evil() or getattr(self, "_good_refused", False)):
+                return False
+            return bool(self.hostile(rec))
         except Exception:
             return True
+
+    EVIL_ALIGNS = ("outlaw", "criminal", "villain", "fiend")
+
+    def _me_evil(self) -> bool:
+        """Your own alignment ('who', or Settings) is Outlaw or worse — town guards and the like go for you."""
+        a = (getattr(self.st, "alignment", "") or getattr(self.cfg, "char_alignment", "") or "").lower()
+        return any(x in a for x in self.EVIL_ALIGNS)
 
     def room_risk(self, room, hp=None):
         """(% of your max HP this room's lair is expected to take, how many, the worst monster's name) for Preview
@@ -5420,7 +5435,7 @@ class Automation:
     # MME alignment: 0 Good, 1 Evil, 2 Chaotic evil, 3 Neutral, 4 Lawful good, 5 Neutral evil, 6 Lawful evil
     GOOD_ALIGNS, NEUTRAL_ALIGNS = {0, 4}, {3}
 
-    def _evil_refused_line(self):
+    def _evil_refused_line(self, why="your evil warnings are on"):
         """'To do this action, you must turn off your evil warnings.' — the game won't let this character swing at a
         good monster (report 12-15: 'aa Dhelvanen' every 3.5 s for minutes with 'Also attack good monsters' ticked).
         The target goes on a this-session leave-alone list; nothing in settings changes."""
@@ -5445,10 +5460,22 @@ class Automation:
         ref = self.__dict__.setdefault("_evil_refused", set())
         if sh not in ref:
             ref.add(sh)
-            self.log(f"The game won't let you attack {sh} (your evil warnings are on) — leaving it alone this session")
+            # (Dan, 12-17: "if the game won't let me attack good monsters it shouldn't continuously retry" — one
+            #  refusal on a good monster covers every good monster this session, not just that one)
+            rec = next((r for _s, r in ((self.st.view.monsters if self.st.view else None) or [])
+                        if r and (r.get("name") or "").lower() == sh), None) or self.s.world.monster_names.get(sh)
+            if rec and int(rec.get("align") or 0) in self.GOOD_ALIGNS:
+                if not getattr(self, "_good_refused", False):
+                    self._good_refused = True
+                    self.log(f"The game won't let you attack {sh} ({why}) — leaving every good monster alone "
+                             f"this session")
+            else:
+                self.log(f"The game won't let you attack {sh} ({why}) — leaving it alone this session")
         self._attack_cmd = None
 
     def _evil_blocked(self, shown, rec) -> bool:
+        if getattr(self, "_good_refused", False) and rec and int(rec.get("align") or 0) in self.GOOD_ALIGNS:
+            return True
         ref = getattr(self, "_evil_refused", None)
         if not ref:
             return False
@@ -8901,6 +8928,10 @@ class Automation:
             self._kill_at = time.time()
         if low.startswith("to do this action, you must turn off your evil warnings"):
             self._evil_refused_line()
+        elif low.startswith("you are overcome with a feeling of guilt and break off your attack"):
+            # (Dan, 12-17: a priest with 'Also attack good monsters' ticked swung at the boatman every 3 s — the game
+            #  won't let a good character attack him. Same as the evil-warnings refusal: leave it alone this session)
+            self._evil_refused_line(why="the game won't let you — guilt")
         if "combat off" in low:
             mine =time.time() - max(getattr(self, "_last_spell_at", 0), getattr(self, "_al_sent_at", 0)) < 0.8
             if not mine:

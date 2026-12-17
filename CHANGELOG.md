@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.270
+- **One refusal covers every good monster.** Once the game refuses an attack on a good monster ("feeling of guilt" or
+  "turn off your evil warnings"), MudPilot stops going for any good monster for the rest of the session instead of
+  trying each one in turn. Evil monsters are still fought as usual.
+
+## 0.8.269
+- **"You are overcome with a feeling of guilt and break off your attack."** With "Also attack good monsters" ticked,
+  a good character kept swinging at the boatman every few seconds; the game refuses every time. MudPilot now reads
+  that line like the "turn off your evil warnings" refusal and leaves that monster alone for the session.
+- **Town guards aren't dangerous lairs for a good or neutral character.** A Go to warned that Sheriff Lionheart's and
+  the guardsmen's corners were deadly (thousands of percent of your HP) because "Also attack good monsters" was
+  ticked. Good monsters only count as danger on the way if your character is evil (Outlaw or worse) or one has
+  attacked you unprovoked.
+
 ## 0.8.268
 - **Followers no longer go looking for their leader.** After a party broke up (a death, hang-ups), a follower would
   walk off on its own to wherever the leader was — over 150 rooms across town in one case — or, when the leader
