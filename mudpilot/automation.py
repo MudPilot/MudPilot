@@ -2919,7 +2919,9 @@ class Automation:
                 if self.called_off(target):
                     return False
                 self.log(f"Go to {target[0]}/{target[1]} — started by {by.split(' ← ')[0]}")
+                self._goto_auto = tuple(target)       # not yours: no sys goto (tokens.shortcut)
             else:
+                self._goto_auto = None
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
                 self._goto_by_user = (tuple(target), time.time())   # (its 'no route' pops up; nobody else's does)
                 self._called_off = None
@@ -3827,6 +3829,11 @@ class Automation:
                 self.log("Trip: cancelled (you stopped it)")
             if chasing:
                 self.log(f"Not going after {', '.join(dict.fromkeys(chasing))} any more (you stopped it)")
+                # (Dan, 12-17: stopped once, the next minute's @comeback started it again) — their @comeback is
+                #  ignored for a while; your own Go to / an invite still works
+                cs = self.__dict__.setdefault("_cb_stopped", {})
+                for n in chasing:
+                    cs[n.lower()] = time.time()
         if self.walking and self.path and not self.path.title.startswith("Go to "):
             self.last_path, self.last_loop = self.path, self.loop
         if self.walking and self.path:

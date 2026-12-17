@@ -314,6 +314,10 @@ class TokenRouter:
         if not here or not target or isinstance(target, (set, frozenset)) or tuple(here) == tuple(target):
             return None
         toks = self.usable(here)
+        if toks and getattr(a, "_goto_auto", None):
+            # (Dan, 12-17: "This should never happen automatically" — a member's @comeback took the party off a boss
+            #  by sys goto, a day's wait for it again) only a Go to you started yourself uses a sys goto
+            toks = [x for x in toks if not x[1].get("sys")]
         if toks and not self.room_clear():
             toks = [x for x in toks if x[1].get("sys")]       # (a sys goto doesn't care what's in the room)
         if not toks:

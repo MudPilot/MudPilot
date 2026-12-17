@@ -70,10 +70,15 @@ st2 = config.Settings(); st2.save = lambda: None; st2.my_name = "Tommy"
 f = Session(st2, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); f._no_log_file = True
 f.telnet = T(); f._entered = True; f._connected_at = time.time() - 30
 flogs = []; f.log = lambda m, *a, **k: flogs.append(m)
-f.bot.dead_hold = time.time()                                    # (a fresh death: can't walk to them)
+f.bot.dead_hold = time.time()                                    # (a fresh death)
 f._rejoin = {"leader": "Miserable", "t": time.time(), "asked": 0, "tries": 0, "joined": False}
 f.state.candidates = [(1, 1)]
 f.state.view = RoomView("Somewhere", {"N"}, [], [], [], time.time()); f.state.view_seq += 1
+f._rejoin_tick()
+# (Dan, 12-17: a dead follower's @comeback took the party off a boss by sys goto — nothing restarts after a death)
+check(f"dead: doesn't ask the leader to come ({f.telnet.sent})",
+      not any(x.startswith("/Miserable @comeback") for x in f.telnet.sent))
+f.bot.dead_hold = 0                                              # (you started it again)
 f._rejoin_tick()
 check(f"leader not here, can't go: asks them to come back for it ({f.telnet.sent})",
       any(x.startswith("/Miserable @comeback") for x in f.telnet.sent))

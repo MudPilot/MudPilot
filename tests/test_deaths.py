@@ -141,7 +141,7 @@ check("left the room: no hydra kill", not (s.bosses.data.get(str(hydra["num"])) 
 # the real thing: exp, then the hydra gone from the same room
 g.candidates = [CAVE]
 g.view = RoomView("Limestone Caverns", {"N"}, [("hydra", hydra)], [], [], time.time())
-s.bosses.on_exp(50000)
+s.bosses.on_exp(700000)                       # (a party's share of 2,000,000 — 0.8.267 wants at least a tenth)
 g.view = RoomView("Limestone Caverns", {"N"}, [], [], [], time.time())
 s.bosses.on_room(g)
 check("killed in the room: recorded", (s.bosses.data.get(str(hydra["num"])) or {}).get("dead_since"))

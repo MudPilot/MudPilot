@@ -1644,6 +1644,8 @@ class RemoteControl:
             pass
         return None
 
+    CB_STOPPED_SECS = 1800
+
     def c_comeback(self, s, a):
         if self.s.comeback.is_dismissed(s):
             if self.s.bot.ready(f"cb_dismissed_{s.lower()}", 60):
@@ -1651,6 +1653,12 @@ class RemoteControl:
             return None
         if self.s.comeback.after_teleport(s):
             return None                      # we used a token / sys goto on purpose: they come to us (comeback.py)
+        stp = (getattr(self.s.bot, "_cb_stopped", None) or {}).get(s.lower())
+        if stp and time.time() - stp < self.CB_STOPPED_SECS:
+            if self.s.bot.ready(f"cb_stopped_{s.lower()}", 300):
+                self.s.log(f"{s} sent @comeback — you stopped going after them, so not going (for "
+                           f"{self.CB_STOPPED_SECS // 60} min; Go to them yourself to fetch them)")
+            return "not coming — stopped by the player here"
         if self.s.comeback.moving_together():
             self.s.log(f"{s} sent @comeback while the party goes through together — ignored")
             return None

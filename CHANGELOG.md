@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.272
+- **No more automatic sys goto.** A party member who died and came back in the temple kept sending `@comeback` to
+  the leader, once a minute. The leader set off to fetch them; stopped, the next `@comeback` set it off again, and
+  this time the Go to took a `sys goto` — the whole party left a boss fight, and the sys goto can't be used again for
+  a day. Three changes:
+  - After a death a follower no longer asks the leader to come for it (nothing restarts by itself after a death).
+  - Only a Go to you start yourself uses a sys goto. A Go to started by a party member's `@comeback`, an errand or
+    anything else automatic walks (or uses an item token if you carry one).
+  - Once you Stop going after a member, their `@comeback` is ignored for 30 minutes. Go to them yourself to fetch
+    them sooner.
+
 ## 0.8.271
 - **No looking toward sounds while on the move.** "You hear movement to the …" made MudPilot look that way even
   just after a step or while running from a fight. The look's answer could arrive before the next room and be read

@@ -1781,6 +1781,14 @@ class Session:
             # away, 2026-10-30). Ask them to come here, once a minute — a follower never goes looking for its leader
             # (Dan, 2026-12-17: "followers shouldn't goto the leader at all, the leader should come to them ...
             # unless summoned" — Tommy walked 155 rooms alone after the party died at 3/560)
+            if getattr(self.bot, "dead_hold", 0):
+                # (Dan, 12-17: Tommy died, came back in the Silvermere temple and asked Dimebag to come for him every
+                #  minute — the leader's Go to took the whole party off a boss by sys goto. After a death nothing
+                #  restarts by itself: no asking either)
+                if not rj.get("dead_said"):
+                    rj["dead_said"] = True
+                    self.log(f"Died — not asking {ld} to come for me (nothing restarts until you do)")
+                return
             if now - getattr(self, "_connected_at", now) > 6 and now - rj.get("cb_asked", 0) >= 60 \
                     and not getattr(self.settings, "hands_off", False):
                 rj["cb_asked"] = now
