@@ -210,7 +210,7 @@ class Safety:
         if getattr(self, "_look_due", None) and re.search(r"--\s*following\s+(?:your\s+)?party\s+leader", t, re.I):
             self._look_due = None        # the leader walked us on: a look from the next room would be the wrong one
         if cfg.look_on_sound and not self.s.state.in_combat and \
-                not any(e[0] == "move" for e in self.s.state.pending):
+                not any(e[0] == "move" for e in self.s.state.pending) and not self._on_the_move():
             m = HEAR_RE.search(t) or HEAR_ABOVE_RE.search(t)
             if m:
                 d = as_dir(m.group(1))
@@ -230,6 +230,21 @@ class Safety:
                             self.s.log(f"Heard something {DIR_WORDS[d]} — looking")
                     else:
                         self._heard[d] = self._heard[d]   # still inside the ignore window
+
+    def _on_the_move(self) -> bool:
+        """Walking a path / Go to, or just ran (Dan, 12-17: "it confuses mudpilot particularly when running because
+        monsters chase and it looks before it even sees the room sometimes so it hits lots of walls"): the next room
+        is coming any moment, so a look toward a sound could be read as it. Only listen while standing still."""
+        b = getattr(self.s, "bot", None)
+        if b is None:
+            return False
+        try:
+            now = time.time()
+            if getattr(b, "walking", False) and now - (getattr(b, "_step_sent_at", 0) or 0) < 4:
+                return True
+            return now - (getattr(b, "_flee_at", 0) or 0) < 8
+        except Exception:
+            return False
 
     # ------------------------------------------------------------ PvP on the party
     def _party_victim(self, t):

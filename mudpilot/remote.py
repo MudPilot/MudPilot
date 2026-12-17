@@ -53,7 +53,7 @@ COMMANDS = {
     "@auto-all": "settings", "@auto-combat": "settings", "@auto-nuke": "settings", "@auto-cast": "settings", "@auto-heal": "settings",
     "@auto-rest": "settings", "@auto-bless": "settings", "@auto-light": "settings", "@auto-cash": "settings",
     "@auto-get": "settings", "@auto-sneak": "settings", "@auto-hide": "settings", "@auto-search": "settings",
-    "@auto-preattack": "settings", "@attack-last": "settings",
+    "@auto-preattack": "settings", "@auto-listen": "settings", "@attack-last": "settings",
     "@settings": "settings", "@reset": "settings", "@bless": "settings", "@collect": "settings",
     "@enemy": "settings", "@neutral": "settings", "@friend": "settings", "@order": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
@@ -139,7 +139,7 @@ HELP = [
     ("move", "@summon ★", "Comes to you (your MudPilot adds your room) or to a room", "/Miserable @summon 10 297"),
     ("execute", "@do", "Runs a command; ^M = Enter between several", "/Miserable @do go portal^Me"),
     ("settings", "@auto-combat", "Switch one on/off (also -nuke (area spells) -heal -rest -bless -light -cash -get -sneak "
-                                 "-hide -search -preattack); no on/off = show it", "/Miserable @auto-rest off"),
+                                 "-hide -search -preattack -listen); no on/off = show it", "/Miserable @auto-rest off"),
     ("settings", "@auto-all", "Hands off on / off (everything automatic off / back on)", "/Miserable @auto-all off"),
     ("settings", "@settings", "Which switches are on", "/Miserable @settings"),
     ("settings", "@nuke ★", "Area spell from this many monsters", "/Miserable @nuke 3"),
@@ -178,7 +178,7 @@ AUTO_FLAGS = {
     "combat": "auto_combat", "nuke": "auto_nuke", "cast": "auto_combat", "heal": "auto_heal", "rest": "auto_rest",
     "bless": "auto_bless", "cash": "loot_cash", "get": "auto_loot",
     "light": "auto_light", "sneak": "auto_sneak", "hide": "auto_hide", "search": "auto_search",
-    "preattack": "auto_preattack",
+    "preattack": "auto_preattack", "listen": "look_on_sound",
 }
 
 CHAT_PATTERNS = [

@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.271
+- **No looking toward sounds while on the move.** "You hear movement to the …" made MudPilot look that way even
+  just after a step or while running from a fight. The look's answer could arrive before the next room and be read
+  as where you were, and the walk then ran into walls. It now only looks toward a sound when it hasn't just stepped
+  or run (resting or fighting on a loop still listens).
+- **`@auto-listen on/off`** switches Listen remotely, like the other @auto- switches. Over gangpath
+  (`bg @auto-listen off`) it reaches the whole party at once.
+
 ## 0.8.270
 - **One refusal covers every good monster.** Once the game refuses an attack on a good monster ("feeling of guilt" or
   "turn off your evil warnings"), MudPilot stops going for any good monster for the rest of the session instead of
