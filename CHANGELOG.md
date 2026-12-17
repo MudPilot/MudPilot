@@ -2,6 +2,17 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.266
+- **Party finds itself again after a server outage.** When the game comes back, characters can log in to different
+  rooms. The leader read "You don't see X here!" as "not logged in yet" and waited for a "just entered the Realm" line
+  that had already gone by; now, if they're on the `who` list it just read, it asks where they are and goes to get
+  them. Followers also ask their leader to have them back after a long outage (this used to stop after 30 minutes).
+- **Bosses list: only the ones you're farming.** A boss gets on the list when you kill it, as before, but once it has
+  been back up for 48 hours without another kill it drops off (its kill history is kept, so the next kill brings it
+  straight back). Bosses you add yourself or tick Hunt on stay until you remove them.
+- **Bosses tab: search to add.** Type part of a name and a list of matching monsters shows up (bosses first, with
+  their respawn time and exp); pick one and press Add (or double-click it).
+
 ## 0.8.265
 - **Go to no longer freezes on routes with gates inside gates.** Where a way through is opened from somewhere else (a
   lever, a push block) and the walk to *that* is behind another such gate, the planner tried up to 40 starting points

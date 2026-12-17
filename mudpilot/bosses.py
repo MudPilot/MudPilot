@@ -372,15 +372,54 @@ class BossTracker:
             return f"seen alive {fmt_dur(now - r['seen'])} ago", None
         return "no data yet", None
 
+    STALE_SECS = 48 * 3600
+
+    def stale(self, num, now=None) -> bool:
+        """A boss that only got on the list by being killed, and has been back up for 48 h without another kill:
+        you've stopped farming it, so it drops off the list (Dan, 2026-12-16: "If 48 hours goes by that i havent
+        killed a boss and its been alive ... it should go away"). Ones you added by hand or tick Hunt on stay. Its
+        record is kept, so the next kill puts it straight back with its history."""
+        r = self.data.get(str(num)) or {}
+        if r.get("manual") or r.get("hunt"):
+            return False
+        last = r.get("last_kill") or max((k.get("t") or 0 for k in (r.get("kills") or [])), default=0)
+        if not last:
+            return False
+        now = now or time.time()
+        return now - (last + self.respawn_secs(num)) > self.STALE_SECS
+
     def tracked(self) -> list:
-        """Bosses on the list: killable ones you've killed at least once (or added by hand).
-        Ones only ever seen alive stay out — the clock that matters starts at the kill."""
+        """Bosses on the list: killable ones you've killed lately (or added by hand / ticked Hunt on).
+        Ones only ever seen alive stay out — the clock that matters starts at the kill — and ones that have been
+        back up for 48 h without a kill drop off (stale)."""
         out = []
+        now = time.time()
         for num, r in self.data.items():
             mon = self.s.world.monsters.get(int(num))
-            if mon and (r.get("manual") or (self.killable(mon) and (r.get("last_kill") or r.get("kills")))):
+            if not mon:
+                continue
+            if r.get("manual") or r.get("hunt") or (self.killable(mon) and (r.get("last_kill") or r.get("kills"))
+                                                    and not self.stale(num, now)):
                 out.append(mon)
         return out
+
+    def search(self, q: str, limit: int = 40) -> list:
+        """Monsters to add by hand, for the Bosses tab's search box: killable, in game, the name containing `q`;
+        bosses first, then the most exp. One per name (a timed one beats an untimed one of the same name)."""
+        q = (q or "").strip().lower()
+        if not q:
+            return []
+        hits = [m for m in self.s.world.monsters.values()
+                if q in m["name"].lower() and (m.get("in_game") or m.get("boss")) and self.killable(m)]
+        hits.sort(key=lambda m: (m["name"].lower() != q, not m.get("boss"), not m.get("regen_h"),
+                                 -(m.get("exp") or 0), m["name"].lower()))
+        out, seen = [], set()
+        for m in hits:
+            if m["name"].lower() in seen:
+                continue
+            seen.add(m["name"].lower())
+            out.append(m)
+        return out[:limit]
 
     def tick(self):
         """Announce once when a timer comes due."""

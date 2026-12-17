@@ -388,6 +388,15 @@ class Comeback:
             rec = (getattr(self.s, "_reinvited", None) or {}).get(m.group(1).lower())
             if rec and time.time() - rec[1] < 10 and rec[0] not in self.missing:
                 self.missing[rec[0]] = {"t": time.time(), "why": "dropped"}
+                pl = ((getattr(getattr(self.s, "players", None), "data", None) or {}).get(rec[0].lower()) or {})
+                if time.time() - float(pl.get("last_who") or 0) < 30:
+                    # already in, just somewhere else: the 'who' we read on getting back in lists them (Omni party,
+                    # 2026-12-17: the server was down 3 h and all three came back in different Lava Tube rooms —
+                    # their "just entered the Realm" came before ours, so we waited for one that never came, and
+                    # each fought on alone until they hung up). Ask where they are and go and get them
+                    self.s.log(f"Comeback: {rec[0]} is in but not here — asking where they are")
+                    self._ask_where(rec[0])
+                    return
                 self.s.log(f"Comeback: {rec[0]} isn't back in yet — waiting here for them "
                            f"(up to {self.cfg.comeback_wait_mins} min)")
             return

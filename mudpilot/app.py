@@ -4853,12 +4853,23 @@ Good to know
                                  ("Remove", self._boss_forget, None)):
             bb.add(ttk.Button(bb, text=text, command=cmd, **({"style": style} if style else {})))
         self.boss_tree.pack(fill="both", expand=True, pady=6)
-        ttk.Label(a, text="Track a boss or any monster:").pack(anchor="w")
-        ttk.Button(a, text="Add", command=self._boss_track).pack(side="right")
+        # search as you type, pick one, Add (Dan, 2026-12-16: "search and add monsters to the boss list")
+        ttk.Label(a, text="Search for a boss or any monster to track (bosses you kill show up by themselves and "
+                          "drop off after 48 h back up without a kill):", style="Muted.TLabel",
+                  wraplength=420).pack(anchor="w")
+        er = ttk.Frame(a)
+        er.pack(fill="x")
+        ttk.Button(er, text="Add", command=self._boss_track).pack(side="right")
         self.boss_add = tk.StringVar()
-        e = ttk.Entry(a, textvariable=self.boss_add, width=12)
+        e = ttk.Entry(er, textvariable=self.boss_add, width=12)
         e.pack(side="left", padx=4, fill="x", expand=True)
         e.bind("<Return>", lambda ev: self._boss_track())
+        e.bind("<Down>", lambda ev: self._boss_hits_focus())
+        self.boss_hits = tk.Listbox(a, height=6, activestyle="none", exportselection=False)
+        self.boss_hits.bind("<Double-Button-1>", lambda ev: self._boss_track())
+        self.boss_hits.bind("<Return>", lambda ev: self._boss_track())
+        self._boss_hit_mons = []
+        self.boss_add.trace_add("write", lambda *_: self._boss_search())
         self.s.bosses.on_change = lambda: self.root.after(0, self.refresh_bosses)
         self.s.on_alert = lambda msg: self.root.after(0, self._alert, msg)
         self.s.on_route_warn = lambda msg, secs: self.root.after(0, self._route_warn, msg, secs)
@@ -5024,9 +5035,56 @@ Good to know
             self.goto_room(tuple(target) if target else tuple(rooms[0]))
         self.bg_work(nearest, go)
 
+    def _boss_search(self):
+        """Fill the list under the search box with matching monsters (hidden while the box is empty)."""
+        lb = self.boss_hits
+        q = self.boss_add.get().strip()
+        lb.delete(0, "end")
+        self._boss_hit_mons = self.s.bosses.search(q) if len(q) >= 2 else []
+        if not self._boss_hit_mons:
+            lb.pack_forget()
+            return
+        on = {str(m["num"]) for m in self.s.bosses.tracked()}
+        from .bosses import fmt_dur as _bfmt
+        for m in self._boss_hit_mons:
+            bits = []
+            if m.get("boss"):
+                bits.append("boss")
+            if m.get("regen_h"):
+                bits.append("respawns " + _bfmt(float(m["regen_h"]) * 3600))
+            if m.get("exp"):
+                bits.append(f"{int(m['exp']):,} exp")
+            if str(m["num"]) in on:
+                bits.append("on the list")
+            lb.insert("end", m["name"] + ("  —  " + ", ".join(bits) if bits else ""))
+        lb.configure(height=min(6, len(self._boss_hit_mons)))
+        lb.selection_set(0)
+        lb.pack(fill="x", padx=4, pady=(2, 0))
+
+    def _boss_hits_focus(self):
+        if self._boss_hit_mons:
+            self.boss_hits.focus_set()
+            self.boss_hits.activate(0)
+        return "break"
+
     def _boss_track(self):
         q = self.boss_add.get().strip().lower()
         if not q:
+            return
+        sel = self.boss_hits.curselection() if getattr(self, "_boss_hit_mons", None) else ()
+        if sel and sel[0] < len(self._boss_hit_mons):
+            # the one picked in the search list
+            m = self._boss_hit_mons[sel[0]]
+            mins = None
+            if not m.get("regen_h") and not (self.s.bosses.data.get(str(m["num"])) or {}).get("respawn_min"):
+                from tkinter import simpledialog
+                mins = simpledialog.askfloat("Respawn time", f"How many minutes does {m['name']} take to come back?\n"
+                                             "(MME doesn't say — leave empty to just count kills)",
+                                             parent=self.root, minvalue=0.5, maxvalue=100000)
+            self.s.bosses.track(m, respawn_min=mins)
+            self.s.log(f"Boss list: added {m['name']}")
+            self.boss_add.set("")
+            self.refresh_bosses()
             return
         hits = [m for m in self.s.world.monsters.values()
                 if m.get("boss") and q in m["name"].lower() and self.s.bosses.killable(m)]

@@ -1515,6 +1515,11 @@ class Session:
         self.telnet.close()
         self._on_closed(why)
 
+    # how long after our own dropped line we still ask the leader we followed to have us back. Was 30 min; Omni was down
+    # 3 h on 2026-12-17 and both followers came back in on their own and stayed that way (the leader comes back too
+    # after a server outage; the ask gives up by itself after a few minutes if they don't answer)
+    DROP_REJOIN_SECS = 8 * 3600
+
     def _back_in(self):
         """In the realm again. After a dropped line: tell your phone, then carry on."""
         self._reconnect_tries = 0
@@ -1534,7 +1539,7 @@ class Session:
             self._drop_resume = None
         df, self._drop_follow = getattr(self, "_drop_follow", None), None
         if df and not getattr(self, "_rejoin", None) and not getattr(self.bot, "dead_hold", 0) \
-                and time.time() - df[1] < 30 * 60:
+                and time.time() - df[1] < self.DROP_REJOIN_SECS:
             # back in after our own dropped line: ask the leader we were following to have us back (the same as
             # when the leader comes back — extras LEADER_BACK_RE). A leader fetching us gets ~30 s to come here
             # first ('went'), so the two of us don't cross on the way; they carry on themselves (no @rego)

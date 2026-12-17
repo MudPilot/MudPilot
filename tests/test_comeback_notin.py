@@ -31,4 +31,17 @@ cb.missing.clear(); cb.fetch = None
 s._reinvited = {"buddy": ("Buddy", time.time() - 60)}
 cb.feed_line("You don't see buddy here.")
 check("an old invite: not waited for", not cb.holding())
+# Omni party 2026-12-17: the server came back and all three logged in to different rooms; our 'who' on the way in
+# lists him — he's in, just not here: ask where he is now, don't wait for a "just entered the Realm" that's been and gone
+cb.missing.clear(); cb.fetch = None; sent.clear()
+s.players.data.setdefault("tommy", {})["last_who"] = time.time() - 3
+s._reinvited = {"tommy": ("Tommy", time.time())}
+cb.feed_line("You don't see Tommy here!")
+check(f"in (on 'who') but elsewhere: asks where he is right away ({sent})", "/Tommy @where" in sent)
+# a follower back after a long outage still asks its leader to have it back (was: only within 30 min)
+s2 = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s2._no_log_file = True
+s2._drop_follow = ("Miserable", time.time() - 198 * 60)
+s2._back_in()
+check(f"follower back after 198 min: asks Miserable to have it back ({getattr(s2, '_rejoin', None)})",
+      (getattr(s2, "_rejoin", None) or {}).get("leader") == "Miserable")
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
