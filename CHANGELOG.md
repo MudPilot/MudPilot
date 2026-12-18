@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.281
+- **Party members no longer ask each other to pick up coins.** A follower that was full telepathed
+  `@do get 2 gold crowns` to the leader in every room. It asked about coins it couldn't carry, and
+  about the few it dropped to be able to move. Now each MudPilot decides for itself, from its own Loot
+  settings, whether it wants coins lying on the floor.
+  - A follower that's too heavy to move still drops a few coins to get going.
+  - Asking a stronger member to carry a heavy *item* (armour, weapons) is unchanged.
+
 ## 0.8.280
 - **Fixed: Responses written the way you type them never fired.** A rule like `br kill {1}` → `kill {1}`
   waited for a message that literally read "br kill {1}". The game shows a broadcast without the `br`

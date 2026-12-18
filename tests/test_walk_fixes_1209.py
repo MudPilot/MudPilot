@@ -55,6 +55,21 @@ b._heavy_move_at = time.time()
 b._resend_guard(here_, "nw")
 check(f"only stash coins and no party here: gold kept ({sent})", not [c for c in sent if "gold" in c])
 check(f"…says there's nothing cheap to drop ({logs})", [l for l in logs if "nothing cheap to drop" in l])
+# Dan, 12-18: two full followers telepathed '@do get 2 gold crowns' to the leader in every room. A party MudPilot here:
+# still drop to get moving, but never ask it to pick them up (each MudPilot decides for itself)
+from mudpilot.gamestate import RoomView
+g.party = {"Miserable": {}, "Dimebag": {}}
+g.view = RoomView("Huge Cavern", {"n", "s"}, players=["Dimebag"], t=time.time())
+try:
+    s.partysync.peers["Dimebag"] = {"rest": 0, "hp": 100, "ma": 100, "t": time.time()}
+except TypeError:
+    s.partysync.peers.add("dimebag")
+sent.clear(); logs.clear()
+b._heavy_move_at = time.time()
+b._resend_guard(here_, "nw")
+check(f"party member here: drops gold to move ({sent})", [c for c in sent if c.startswith("drop") and "gold" in c])
+check(f"…but never asks them to pick it up ({sent})", not [c for c in sent if "@do" in c])
+g.party = {}; g.view = None; g.enc = (5100, 5040, "Heavy", 101)
 sent.clear(); logs.clear()
 s.msgrules.conditions["held"] = {"since": time.time(), "start": "You feel weak and powerless!"}
 b._heavy_move_at = time.time()

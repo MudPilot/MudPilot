@@ -9471,15 +9471,13 @@ class Automation:
                 continue                        # never pick your own stash back up (dropped, not hidden: it IS the stash)
             if ck and cfg.loot_cash:
                 if time.time() - getattr(self, "_no_coin", {}).get((st.room, ck), 0) < 300:
-                    if self.x.want_coin(ck, lvl):
-                        self._party_grab(name, f"get {qty} {name}")
                     continue                    # it gave us 0 of these a moment ago (too heavy)
                 if st.enc and st.enc[0] >= st.enc[1] and not self.x.make_room_for(ck, qty):
                     # Evolution, 2026-11-01: 3024/3024 and still trying every pile — nothing more fits
                     if self.ready("coins_full", 300):
                         self.log(f"Not picking up coins — you're at {st.enc[0]}/{st.enc[1]} encumbrance (full)")
-                    if self.x.want_coin(ck, lvl):
-                        self._party_grab(name, f"get {qty} {name}")
+                    # no '@do get … gold' to the party: each MudPilot decides for itself whether it wants coins —
+                    # two full followers telepathed the leader every room (Dan, 12-18: "i need this to stop")
                     continue
                 if not self.x.want_coin(ck, lvl):
                     continue                    # e.g. copper after level 5, silver after 10
@@ -14069,15 +14067,13 @@ class Automation:
                 continue
             n = min(have, need * 3)
             word = k + ("s" if n != 1 else "")
-            self.log(f"Too heavy to move{at} — dropping {n} {word} to get going"
-                     + (" (asking the party to pick them up)" if k in keep else ""))
+            self.log(f"Too heavy to move{at} — dropping {n} {word} to get going")
             self.send(cfg.drop_cmd.format(qty=n, item=word))
             st.coins[k] = max(0, have - n)
             if st.room:
                 self._no_coin = {kk: t for kk, t in getattr(self, "_no_coin", {}).items() if time.time() - t < 300}
-                self._no_coin[(st.room, k)] = time.time()       # (don't loot them straight back up)
-                if k in keep:
-                    self._party_grab(word, f"get {n} {word}")
+                self._no_coin[(st.room, k)] = time.time()       # (don't loot them straight back up; the party's
+                # own MudPilots pick them up if their Loot settings want them — no asking, Dan 12-18)
             self.send("i")
             return True
         if self.ready("heavy_nothing_say", 60):
