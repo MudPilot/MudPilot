@@ -160,6 +160,15 @@ class AutoLight:
 
     def worn_illu(self) -> int:
         """Illumination (ability 13) from what you wear."""
+        key = (self.s.state.carrying or "", id(self.s.world))
+        c = getattr(self, "_illu_cache", None)
+        if c is not None and c[0] == key:
+            return c[1]                            # (route planning asks this for every room it looks at)
+        v = self._worn_illu()
+        self._illu_cache = (key, v)
+        return v
+
+    def _worn_illu(self) -> int:
         names = {_norm(g.get("name")): g for g in (getattr(self.s.world, "gear", None) or {}).values()}
         total = 0
         for item, slot in worn_list(self.s.state.carrying or ""):
@@ -468,6 +477,43 @@ class AutoLight:
         if not self.on or self.s.trips.trip or self.buying:
             return False
         rooms = [tuple(x.dest) for x in getattr(mp, "steps", []) if getattr(x, "dest", None)]
+        return self._buy_for(rooms, mp)
+
+    def best_strength(self) -> int:
+        """The strongest light MudPilot can make here: the Light switch's command (counted as enough), or — with
+        'Ready a carried light' on — the strongest one in the pack. 0 = none."""
+        cfg = self.s.settings
+        if cfg.auto_light and (cfg.light_cmd or "").strip():
+            return 10 ** 6
+        if not self.on:
+            return 0
+        return max([c["strength"] for c in self.carried()] + [0])
+
+    def max_strength(self) -> int:
+        """The strongest light anyone can buy or find (a mirrored lantern, 225 on Paradigm)."""
+        c = self.cat()
+        if getattr(self, "_max_for", None) is not c:
+            self._max_for, self._max_str = c, max([v["strength"] for v in c.values()] + [0])
+        return self._max_str
+
+    def goto_first(self, rooms, target, then=None) -> bool:
+        """Dan, 12-17 ("avoid dark areas without a light or go buy a lantern"): a Go to whose way still goes through
+        dark lairs you can't see in → buy a light strong enough first (the shop trip), then plan the Go to again.
+        Only with 'Ready a carried light' on (that's what lights it). True = off to the shop."""
+        if self.buying and time.time() - self.buying["t"] > 1800:
+            self.buying = None
+        if not self.on or self.s.trips.trip or self.buying or not rooms:
+            return False
+        import types
+        mp = types.SimpleNamespace(title=f"Go to {target[0]}/{target[1]}", steps=[])
+        if not self._buy_for(rooms, mp, why="for the dark lairs on the way"):
+            return False
+        t = self.s.trips.trip
+        if t is not None:
+            t["goto"], t["then"] = tuple(target), then
+        return True
+
+    def _buy_for(self, rooms, mp, why="for the dark rooms") -> bool:
         plan = self.buy_plan(rooms)
         if not plan:
             return False
@@ -491,7 +537,7 @@ class AutoLight:
         had = sum(c["qty"] for c in parse_carried(st.carrying, self.by_name()) if c["num"] == rec["num"])
         self.buying = {"name": rec["name"], "had": had, "t": time.time()}
         if not trips.start_trip(mp, "buy", room, [f"buy {rec['name']}"] * n,
-                                f"auto-light: {n} {rec['name']} (strength {rec['strength']}) for the dark rooms"):
+                                f"auto-light: {n} {rec['name']} (strength {rec['strength']}) {why}"):
             self.buying = None
             return False
         return True

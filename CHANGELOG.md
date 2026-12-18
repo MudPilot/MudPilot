@@ -2,6 +2,18 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.276
+- **Go to keeps out of dark lairs you have no light for.** Some rooms are too dark to see in without a light, and
+  their monsters follow you and pile up. Routes now treat those rooms like a dangerous lair and go another way when
+  there is one. The Diamond Mine Go to now goes through the gold mines, not Gnaj's pitch-black tunnels. Rooms count
+  as lit if your worn Illumination, a light spell (the Light switch) or a light you carry with "Ready a carried
+  light" on is enough to see in them.
+  - Rooms no light can help in (pyramid level 2) are walked as before.
+  - With "Ready a carried light" on, a Go to that has no way round buys a light strong enough first (a torch or a
+    lantern from the nearest shop), then plans the Go to again.
+  - With it off, the log says how to fix it: turn it on, or set a light spell.
+  - Best spots still offers dark areas (a lantern opens them).
+
 ## 0.8.275
 - **Monsters that walk in while you step into a dark room now stop the walk too.** In the dark the room never lists
   anyone, so "A large ghoul lopes into the room…", "…strides in from nowhere" and "A shade materializes in the room"

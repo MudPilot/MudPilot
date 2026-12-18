@@ -110,6 +110,8 @@ class SpotFinder:
         except Exception:
             pass
         w._no_danger = getattr(w, "danger_fn", None) is not None
+        self.s.bot._dark_ok = True                  # (a dark lair you've no light for: buy a lantern, still a spot)
+        self.s.bot._danger_key = None
         self.breathe = Breather()
         lb = self.s.loopbuilder
         lb.breathe = self.breathe
@@ -120,6 +122,8 @@ class SpotFinder:
             return r
         finally:
             w._no_danger = False
+            self.s.bot._dark_ok = False
+            self.s.bot._danger_key = None
             self.breathe = lambda: None
             lb.breathe = lambda: None
 

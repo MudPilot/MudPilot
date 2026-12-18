@@ -40,9 +40,10 @@ x._following = ""                                  # (relogged: not following an
 g.candidates = [(8, 899)]
 g.view = RoomView("Dark Tunnel", {"N"}, [], [], ["Evolution"], time.time())
 sent.clear(); s._rejoin_tick()
-check(f"leader not here: asks @where first, no @invite ({sent})",
-      "/Revolution @where" in sent and "/Revolution @invite" not in sent)
-check("…and goes to them (comeback, no invite of its own)", s.comeback.fetch and s.comeback.fetch.get("no_invite"))
+# (0.8.268: a follower no longer walks off to find its leader — it stays and asks the leader to come for it)
+check(f"leader not here: asks the leader to come for it, no @invite ({sent})",
+      "/Revolution @comeback 8 899" in sent and "/Revolution @invite" not in sent)
+check("…and stays put (no walk to them)", not s.comeback.fetch)
 s.comeback.fetch = None
 g.view = RoomView("Dark Corridor", {"S"}, [], [], ["Revolution Medi", "Evolution"], time.time())
 sent.clear(); s._rejoin["asked"] = time.time() - 30; s._rejoin_tick()

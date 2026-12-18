@@ -1831,7 +1831,8 @@ class Automation:
         if kc is None or now - kc[0] > 2:
             # the key (you, the party's weakest) once every 2 s, not per exit looked at: a Go to asks this
             # millions of times (Revolution, 2026-10-30: 8 million party look-ups, the window stuck for minutes)
-            kc = self._danger_key = (now, (st.level, st.max_hp, st.ac, st.dr, len(st.party or {}), self._weakest_hp()))
+            kc = self._danger_key = (now, (st.level, st.max_hp, st.ac, st.dr, len(st.party or {}), self._weakest_hp(),
+                                           self._light_power(), bool(getattr(self, "_dark_ok", False))))
             self.s.world.danger_key = kc[1]          # (remembered routes are per this, too)
         key = kc[1]
         c = getattr(self, "_danger_cache", None)
@@ -1851,9 +1852,37 @@ class Automation:
                     est, _n, _w = self.lair_danger(room)
                 except Exception:
                     est = 0.0
-                hit = est >= hp * pct / 100
+                hit = est >= hp * pct / 100 or self.dark_blind(room)
             c[1][room] = hit
         return hit
+
+    def _light_power(self) -> int:
+        try:
+            return int(self.lights.best_strength())
+        except Exception:
+            return 0
+
+    def dark_blind(self, room) -> bool:
+        """Dan, 12-17 (Buddy through Gnaj's pitch-black tunnels with no light, mobbed): a lair whose monsters would
+        fight us, in a room too dark to see in, that a light would fix — and we've no light to use. Kept out of
+        routes like a dangerous lair. Not rooms no light helps (pyramid level 2, -999: "you can almost never see in
+        there") — they're walked as before."""
+        lt = getattr(self, "lights", None)
+        if lt is None or getattr(self, "_dark_ok", False):
+            return False                             # (Best spots: a lantern fixes it — not a reason to hide a spot)
+        try:
+            need = lt.need(room)
+            if need <= 0 or need > lt.max_strength() or self._light_power() >= need:
+                return False
+        except Exception:
+            return False
+        w = self.s.world
+        r = w.room(room)
+        m = re.match(r"\(Max (\d+)\):\s*([\d,]+)", (r.lair if r else "") or "")
+        if not m:
+            return False
+        recs = [w.monsters.get(int(x)) for x in m.group(2).split(",") if x.strip().isdigit()]
+        return any(x and x.get("in_game", 1) and self._lair_fights(x) for x in recs)
 
     def _weakest_hp(self, read_only=False) -> int:
         """The smallest max HP in the party — yours, or a member's MudPilot told us (party sync 'me'). read_only: yours
@@ -1888,6 +1917,13 @@ class Automation:
         bad = [ex.to for ex in route if ex.to != tuple(target) and self.danger_room(ex.to)]
         if bad and self.ready("danger_note", 120):
             w = self.s.world
+            dark = [x for x in bad if self.dark_blind(x)]
+            if len(dark) == len(bad):
+                self.log(f"Go to: careful — the only way goes through {len(dark)} dark lair(s) you have no light for, "
+                         f"e.g. {w.room(dark[0]).name} {dark[0][0]}/{dark[0][1]} — monsters you can't see follow you "
+                         f"(a lantern, a light spell or +light gear fixes it)")
+                return
+            bad = [x for x in bad if x not in dark] or bad
             est, n, worst = self.lair_danger(bad[0])
             self.log(f"Go to: careful — the only way goes through {len(bad)} dangerous lair(s), e.g. "
                      f"{w.room(bad[0]).name} {bad[0][0]}/{bad[0][1]} (up to {n} {worst['name'] if worst else '?'}, "
@@ -3159,6 +3195,8 @@ class Automation:
         if chk is not None:
             return chk
         route = self._goto_alt or route
+        if self._light_first(route, target, then):
+            return True
         r = self.s.world.room(target)
         mp = path_from_route(self.s.world, here, route, name=f"Go to {target[0]}/{target[1]} {r.name}")
         mp.out_items = sorted(getattr(self, "_goto_out", None) or ())
@@ -3167,6 +3205,25 @@ class Automation:
         t0_ = time.time()
         self.start_path(mp, loop=False)
         return self._started_after(t0_, target)
+
+    def _light_first(self, route, target, then) -> bool:
+        """The way still goes through dark lairs we've no light for (no other way round): with 'Ready a carried
+        light' on, buy one strong enough first and plan again after (lights.goto_first). Otherwise say how to fix
+        it, once in a while. True = off to the shop."""
+        if isinstance(target, (set, frozenset)):
+            return False
+        try:
+            dark = [tuple(ex.to) for ex in route if tuple(ex.to) != tuple(target) and self.dark_blind(tuple(ex.to))]
+        except Exception:
+            return False
+        if not dark:
+            return False
+        if self.lights.goto_first(dark, target, then):
+            return True
+        if not self.lights.on and self.ready("dark_nolight_note", 1800):
+            self.log("Go to: the way goes through dark lairs and you've no light — turn on 'Ready a carried light' "
+                     "(Settings → Other) and MudPilot buys a lantern and lights it, or set a light spell")
+        return False
 
     def _started_after(self, t0, target) -> bool:
         """0.8.225 (walks: about 30 a profile): start_path's needed-items check can refuse (give_up) — then the Go to

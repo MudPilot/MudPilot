@@ -19,6 +19,7 @@ P = {"w10": dict(level=10, cls="Warrior", hp=70, pick=0, strength=30, wealth=500
      "t30": dict(level=30, cls="Thief", hp=390, pick=80, strength=40, wealth=200000)}
 st = config.Settings(); st.save = lambda: None; st.my_name = "Tester"
 st.char_race = "Human"; st.char_alignment = "Good"
+st.auto_light = True; st.light_cmd = "light torch"  # (0.8.276: with no light, dark lairs on the way through count as dangerous)
 s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 s.state.inv_at = float("inf")
 class T:

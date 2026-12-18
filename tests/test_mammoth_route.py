@@ -10,6 +10,7 @@ from mudpilot.session import Session
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 st = config.Settings(); st.save = lambda: None; st.my_name = "Miserable"; st.char_level = 47; st.char_class = "Mage"
 st.auto_get_items = True
+st.auto_light = True; st.light_cmd = "cast light"   # (0.8.276: dark lairs with no light are avoided — this checks the damage side)
 s = Session(st, world_path=os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s._no_log_file = True
 s.state.inv_at = float("inf")                # (the pack set here is the fresh read)
 class T:
