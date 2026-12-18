@@ -1210,7 +1210,13 @@ class GameState:
             return                                   # a player ('Lexia walks into the room…'), not a monster
         self.mon_threat_at = time.time()             # (in the dark: something's coming after us — automation holds)
         if any(e and e[0] == "move" for e in self.pending):
-            return                                   # we're stepping out: that's the room we're leaving
+            # we're stepping: it may be the room we're leaving — but in the dark the next room never lists anyone, so
+            # keep it for that room if it turns out dark (Dan, 12-17: "A large ghoul lopes into the room… A small
+            # undead priest strides in from nowhere. A shade materializes in the room." as he stepped in, then he
+            # stepped on). Wrong room: the attack's "Your command had no effect" takes it off again
+            self._step_arrivals = [x for x in (getattr(self, "_step_arrivals", None) or [])
+                                   if time.time() - x[2] < 4] + [(name, rec, time.time())]
+            return
         v = self.view
         if v is None:
             v = self.view = RoomView("(dark)", None, t=time.time())
@@ -1526,6 +1532,14 @@ class GameState:
                 # still in the same dark room: keep the monsters we can't see but know are here (they attacked us
                 # or the party went for them) — Enter mid-fight dropped them every look (bug hunt 12-06)
                 view.monsters = list(v0.monsters)
+            arr = getattr(self, "_step_arrivals", None)
+            if arr and kind != "look":
+                have = {sh.lower() for sh, _r in view.monsters}
+                for nm, rec, at in arr:
+                    if time.time() - at < 4 and nm.lower() not in have:
+                        view.monsters = list(view.monsters) + [(nm, rec)]
+                        have.add(nm.lower())
+                self._step_arrivals = []
             self.view = view
             self.view_seq += 1
             self._emit_room()

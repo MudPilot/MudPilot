@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.275
+- **Monsters that walk in while you step into a dark room now stop the walk too.** In the dark the room never lists
+  anyone, so "A large ghoul lopes into the room…", "…strides in from nowhere" and "A shade materializes in the room"
+  came and went while the walk stepped on. Monsters that arrive as you step into a dark room now go on that room's
+  list. The walk stops and you fight them first. If one was really in the room you left, the attack gets "Your
+  command had no effect" and it comes off the list.
+
 ## 0.8.274
 - **No more walking away from monsters in the dark.** Walking pitch-black tunnels with no light, a monster that hit
   you didn't stop the walk: the dark room's monster list was empty, so the next step went out. The monsters followed,

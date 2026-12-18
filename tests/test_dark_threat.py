@@ -71,6 +71,20 @@ for _ in range(25):                                   # something we can't name 
     rx("The big gnaj golem swings at you with its arm!\r\n", 0.05)
 check("…at most ~40 s in one dark room", not b._dark_threat_hold(g.view, T[0]))
 
+# Dan, 12-17: three walked in as he stepped into a dark room — none swung, he stepped on
+g.candidates = [(15, 1432)]
+g.view = RoomView("(dark)", None, [], [], [], T[0])
+T[0] += 60
+b._dark_threat = None
+g.pending.append(("move", "NE"))
+rx("[HP=890/MA=134]:A large ghoul lopes into the room from the northeast!\r\n"
+   "[HP=890/MA=134]:A small undead priest strides in from nowhere.\r\n"
+   "[HP=890/MA=134]:A shade materializes in the room.\r\n"
+   "[HP=890/MA=134]:The room is very dark - you can't see anything\r\n[HP=890/MA=134]:", 0.5)
+check(f"arrivals while stepping into the dark: on the new room's list ({names()})",
+      {"large ghoul", "shade"} <= set(names()))
+check("…and the walk holds", b._dark_threat_hold(g.view, T[0]))
+
 g.candidates = [(1, 1)]
 g.view = RoomView("Town Square", {"N"}, [], [], [], T[0])
 g.mon_threat_at = T[0]
