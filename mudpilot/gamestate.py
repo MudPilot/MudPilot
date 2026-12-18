@@ -141,6 +141,10 @@ MON_HITS_RE = re.compile(r"^The ([a-z][\w' -]*?) [a-z]+(?: at)? (you|[A-Z][a-z]+
 # eldritch bolt at Tommy for 88 damage!", "Big nanati sorceress fires a sunbolt at you for 41 damage!"
 MON_SPELL_HITS_RE = re.compile(r"^([A-Z][a-z][\w' -]*?) (?:fires|casts|hurls|throws|shoots|spits|breathes|launches|"
                                r"blasts|sends|unleashes)\b.*?\b(?:at|on|into) (you|[A-Z][a-z]+)\b.*?\bfor \d+ damage")
+# a party member engaging something we can't see (Dan, 12-18): the caster's gesture "Revolution clenches a fist and
+# points a finger at scorpion crab." and a fighter's hit "Buddy slashes the barrow wight for 40 damage!"
+MEMBER_AT_RE = re.compile(r"^([A-Z][a-z]+) (\w+)\b.*? at (?:the |an? )?([a-z][\w' -]*?)(?: for \d+ damage)?[.!]$")
+MEMBER_HIT_RE = re.compile(r"^([A-Z][a-z]+) (\w+) (?:the |an? )?([a-z][\w' -]*?)(?: with [^!]*?)? for \d+ damage!?$")
 # a monster being friendly at you, not attacking: smiles, nods, gives… (the bishop, Justice Darkbane)
 FRIENDLY_VERBS = {"smiles", "grins", "nods", "waves", "winks", "bows", "looks", "glances", "stares", "peers",
                   "gazes", "beams", "chuckles", "laughs", "giggles", "sighs", "shrugs", "points", "gestures",
@@ -440,6 +444,8 @@ class GameState:
 
     STALE_VIEW_SECS = 8.0
 
+    GEAR_OFF_SECS = 2.5       # a *Combat Off* this soon after our own eq/remove is ours, not a kill
+
     def stale_view(self, now=None) -> bool:
         """The room on screen is the one we just walked out of: a move went out since it was shown and no room has come
         in yet (a player's report, 12-13: 'bs tunnel horror' went out after the step out of its room — Paradigm's sneak
@@ -457,6 +463,13 @@ class GameState:
         c = cmd.strip()
         low = c.lower()
         self._sent_at = time.time()
+        #  Changing gear makes the realm print *Combat Off*. Remember when we did it, so the
+        #  handler below can tell "combat ended because something died" (its monster list is
+        #  stale) from "combat ended because WE swapped a weapon" (the list is still good).
+        #  Dragon Nest, 12-17: the swap wiped two live dragons out of the room picture and the
+        #  bot then tried to sneak next to them.
+        if low.split(" ")[0] in ("eq", "equip", "wield", "hold", "wear", "remove", "rem"):
+            self.gear_at = self._sent_at
         self.lag_pending_done = False
         before = list(self.candidates)
         if low == "" or low in ("l", "lo", "loo", "look"):
@@ -1092,8 +1105,12 @@ class GameState:
         if COMBAT_OFF_RE.search(text):
             self.in_combat = False
             self.need_refresh = True
-            if self.view is not None and self.view.name not in ("(dark)", "(blind)"):
+            ours = time.time() - (getattr(self, "gear_at", 0) or 0) < self.GEAR_OFF_SECS
+            if self.view is not None and self.view.name not in ("(dark)", "(blind)") and not ours:
                 self.view.monsters = []        # what we saw is stale (it just died) — look again before acting
+            # (12-17) ...but not when OUR OWN gear command ended the combat. Nothing died, nothing
+            # left, and the list we are holding is the truth. Wiping it here is what let 'sn' go out
+            # in the Dragon Nest with two dragons in the room.
             # (sim_1213: in the dark the look shows nothing, so wiping the list lost the nanati that walked in or hit
             #  us — the realm prints *Combat Off* on every re-attack, too. Kept: the dead one goes on its death line
             #  (_kill_credit) or on "You don't see X here", one that left on its 'You don't see')
@@ -1239,8 +1256,20 @@ class GameState:
             return
         m = JOIN_ATTACK_RE.match(t)
         ms = None if m else MON_SPELL_HITS_RE.match(t)
+        mm = None if (m or ms) else (MEMBER_AT_RE.match(t) or MEMBER_HIT_RE.match(t))
+        if mm and mm.group(1).lower() not in {n.split()[0].lower() for n in (self.party or {})}:
+            mm = None                                # (a member only: "Bob points a finger at" is no business of ours)
+        if mm and mm.group(2).lower() in FRIENDLY_VERBS and "finger" not in t:
+            mm = None                                # "Revolution looks at the goblin" isn't a fight
         if m:
             who, mon = m.group(1), m.group(2)
+        elif mm:
+            # Dan, 12-18: "attack a monster in a dark room if it sees the party engage" — a caster engages with a spell
+            # gesture ("Revolution clenches a fist and points a finger at scorpion crab."), a fighter with a hit; in
+            # the dark that's the only sign of what the party is fighting
+            who, mon = mm.group(1), mm.group(3)
+            if not self.view or self.view.name not in ("(dark)", "(blind)"):
+                return                               # lit: the room list already has it
         elif ms:
             mon, who = ms.group(1)[0].lower() + ms.group(1)[1:], ms.group(2)   # (a player's name finds no monster)
         else:

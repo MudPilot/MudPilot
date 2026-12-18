@@ -2288,7 +2288,7 @@ class Automation:
         once more (a second no walks on, note_line). Running past an umber hulk, 'sn' went with the move into the next
         room, the no came after we'd left, and regen rooms two apart went by unsneaked. At most 8 s."""
         st, cfg = self.st, self.cfg
-        if st.view and st.view.monsters:
+        if (st.view and st.view.monsters) or self._room_unsure():
             return False
         nsa = float(getattr(self, "_no_sneak_at", 0) or 0)
         if nsa and now - nsa < self.SNEAK_ROUND_MAX and getattr(self, "_sneak_retry_room", None) == st.room:
@@ -3222,7 +3222,7 @@ class Automation:
             return True
         if not self.lights.on and self.ready("dark_nolight_note", 1800):
             self.log("Go to: the way goes through dark lairs and you've no light — turn on 'Ready a carried light' "
-                     "(Settings → Other) and MudPilot buys a lantern and lights it, or set a light spell")
+                     "(Settings → Moving → Sneaking and light) and MudPilot buys a lantern and lights it, or set a light spell")
         return False
 
     def _started_after(self, t0, target) -> bool:
@@ -4144,6 +4144,11 @@ class Automation:
             self._rest_skip_fight = True       # a ⏩ under the rest lines lasts until this fight's over (should_rest)
         if not self.s.telnet.connected or self.paused:
             return
+        if not getattr(self, "_myst_hint_said", False):
+            try:
+                self.mystic_melee_hint()   # (12-17) costs a flag read once it has been said
+            except Exception:
+                self._myst_hint_said = True
         now = time.time()
         try:
             self.doorhelp.tick()
@@ -5300,6 +5305,20 @@ class Automation:
             self.log(f"Sneak by ({leader}): {why} — fighting {names}")
         return mobs
 
+    def _room_unsure(self) -> bool:
+        """We cannot see the room well enough to call it empty.
+
+        An empty st.view.monsters means one of two very different things: we looked and there is
+        nothing here, or we have not looked since something changed. need_refresh is set on exactly
+        the lines that make the picture doubtful — a kill, a *Combat Off*, a monster engaging us —
+        and it clears within about 1.5 s once the look comes back, so this delays a sneak by a beat
+        rather than stopping it. Only need_refresh: a stale view (the room we just stepped out of) is
+        normal while walking, and blocking on that stopped the backstab blade going on between rooms.
+
+        Dragon Nest, 12-17: our own 'eq' printed *Combat Off*, which wiped two live dragons out of
+        the list, and every guard downstream read the empty list as "all clear"."""
+        return bool(getattr(self.st, "need_refresh", False))
+
     def _follow_sneak(self):
         """Following a sneaking-by leader — or following with our own Sneak on (Dan, 2026-12-04: Revolution got
         '@auto-sneak on' and still walked in unhidden; a follower never walks a step, so it never sneaked): sneak in
@@ -5308,7 +5327,7 @@ class Automation:
         cfg, st = self.cfg, self.st
         if self.walking or not cfg.sneak_cmd or st.sneaking or st.in_combat or st.resting:
             return
-        if (st.view and st.view.monsters) or not st.room:
+        if (st.view and st.view.monsters) or not st.room or self._room_unsure():
             return
         try:
             told = self.s.partysync.sneakby_leader()
@@ -7630,6 +7649,31 @@ class Automation:
         self._abil_read = ("sent", now)
         self.send("abil")
         return True
+
+    MYSTIC_MELEE = "pu {target}"
+
+    def mystic_melee_hint(self):
+        """Said once a session: a Mystic still on the default melee command.
+
+        'pu' costs no kai and hits far harder than the realm's own swing, and with a plain attack
+        set, the command that should go out when a backstab lands is skipped as pointless (see
+        _opening_attack). Mystic only — the other classes' best commands are not guessed at here.
+
+        This only says so. Changing the setting is the owner's to do."""
+        if getattr(self, "_myst_hint_said", False):
+            return
+        cfg, st = self.cfg, self.st
+        cls = str(getattr(st, "char_class", "") or getattr(cfg, "char_class", "") or "").lower()
+        if cls != "mystic":
+            return
+        cur = (getattr(cfg, "attack_cmd", "") or "").strip()
+        if not cur or not self.PLAIN_ATTACK_RE.match(cur + " "):
+            return                        # already set to something of their own choosing
+        self._myst_hint_said = True
+        self.log(f"This character is a Mystic and the melee attack command is still '{cur}'. "
+                 f"A Mystic's punch ('{self.MYSTIC_MELEE}') costs no kai and hits far harder — and "
+                 "while a plain attack is set, the command that should go out when a backstab lands "
+                 "is skipped. Settings \u2192 Combat \u2192 Melee attack command.")
 
     def spell_list_cmd(self) -> str:
         """'spells', or 'pow' for a Kai class (Dan, 12-13: "mystics have to list spells by typing pow") — known from
@@ -11940,9 +11984,12 @@ class Automation:
         bs_on = bool(cfg.bs_attacks)          # (the box decides — a 'bs …' melee command alone isn't backstabs on)
         sneak_now = (cfg.auto_sneak and (cfg.sneak_mode != "smart" or bs_on or not dest_room or bool(dest_room.lair)
                                          or not st.party)) or bool(cfg.sneak_by)
-        if sneak_now and ((st.view and st.view.monsters) or (getattr(self, "_no_sneak_room", None) == st.room and
-                                                             getattr(self, "_no_sneak_seq", None) in (None, st.view_seq))):
+        if sneak_now and (self._room_unsure() or (st.view and st.view.monsters) or
+                          (getattr(self, "_no_sneak_room", None) == st.room and
+                           getattr(self, "_no_sneak_seq", None) in (None, st.view_seq))):
             sneak_now = False      # the game won't let you sneak with monsters in the room (even peaceful ones)
+                                   # (12-17: or when we have not looked since the picture changed — an unrefreshed
+                                   #  room is unknown, not empty)
         if sneak_now and self._sneak_hopeless():
             sneak_now = False
         if sneak_now and bs_on and not st.in_combat and not (st.view and st.view.monsters):

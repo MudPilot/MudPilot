@@ -2,6 +2,56 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.280
+- **Fixed: Responses written the way you type them never fired.** A rule like `br kill {1}` → `kill {1}`
+  waited for a message that literally read "br kill {1}". The game shows a broadcast without the `br`
+  (`Broadcast from Bob "kill orc"`), and only `*` counted as a wildcard in the **When** pattern.
+  - A leading `br` / `bg` / `tele` / `say` / `gos` in the pattern is now dropped.
+  - `{1}`, `$1` and `%1` work as wildcards in the pattern as well as `*`, and `$1` works in the response.
+  - A wildcard at the end of the pattern takes a monster name with spaces: `kill large ghoul`.
+  - Who may trigger a rule and the odd-text guard are unchanged.
+- **Joins the party's fight in a dark room.** In the dark the room list is empty. Until now MudPilot
+  only picked up a monster there when a member "moves to attack" it or it swung at the party. A
+  caster's spell gesture ("…points a finger at the scorpion crab") and a member's hit ("…slashes the
+  barrow wight for 40 damage!") now put that monster on the list too, and MudPilot attacks it.
+  - Party members only, and only in a dark or blind room. A member just looking at something doesn't count.
+
+## 0.8.279
+- **A Mystic on the default melee command is now told so.** A Mystic backstabbed a carrion crawler for 73
+  and then sat on the realm's own swing for the rest of the fight — crits of 14 to 25 where they are
+  usually 50 to 70. A Mystic's punch, `pu {target}`, costs no kai and hits far harder, and while a
+  plain `a {target}` is set the command that should go out when a backstab lands is skipped as
+  pointless (for most classes it genuinely is — the realm is already swinging for you). MudPilot now
+  says this once in the log when it sees a Mystic still on a plain attack command, naming the setting.
+  - It only says so. Changing it is yours: **Settings → Combat → Melee attack command**.
+  - Mystic only. The best command for the other classes is not guessed at.
+
+## 0.8.278
+- **Short for a toll now sends you to the bank instead of standing at the gate.** At the Silvermere
+  gates: "You do not have enough to cover the toll of 5 gold crowns." — and the walk kept sending `e`
+  into the same answer. The bank run already existed and "Short for a toll: go to the bank and
+  withdraw it first" was already on; it only ever ran when the map said there was a toll on the path
+  we planned. Nothing read the gate turning us away. Now that line starts the trip itself.
+  - Works out how short you are — the toll in copper, less what you are carrying — and draws only the
+    difference, so 300 copper in hand against a 500 copper toll fetches 200 and not the lot.
+  - Reads copper, silver, gold, platinum and runic crowns.
+  - Walks back to the gate afterwards and carries on.
+  - Once per gate per ten minutes, so an empty account cannot loop between the gate and the bank.
+  - With the Settings box off it says so in the log and does nothing else.
+
+## 0.8.277
+- **Fixed: losing a whole fight to weapon swaps, then trying to sneak next to a dragon.** In the Dragon
+  Nest the backstab blade went on, came straight off again, and then `sn` went out with two dragons in
+  the room — "You may not sneak right now!" — while the character never swung once. Equipping a weapon
+  makes the realm print `*Combat Off*`, and that line was wiping the room's monster list on the
+  assumption that combat ended because something died. Every sneak check reads that list, so the bot's
+  own weapon swap was telling it the room was empty.
+  - A `*Combat Off*` within 2.5 seconds of your own eq / remove no longer clears the monster list.
+    Nothing died and nothing left, so what we were already holding is still the truth.
+  - The three places that send `sn` now hold off while the room is waiting for a fresh look, instead of
+    reading "no monsters listed" as "no monsters here". The look comes back in about a second and a half,
+    so a sneak is delayed by a beat rather than stopped.
+
 ## 0.8.276
 - **Go to keeps out of dark lairs you have no light for.** Some rooms are too dark to see in without a light, and
   their monsters follow you and pile up. Routes now treat those rooms like a dangerous lair and go another way when

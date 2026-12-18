@@ -42,6 +42,20 @@ s.bot.x.stop_pvp()
 s.bot.walking = True
 heard('Broadcast from Miserable "hold"')
 check("hold stops and holds for Miserable", not s.bot.walking and "Miserable" in s.remote.holds)
+# Dan, 12-18: "br kill {1}" rules never fired — the pattern had the chat word and {1} where * goes
+st.responses = [dict(r) for r in st.responses or []] + [
+    {"enabled": True, "match": "br kill {1}", "channels": "broadcast,gangpath,telepath", "from": "team", "do": "kill {1}"},
+    {"enabled": True, "match": "bg zap $1", "channels": "broadcast,gangpath,telepath", "from": "team", "do": "c mmis $1"}]
+out = heard('Broadcast from Miserable "kill orc"')
+check(f"'br kill {{1}}' answers 'br kill orc' ({out})", out == ["kill orc"])
+s.responses._recent.clear()     # (1.5 s flood guard per rule)
+out = heard('Broadcast from Miserable "kill large ghoul"')
+check(f"monster with a space ({out})", out == ["kill large ghoul"])
+s.responses._recent.clear()
+check("odd text still never passed through", heard('Broadcast from Miserable "kill orc;suicide"') == [])
+out = heard("Miserable gangpaths: zap orc")
+check(f"'bg zap $1' with $1 in the response ({out})", out == ["c mmis orc"])
+check("stranger still can't trigger", heard('Broadcast from Stranger "kill orc"') == [])
 # track alert
 st.track_alert = True; st.track_alert_channel = "broadcast"
 s.send("trac")                     # (2026-11-29) loose track lines count only just after our own track

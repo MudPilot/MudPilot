@@ -1677,7 +1677,7 @@ class App:
         top = ttk.Frame(f)
         top.pack(fill="x")
         self._check(top, "responses_on", "Answer messages with responses").pack(side="left")
-        ttk.Label(f, text="When a message matches, MudPilot sends the response. * matches one word ({1}, {2}…). "
+        ttk.Label(f, text="When a message matches, MudPilot sends the response. * (or {1}) matches a word: the 1st is {1} in the response, the 2nd {2}…; a * at the end takes a monster name with spaces. Leave out br/bg/tele ('kill *' answers 'br kill orc'). "
                           "Specials: #nuke (strongest area spell), #attack {1}, #hold (stay put until @ok), #hangup. "
                           "From: team = your party, Friends and Talk-tab players.",
                   style="Muted.TLabel", wraplength=900, justify="left").pack(anchor="w", pady=(4, 6))

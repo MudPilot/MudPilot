@@ -45,11 +45,27 @@ TRACK_DEFAULT = (r"tracks? (?:of|left by|belonging to) ([A-Z][a-z]+)|([A-Z][a-z]
 SAFE_WORD = re.compile(r"^[A-Za-z0-9'-]{1,24}$")
 
 
+# a chat command typed at the front of a pattern: the game shows the message without it ('br kill *' is heard as
+# 'Broadcast from Bob "kill orc"'), so a rule written the way you'd type it never matched (Dan, 12-18)
+CHAT_WORDS = {"br", "broadcast", "bg", "gangpath", "tele", "telepath", "say", "gos", "gossip", "/"}
+WILD_RE = re.compile(r"^(?:\*|\{\d\}|\$\d|%\d)$")    # *, {1}, $1, %1 all mean 'a word here'
+
+
 def compile_pattern(pat: str, game=False):
     words = pat.strip().split()
+    if not game:
+        while len(words) > 1 and words[0].lower() in CHAT_WORDS:
+            words = words[1:]
+        if len(words) > 2 and words[0].startswith("/") and words[0][1:].isalpha():
+            words = words[2:]                     # '/Buddy kill *' (a telepath typed out) — the name and the slash
     if not words:
         return None
-    parts = [r"(\S+)" if w == "*" else re.escape(w) for w in words]
+    wild = [i for i, w in enumerate(words) if WILD_RE.match(w)]
+    last = wild[-1] if wild and wild[-1] == len(words) - 1 and not game else None
+    # the last word may be a monster with a space in its name ('kill large ghoul'): when the wildcard ends the pattern
+    # it takes the rest of the message (each word still checked by SAFE_WORD before it reaches the game)
+    parts = [(r"(\S+(?:\s+\S+){0,3})" if i == last else r"(\S+)") if i in wild else re.escape(w)
+             for i, w in enumerate(words)]
     body = r"\s+".join(parts)
     return re.compile(body if game else rf"^\s*{body}\s*[.!]?\s*$", re.I)
 
@@ -120,8 +136,8 @@ class Responses:
             m = rx.search(msg) if channel == "game" else rx.match(msg)
             if not m or not self._sender_ok(r, sender):
                 continue
-            words = [g for g in m.groups()]
-            if any(not SAFE_WORD.match(w or "") for w in words):
+            words = [" ".join((g or "").split()) for g in m.groups()]
+            if any(not w or not all(SAFE_WORD.match(x) for x in w.split()) for w in words):
                 continue                          # never pass odd text through to the game
             key = (i, sender)
             if time.time() - self._recent.get(key, 0) < 1.5:
@@ -135,7 +151,7 @@ class Responses:
         room = f"{st.room[0]}/{st.room[1]}" if st.room else "?"
         text = do.replace("{who}", sender or "").replace("{room}", room)
         for n, w in enumerate(words, start=1):
-            text = text.replace("{%d}" % n, w)
+            text = text.replace("{%d}" % n, w).replace("$%d" % n, w).replace("%%%d" % n, w)
         self.s.log(f"Response{f' to {sender}' if sender else ''}: {text}")
         for part in text.replace("^m", "^M").split("^M"):
             part = part.strip()

@@ -52,6 +52,23 @@ def _count(have: dict, item: str) -> int:
 #   On deposit: 6074766 copper farthings [60,747.66 gold crowns]
 BAL_HEAD_RE = re.compile(r"^Your balance at (.+?) is:\s*$", re.I)
 BAL_AMT_RE = re.compile(r"^On deposit:\s*([\d,]+) copper", re.I)
+
+#  "You do not have enough to cover the toll of 5 gold crowns." — the gate says the amount every
+#  time it turns us back, so this works whether or not MME's map knows the exit is a toll.
+TOLL_SHORT_RE = re.compile(
+    r"You do not have enough to cover the toll of\s+([\d,]+)\s+"
+    r"(copper|silver|gold|platinum|runic)\b", re.I)
+
+#  Same ladder as ShopTrips.COPPER, by name: the realm writes the coin, the map writes the index.
+COIN_COPPER = {"copper": 1, "silver": 10, "gold": 100, "platinum": 10000, "runic": 1000000}
+
+
+class _TollSpot:
+    """Stands in for a path, so withdraw_for() can key its once-per-10-minutes guard on this gate
+    and _back() has something to unpack. The return trip is the `after` hook, not a path."""
+
+    def __init__(self, title):
+        self.title = title
 BAL_FRESH = 1800        # a 'bal' reading this old is still good enough to plan a training trip on
 
 class ShopTrips:
@@ -588,6 +605,8 @@ class ShopTrips:
     def note_line(self, text):
         """At the counter: a refusal of the last buy / sell drops the rest of the same — they'd only be refused too.
         Not being in a shop at all drops every one."""
+        if self.toll_short(text):
+            return                             # (12-17) turned back at a toll gate: off to the bank
         t = self.trip
         if not t or t.get("phase") != "doing" or not t.get("cmds") or t.get("checked"):
             return
@@ -601,6 +620,40 @@ class ShopTrips:
         if len(left) < len(t["cmds"]):
             self.s.log(f"Trip: {text.strip()} — not sending the other {len(t['cmds']) - len(left)}")
             t["cmds"] = left
+
+    def toll_short(self, text) -> bool:
+        """The gate turned us back for want of money: to the bank, draw the difference, come back.
+
+        True = a trip started. Carried copper is st.wealth; if we have not read it yet, treat the
+        whole toll as missing — drawing a little too much costs nothing, standing at a gate we
+        cannot pay costs the walk."""
+        m = TOLL_SHORT_RE.search(text or "")
+        if not m:
+            return False
+        try:
+            toll = int(m.group(1).replace(",", "")) * COIN_COPPER[m.group(2).lower()]
+        except Exception:
+            return False
+        s, cfg = self.s, self.s.settings
+        if self.trip:
+            return False                       # already off on one
+        if not getattr(cfg, "toll_bank_run", True):
+            # withdraw_for skips its own check when `after` is set, so ask here: the box is off,
+            # and that is the owner's answer, not something to route around
+            if getattr(self, "_toll_off_said", 0) < time.time() - 300:
+                self._toll_off_said = time.time()
+                s.log(f"The gate wants {toll:,} copper and we are short — "
+                      "'Short for a toll: go to the bank and withdraw it first' is off")
+            return False
+        have = int(getattr(s.state, "wealth", 0) or 0)
+        short = max(toll - have, 0) or toll
+        room = s.state.room
+        if not room:
+            return False
+        spot = _TollSpot("the toll gate at %s/%s" % (room[0], room[1]))
+        s.log(f"Toll gate: {toll:,} copper to pass and we have {have:,} — going to the bank for the rest")
+        return self.withdraw_for(spot, False, short, why="the toll",
+                                 after=lambda r=room: s.bot.goto(r))
 
     def _back(self, why):
         t, self.trip = self.trip, None
