@@ -5879,7 +5879,11 @@ class Automation:
                 ov = None         # a single-target pick for this monster: a crowded room still gets the area spell
         if ov and not self.spell_ok(self.s.spellbook.find(ov), n_mobs) and self.s.spellbook.find(ov):
             ov = None             # its switch is off (Cast for a single-target spell, Nuke for an area one)
-        if ov is None and nuke and rec and self._boss_big_spell(mob, rec, tgt, len(mobs), aoe_no):
+        # (Dan, 12-18: the hydra pit — the hydra and six heads; the boss rule sent necromantic bolt at the hydra, every
+        #  head "moves to protect hydra", and three heads ripped Miserable for 611 before a second round. "he shoulda
+        #  nuked." A crowded room gets the area spell, as a per-monster pick already does — the boss rule is for a lone
+        #  boss or one with a guard or two)
+        if ov is None and nuke and rec and not crowded and self._boss_big_spell(mob, rec, tgt, len(mobs), aoe_no):
             return
         if ov is not None and nuke:
             if self._cast_override(ov, mob, rec, tgt, len(mobs)):

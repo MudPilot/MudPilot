@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.282
+- **Fixed: a boss with its guards got one single-target spell instead of the area spell.** A boss that
+  respawns on a timer gets your hardest-hitting spell — that's right when it's alone. In a pit with a
+  hydra and six heads it sent necromantic bolt at the hydra, every head moved to protect it, and three
+  heads tore a mage down to a quarter of his HP before a second round. A crowded room (your **Use
+  area spells when there are at least N**) now gets the area spell. A boss alone, or with fewer than
+  N monsters, still gets the hardest-hitting spell.
+
 ## 0.8.281
 - **Party members no longer ask each other to pick up coins.** A follower that was full telepathed
   `@do get 2 gold crowns` to the leader in every room. It asked about coins it couldn't carry, and
