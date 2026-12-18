@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.273
+- **Boss kill / respawn times take decimals.** Typing "1.25h" in Set kill time read as 25 hours ago. Decimals now
+  count (1.25h = 1h 15m, .5h = 30 minutes), "1:15" means 1h 15m, and a plain number is minutes.
+
 ## 0.8.272
 - **No more automatic sys goto.** A party member who died and came back in the temple kept sending `@comeback` to
   the leader, once a minute. The leader set off to fetch them; stopped, the next `@comeback` set it off again, and

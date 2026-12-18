@@ -5130,7 +5130,7 @@ Good to know
         if not m:
             messagebox.showinfo("MudPilot", "Pick a monster in the list first.")
             return
-        q = ("How long ago was it killed? (e.g. 2h 15m, 40m, now)" if which == "kill"
+        q = ("How long ago was it killed? (e.g. 2h 15m, 1.25h, 40m, now)" if which == "kill"
              else "How long until it's back? (e.g. 1h 30m, 20m)")
         ans = simpledialog.askstring(m["name"], q, parent=self.root)
         if not ans:

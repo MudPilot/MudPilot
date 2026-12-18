@@ -37,13 +37,19 @@ def _hm(secs: float) -> str:
 
 
 def _parse_hm(text: str) -> float | None:
-    t = (text or "").lower().replace("ago", "").strip(" .")
+    t = (text or "").lower().replace("ago", "").strip().rstrip(".").strip()
     if t in ("now", "ready", "due", "just now"):
         return 0.0
+    # (Dan, 12-17: '1.25h' read as 25 hours — decimals count; '1:15' = 1h 15m; a bare number = minutes)
+    m = re.fullmatch(r"(\d+):(\d{1,2})", t)
+    if m:
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60
+    if re.fullmatch(r"\d+(?:\.\d+)?", t):
+        return float(t) * 60
     total, hit = 0.0, False
-    for n, u in re.findall(r"(\d+)\s*(w|d|h|m)", t):
+    for n, u in re.findall(r"(\d+(?:\.\d+)?|\.\d+)\s*(w|d|h|m)", t):
         hit = True
-        total += int(n) * {"w": 604800, "d": 86400, "h": 3600, "m": 60}[u]
+        total += float(n) * {"w": 604800, "d": 86400, "h": 3600, "m": 60}[u]
     return total if hit else None
 
 
