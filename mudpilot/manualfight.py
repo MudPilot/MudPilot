@@ -111,6 +111,10 @@ class ManualFight:
         if not cands:
             return                       # at a player, or nothing here by that name
         now = time.time()
+        # (Dan, 12-18: "nothing should override an @do when i tell it to attack something") — what you sent it at
+        # stays a target in this room until it dies or you leave, past the override's own timers: the tapestry
+        # (MME: 0 exp, 9999 HP) was broken off every 4 s
+        self.b._ordered = {"room": st.room, "names": list(cands), "t": now}
         if self.mob and self.mob in cands and self.room == st.room:
             self.last_attack = now       # the same fight: timers start again
             self.resolve_until = now + 4
@@ -190,6 +194,8 @@ class ManualFight:
     def end(self, why: str, takeover: bool = False):
         mob, self.mob, self.cands = self.mob, None, []
         self.resolve_until = 0
+        if why in ("it died", "it's gone"):
+            self.b._ordered = None             # (done with what you sent it at — a new one there is MudPilot's call)
         if takeover:
             self.takeover = (mob, time.time())
             self.b.log(f"Manual fight over ({why}) — MudPilot takes the {mob} back over")

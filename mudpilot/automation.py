@@ -4325,6 +4325,8 @@ class Automation:
         targets_ = self.attackable()
         if st.in_combat and not targets_ and st.view and st.view.monsters and cfg.break_cmd and \
                 not getattr(self.x, "pvp_target", None) and all(self._unkillable(r) for _s, r in st.view.monsters) \
+                and not getattr(getattr(self, "manual", None), "active", False) \
+                and not any(self._marked_enemy(r) or self._ordered_here(sh_) for sh_, r in st.view.monsters) \
                 and self.ready("break_nontarget", 4):
             # pyramid top, 2026-10-28: the stone sphinx (0 exp, 9999 HP) holds combat after the area spell — the
             # game repeated esto at it every round (3 casts, 210 mana) with nothing left to kill. Only for what can't
@@ -4343,6 +4345,8 @@ class Automation:
         mobs = self._sneak_by_filter(mobs, (now - self._attacked_at) < 6 or st.in_combat)
         self._sneak_passing = (st.room, st.view_seq) if (pre_sneak and not mobs) else None
         in_range = cfg.min_mobs <= len(mobs) <= max(self.x.max_mobs(), cfg.min_mobs)
+        if not in_range and mobs and len(mobs) < cfg.min_mobs:
+            in_range = self._min_mobs_holder(mobs)
         in_range = self._finish_room(mobs, in_range, now)
         being_hit = (now - self._attacked_at) < 6 or st.in_combat
         if st.room != getattr(self, "_room_at", (None, 0))[0]:
@@ -4579,6 +4583,40 @@ class Automation:
                 if cfg.auto_combat and not in_range else self.status
 
     # ---------------------------------------------------------- combat
+    def _marked_enemy(self, rec) -> bool:
+        """You set it to enemy (Game Data → Monsters / '@enemy ancient tapestry'): fight it even though MME calls it
+        0 exp / 9999 HP (Dan, 12-18: PVE Miserable broke combat on the ancient tapestry every 4 s, through '@enemy'
+        and a typed 'a tap')."""
+        if not rec:
+            return False
+        att = getattr(self.cfg, "monster_attitude", None) or {}
+        return att.get((rec.get("name") or "").lower()) == "enemy"
+
+    def _min_mobs_holder(self, mobs) -> bool:
+        """Fewer than Min monsters, but one of them can hold or knock a member down: fight it anyway in a party (Dan,
+        12-18: PVE Miserable, Min monsters 3, walked past single wraith spiders and gnaj golems — one held or knocked
+        down as we pass is left behind, and a split party is no faster). Same box as Eco's ('still fight monsters
+        that can hold, stun or knock you down')."""
+        if len(self.st.party or {}) < 2 or not getattr(self.cfg, "eco_fight_holders", True):
+            return False
+        hit = [(sh, h) for sh, r in mobs for h in [self.mob_holds(r)] if h]
+        if hit and getattr(self, "_minmobs_said", None) != self.st.room:
+            self._minmobs_said = self.st.room
+            self.log(f"Fewer than Min monsters ({self.cfg.min_mobs}) but fighting "
+                     + ", ".join(f"{sh} ({h})" for sh, h in hit) + " — it can hold or knock someone down")
+        return bool(hit)
+
+    def _ordered_here(self, shown) -> bool:
+        """You told it to attack this one here (typed, or by @do): it stays a target in this room until it dies or you
+        leave — nothing automatic overrides that (Dan, 12-18)."""
+        o = getattr(self, "_ordered", None)
+        if not o:
+            return False
+        if o.get("room") != self.st.room:
+            self._ordered = None
+            return False
+        return shown in (o.get("names") or [])
+
     @staticmethod
     def _unkillable(rec) -> bool:
         """0 exp and 9999 HP — the pyramid's stone sphinx: fighting it is just spending mana."""
@@ -4885,11 +4923,12 @@ class Automation:
                 continue
             if rec is None and not only:
                 continue  # unknown thing — not in MME, probably an NPC/player
-            if rec and cfg.skip_zero_exp and rec["exp"] <= 0 and not only:
+            marked = self._marked_enemy(rec) or self._ordered_here(shown)
+            if rec and cfg.skip_zero_exp and rec["exp"] <= 0 and not only and not marked:
                 continue
-            if rec and rec["exp"] <= 0 and (rec.get("hp") or 0) >= 9999:
+            if rec and rec["exp"] <= 0 and (rec.get("hp") or 0) >= 9999 and not marked:
                 continue          # can't be killed (the pyramid's stone sphinx: 9999 HP, 0 exp) — even if it swings
-            if rec and not only and not self.hostile(rec) and not self._attacked_me(shown):
+            if rec and not only and not self.hostile(rec) and not self._attacked_me(shown) and not marked:
                 continue          # guards, the mayor, shopkeepers — leave them alone unless they start it
             if self._evil_blocked(shown, rec):
                 continue          # the game refused it ('turn off your evil warnings'): swinging again does nothing

@@ -2,6 +2,26 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.284
+- **Min monsters no longer walks a party past monsters that can hold or knock someone down.** With
+  Min monsters at 3, a party walked straight past single wraith spiders and gnaj golems. One member
+  held or knocked down as the rest walk on gets left behind, and a split party is slower, not faster.
+  In a party, a monster that can hold, stun or knock a member down is now fought whatever Min
+  monsters says. This uses the same box as Eco: **In a party, still fight monsters that can hold, stun
+  or knock you down**.
+  - Solo, or for monsters that can't hold or knock down, Min monsters works as before.
+
+## 0.8.283
+- **An attack you order is never overridden.** Telling MudPilot to attack something, typed or sent by
+  `@do a tap` from a party member, now keeps that monster a target in that room until it dies or you
+  leave. Nothing automatic breaks it off.
+  - `@do` attacks and spells at a monster now start the hand-fight override, the same as ones you type.
+  - Found on the ancient tapestry: the map has it at 0 exp and 9999 HP, so MudPilot read it as "can't be
+    killed" (like the pyramid's stone sphinx). It broke combat every 4 seconds, through `@enemy` and
+    through `@do a tap`.
+- **Setting a monster to enemy means fight it.** `@enemy <monster>` (or Game Data → Monsters) now
+  wins over "can't be killed", "skip 0-exp monsters" and "not hostile".
+
 ## 0.8.282
 - **Fixed: a boss with its guards got one single-target spell instead of the area spell.** A boss that
   respawns on a timer gets your hardest-hitting spell — that's right when it's alone. In a pit with a

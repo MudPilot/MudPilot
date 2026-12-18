@@ -1732,6 +1732,10 @@ class RemoteControl:
                     #  cast's, tried again next round)
                     b_._last_spell_at, b_._last_spell_cmd = time.time(), part.strip()
                     b_._remote_cast = {"cmd": part.strip(), "t": time.time(), "tries": 0, "who": s}
+                try:
+                    b_.manual.note_cmd(part.strip())   # an attack you sent by @do counts as one you typed (Dan, 12-18)
+                except Exception:
+                    pass
                 self.s.send(part.strip(), from_bot=True)
         return "ok"
 
