@@ -1199,8 +1199,8 @@ class GameState:
         (the look that follows still corrects the list), so the fight starts on this tick rather than after the room
         is shown again — and in a dark room, where the room is never shown, at all."""
         m = self.WALK_IN_RE.match(t or "")
-        if not m or any(e and e[0] == "move" for e in self.pending):
-            return                                   # we're stepping out: that's the room we're leaving
+        if not m:
+            return
         name = m.group(1).strip()
         if not name or name.split()[0].lower() in {n.split()[0].lower() for n in (self.party or {}) if n}:
             return
@@ -1208,6 +1208,9 @@ class GameState:
         rec = w.identify_monster(name, room=self.room) if w is not None and getattr(w, "loaded", False) else None
         if not rec:
             return                                   # a player ('Lexia walks into the room…'), not a monster
+        self.mon_threat_at = time.time()             # (in the dark: something's coming after us — automation holds)
+        if any(e and e[0] == "move" for e in self.pending):
+            return                                   # we're stepping out: that's the room we're leaving
         v = self.view
         if v is None:
             v = self.view = RoomView("(dark)", None, t=time.time())
@@ -1222,6 +1225,10 @@ class GameState:
         """Dan, 2026-10-28: Buddy in a dark room while the party fought a sentry — it can't see the room, so it never
         saw the monster and stood there. A monster that attacks you or the party, or that a party member moves to
         attack, is in this room: put it on the room's list so the fight logic takes it on. (Combat Off clears it.)"""
+        if t and t[0].islower() and MON_SPELL_HITS_RE.match(t[0].upper() + t[1:]):
+            # (Dan, 12-17, Gnaj's tunnels: "big gnaj zombie fires a blast of energy at you for 24 damage!" — the realm
+            #  writes some monster spells with no capital; in the pitch dark that was the only sign it was there)
+            t = t[0].upper() + t[1:]
         if not t or not t[0].isupper():
             return
         m = JOIN_ATTACK_RE.match(t)
@@ -1243,13 +1250,6 @@ class GameState:
             verb = t[len("The ") + len(mon):].split()[0].lower() if len(t) > len("The ") + len(mon) else ""
             if '"' in t or verb in FRIENDLY_VERBS or NPC_REPLY_RE.search(t):
                 return
-        v0 = self.view
-        ml = mon.lower()
-        if v0 is not None and any(sh.lower() == ml or (re.search(rf"\b{re.escape(ml)}\b", sh.lower()) and
-                                                       not sh.lower().endswith(" " + ml)) for sh, _r in v0.monsters):
-            return                                   # 'the ghost' = the Ghost of Justice Darkbane that's already here
-            # (but 'nanati sorceress' isn't the 'big nanati sorceress' listed: the realm names each by its full name —
-            #  "The big nanati sorceress swipes at you" / "The nanati sorceress claws Tommy", sim_1213)
         party = {n.split()[0].lower() for n in (self.party or {})}
         if who.lower() != "you" and who.lower() not in party:
             return
@@ -1257,6 +1257,15 @@ class GameState:
         rec = w.identify_monster(mon) if w is not None and getattr(w, "loaded", False) else None
         if not rec:
             return                                   # only real monsters ("The door slams shut" isn't one)
+        if who.lower() == "you":
+            self.mon_threat_at = time.time()         # (in the dark: something's on us — automation holds the walk)
+        v0 = self.view
+        ml = mon.lower()
+        if v0 is not None and any(sh.lower() == ml or (re.search(rf"\b{re.escape(ml)}\b", sh.lower()) and
+                                                       not sh.lower().endswith(" " + ml)) for sh, _r in v0.monsters):
+            return                                   # 'the ghost' = the Ghost of Justice Darkbane that's already here
+            # (but 'nanati sorceress' isn't the 'big nanati sorceress' listed: the realm names each by its full name —
+            #  "The big nanati sorceress swipes at you" / "The nanati sorceress claws Tommy", sim_1213)
         v = self.view
         if v is None:
             v = self.view = RoomView("(dark)", None, t=time.time())

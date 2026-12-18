@@ -12258,6 +12258,39 @@ class Automation:
         return now - (getattr(st, "walked_in_at", 0) or 0) < 3 and not st.in_combat and \
             bool(st.view and st.view.monsters) and not any(e and e[0] == "move" for e in st.pending)
 
+    DARK_THREAT_SECS = 5.0       # quiet this long after the last attack / arrival before walking on in the dark
+    DARK_THREAT_MAX = 40.0       # at most this long in one dark room (something we can't name hitting us: walk on)
+
+    def _dark_threat_hold(self, v, now) -> bool:
+        """Dan, 12-17 (Buddy in Gnaj's pitch-black tunnels, no light): gnaj zombies hit him, he took the next step
+        anyway — they followed, more joined, 3-4 at once (~176 a round) and he hung up at 16%. In the dark the room's
+        list is empty, so nothing held the walk. Something attacked us or walked in while we're in the dark: stand
+        and fight it (looking every 2 s so its next swing puts it on the list) until it's been quiet
+        DARK_THREAT_SECS. Not in the timed pyramid or a room that kills you if you stay."""
+        st = self.st
+        if not v or v.name not in ("(dark)", "(blind)"):
+            self._dark_threat = None
+            return False
+        last = float(getattr(st, "mon_threat_at", 0) or 0)
+        if now - last >= self.DARK_THREAT_SECS and not (st.in_combat and now - last < 20):
+            return False
+        if self.hurrying() or self.in_deadly():
+            return False
+        key = st.room or getattr(self, "_expect_dark_room", None) or "?"
+        dt = getattr(self, "_dark_threat", None)
+        if not dt or dt["room"] != key:
+            dt = self._dark_threat = {"room": key, "since": now, "look": 0.0, "said": False}
+        if now - dt["since"] > self.DARK_THREAT_MAX:
+            return False
+        if not dt["said"]:
+            dt["said"] = True
+            self.log("Attacked in the dark — standing to fight it instead of walking on (it would follow)")
+        if now - dt["look"] >= 2.0 and not st.pending:
+            dt["look"] = now
+            self.send("")
+        self.status = "Attacked in the dark — fighting before walking on"
+        return True
+
     def _dark_hold(self, mobs) -> bool:
         """Dan, 12-13: a room that's lit on the map but dark now — a nanati shadow's globe of darkness — has monsters in
         it you can't see. Walking on ran the party past them and dragged them along in piles. Stop: try the light
@@ -12269,6 +12302,8 @@ class Automation:
         now = time.time()
         if v and v.name and v.name not in ("(dark)", "(blind)"):
             self._dark_stretch = False               # we can see again: the next darkness holds afresh
+        if self._dark_threat_hold(v, now):
+            return True
         if not getattr(cfg, "dark_hold", True) or not v or v.name != "(dark)" or st.in_combat:
             if not st.in_combat:
                 self._dark_held = None

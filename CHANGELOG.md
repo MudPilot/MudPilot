@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.274
+- **No more walking away from monsters in the dark.** Walking pitch-black tunnels with no light, a monster that hit
+  you didn't stop the walk: the dark room's monster list was empty, so the next step went out. The monsters followed,
+  more joined on the way, and three or four were hitting at once. Now a monster that attacks you or walks in while
+  you're in the dark stops the walk. You stand and fight it, and the walk goes on once it's been quiet for 5 seconds
+  (at most 40 seconds in one room).
+- Some monster spells arrive with no capital letter ("big gnaj zombie fires a blast of energy at you…"). Those weren't
+  read as a monster at all, so in the dark the monster never went on the room's list. They are now.
+
 ## 0.8.273
 - **Boss kill / respawn times take decimals.** Typing "1.25h" in Set kill time read as 25 hours ago. Decimals now
   count (1.25h = 1h 15m, .5h = 30 minutes), "1:15" means 1h 15m, and a plain number is minutes.
