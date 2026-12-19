@@ -76,6 +76,7 @@ class Exit:
         if self.actions is _NO_ACTIONS or not isinstance(self.actions, list):
             self.actions = list(self.actions)
         self.actions.append(act)
+        EXITS_GEN[0] += 1                      # (croute: a plain exit no longer plain)
 
     @property
     def needs_actions(self) -> int:
@@ -132,6 +133,15 @@ class Exit:
         return cmd.strip().lower() in [c.lower() for c in self.text_commands]
 
 
+EXITS_GEN = [0]         # bumped whenever a room's exits change: croute.py's copy of the map for C rebuilds then
+
+
+def exits_changed():
+    """Call after changing a room's exits dict in place (r.exits[d] = …). Swapping r.exits for a new dict counts
+    by itself (RoomInfo.__setattr__)."""
+    EXITS_GEN[0] += 1
+
+
 @dataclass(**_SLOTS)
 class RoomInfo:
     key: Room
@@ -144,6 +154,11 @@ class RoomInfo:
     mega_hash: str = ""
     exits: dict = field(default_factory=dict)  # dir -> Exit
     delay: int = 0                             # MME lair refill delay (minutes)
+
+    def __setattr__(self, k, v):
+        object.__setattr__(self, k, v)
+        if k == "exits":
+            EXITS_GEN[0] += 1                  # (learned exits, teleports: a new dict — the C route copy rebuilds)
 
 
 ACTION_NOTE_RE = re.compile(r"Action(?:#(\d+))?\s*\[on the (\w+) exit of (?:this room|room (\d+)/(\d+))\]:\s*(.*)", re.I)
@@ -653,6 +668,7 @@ class WorldDB:
                     act = dict(act, at=here)
                 ex.add_action(act)
         self.action_exits = len(notes)
+        exits_changed()
         self._reconcile_key_doors()
         # hidden exits that MME opens with a room command ("say gazmuldduhaz" → remoteaction 1188):
         # the command typed in the room becomes the exit's action
@@ -2952,6 +2968,7 @@ class WorldDB:
                 if (m[0] and not in_goal) or m[1] or m[2]:
                     return False
             return True
+        ok.plain_rules = True                        # (croute: C may apply these plain-exit checks itself)
         return ok
 
     MEMO_SECS = 600
@@ -3008,7 +3025,13 @@ class WorldDB:
         #  leads to; a new exit on the map clears this via forget_routes)
         return not any(g in hit[1] for g in goals)
 
-    def _fail_note(self, fk, best):
+    def _fail_note(self, fk, best, touched=None):
+        if touched is not None:                      # (croute: worked out in C — the same rooms)
+            fl = self.__dict__.setdefault("_fails", {})
+            if len(fl) > 16:
+                fl.clear()
+            fl[fk] = (_time.time(), frozenset(touched))
+            return
         rooms_get = self.rooms.get
         # (planspeed_core: one set comprehension, not an update per room)
         touched = {ex.to for cur in best if (r := rooms_get(cur)) for ex in r.exits.values()}
@@ -3402,6 +3425,39 @@ class WorldDB:
                 fe.pop(k, None)
         walls = {k: u for k, u in (getattr(self, "walls", None) or {}).items() if u > _t.time()}
         failed = ({**walls, **(fe or {})} if walls else fe) or None
+        ok = self._use_fn(passable, level, have, avoid, goals)       # (planspeed_core: can_use, flags read once)
+        res = None
+        from . import croute
+        if croute.lib() is not None:
+            # (12-18: the search loop in C — croute.py; the rules below stay the rules, asked from there)
+            res = croute.search(self, start, goals, passable, max_nodes, avoid, level, have, failed, fk, ok,
+                                self._use_scatter)
+            if res is croute.NOT_HANDLED:
+                res = None
+            elif os.environ.get("MUDPILOT_CROUTE_CHECK") == "1":
+                py = self._search_py(start, goals, passable, max_nodes, avoid, level, have, failed,
+                                     self._use_fn(passable, level, have, avoid, goals))
+                if not croute.same(res, py):
+                    croute.STATS["mismatch"] += 1
+                    croute.note_mismatch(start, goals, res, py)
+                    res = py
+        if res is None:
+            res = self._search_py(start, goals, passable, max_nodes, avoid, level, have, failed, ok)
+            croute.STATS["py"] += 1
+        else:
+            croute.STATS["c"] += 1
+        kind, val = res[0], res[1]
+        if kind == "found":
+            return self._pin(val, start)
+        if kind == "exhausted" and fk is not None:   # (every room it can reach, not cut short by max_nodes)
+            self._fail_note(fk, val, res[2] if len(res) > 2 else None)
+        return None
+
+    def _search_py(self, start, goals, passable, max_nodes, avoid, level, have, failed, ok):
+        """The cheapest-path search itself (Python) → ("found", [Exit…]) | ("exhausted", rooms reached) |
+        ("cutoff", None). croute.py does the same in C and falls back to this."""
+        import heapq
+        import time as _t
         # cheapest path (traps, tolls and spell traps cost extra), ties broken by fewer steps
         prev: dict[Room, tuple] = {start: None}
         best = {start: 0.0}
@@ -3411,7 +3467,6 @@ class WorldDB:
         rs_ = self.__dict__.get("room_spells") or ()
         # (0.8.225 speed: the per-search lookups read once, not once per room or exit)
         exit_cost, push, pop, best_get = self._exit_cost, heapq.heappush, heapq.heappop, best.get
-        ok = self._use_fn(passable, level, have, avoid, goals)       # (planspeed_core: can_use, flags read once)
         hurt_cost, hurt = self.hurt_cost, {}
         rooms_get = self.rooms.get
         casts = (self.item_casts or {}) if have else None
@@ -3430,7 +3485,7 @@ class WorldDB:
                     p, e = prev[node]
                     steps.append(e)
                     node = p
-                return self._pin(list(reversed(steps)), start)
+                return ("found", list(reversed(steps)))
             r = rooms_get(cur)
             if not r:
                 continue
@@ -3484,6 +3539,6 @@ class WorldDB:
                     best[ex.to] = c2
                     prev[ex.to] = (cur, ex)
                     push(q, (c2, ex.to))
-        if not q and fk is not None:                 # (every room it can reach, not cut short by max_nodes)
-            self._fail_note(fk, best)
-        return None
+        if not q:
+            return ("exhausted", best)               # (every room it can reach, not cut short by max_nodes)
+        return ("cutoff", None)

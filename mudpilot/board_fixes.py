@@ -243,6 +243,8 @@ def _add_exits(world, stock_only=False):
         e = r.exits.get(d)
         if e is None:
             e = r.exits[d] = parse_exit(d, f"{to[0]}/{to[1]} {raw}")
+            from .worlddb import exits_changed
+            exits_changed()
         if e is not None and e.to == to and item:
             world.carry_exits[id(e)] = item
 

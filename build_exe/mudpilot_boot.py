@@ -27,6 +27,16 @@ def selftest(out):
         bad += 1
         lines.append("FAIL board: " + traceback.format_exc())
     try:
+        # (0.8.286) the route search's C part: a build without it still plans routes, ~3x slower
+        from mudpilot import croute
+        L = croute.lib()
+        if L is None:
+            raise RuntimeError("no route_core library for this system")
+        lines.append(f"route search: C ({L._name})")
+    except Exception as ex:
+        bad += 1
+        lines.append(f"FAIL route search: {ex!r}")
+    try:
         import keyring
         import keyring.errors
         if sys.platform.startswith("linux"):

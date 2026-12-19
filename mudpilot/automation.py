@@ -4072,7 +4072,8 @@ class Automation:
         if not hasattr(self, "acct"):
             self.acct, self.step_gaps, self._acct_since = {}, [], now
             from . import selfmon
-            selfmon.cpu_pct()                        # (starts the CPU clock for the first "Last 10 min" line)
+            selfmon.cpu_pct()                        # (starts the CPU clocks for the first "Last 10 min" line)
+            selfmon.pc_cpu_pct()
         if st.in_combat:
             b = "fighting"
         elif st.resting or st.meditating:
@@ -4107,7 +4108,10 @@ class Automation:
                 gap += f" · step→room shown median {lag:.1f}s"
             try:
                 from . import selfmon
-                use = selfmon.summary()              # (12-18: CPU and memory — six on one mini PC felt slow)
+                from . import __version__, config as _cfg
+                # (12-18: CPU, memory, window stalls and the PC's own load — six on one mini PC felt slow; a row in
+                #  data\perf.csv too, to compare across updates)
+                use = selfmon.summary(None if getattr(self.s, "_no_log_file", False) else _cfg.DATA_DIR, __version__)
             except Exception:
                 use = ""
             self.log(f"Last 10 min: {parts}{gap}{use}")
@@ -4164,6 +4168,8 @@ class Automation:
             self.log(f"Door help stopped ({ex})")
         if getattr(self, "_wpn_swap_back", None):
             self._weapon_swap_back()
+        if getattr(self, "_taken_off", None):
+            self._rearm_after_taken_off(now)
         rc_ = getattr(self, "_remote_cast", None)
         if rc_ and rc_.get("retry_at") and now >= rc_["retry_at"]:
             rc_["retry_at"], rc_["t"] = None, now
@@ -8531,6 +8537,75 @@ class Automation:
         self._attack_sent_at = 0
         return True
 
+    # ── the game took the weapon off (12-19, Dan: Miserable on omni went Good and the neutral-only blades of balance
+    #    came off on re-entry — "Your blades of balance has been removed." The loop carried on bare-handed through the
+    #    dragon nest, fists can't hurt baby red dragons, and the party went down) ──
+    TAKEN_OFF_RE = re.compile(r"^your (.+?) (?:has|have) been removed[.!]?$", re.I)
+
+    def _taken_off_line(self, text):
+        m = self.TAKEN_OFF_RE.match(text.strip())
+        if not m:
+            return
+        item = re.sub(r"^(?:an?|the) ", "", m.group(1).strip(), flags=re.I)
+        g = self._gear_named(item)
+        if not g or int(g.get("ItemType") or -1) != 1:
+            return                                   # (a weapon only: armour off is the gear modes' business)
+        t = getattr(self, "_taken_off", None) or {"tried": set()}
+        t.update(item=item, t=time.time(), asked=time.time())
+        t["tried"] = set(t["tried"]) | {item.lower()}
+        self._taken_off = t
+        self._inv_stale = True
+        self.log(f"The game took your {item} off (it can't be used by you now — alignment, level or stats?) — "
+                 "checking what's in hand")
+        self.send("i")
+
+    def _rearm_after_taken_off(self, now):
+        """After 'Your <weapon> has been removed.': once the pack is read again, a weapon in hand = done; else wield
+        the best other weapon carried (one at a time, each checked); none left = stop and say so."""
+        t = self._taken_off
+        if getattr(self, "_inv_stale", False):
+            if now - t["asked"] > 8:
+                t["asked"] = now
+                self.send("i")                       # (the listing never came: ask again)
+            return
+        if now - t["asked"] < 1.0 or self.st.in_combat and not self.ready("rearm_combat", 3):
+            return
+        if self._wielded_now():
+            if t.get("trying"):
+                self.log(f"Now fighting with {self._wielded_now()}")
+            self._taken_off = None
+            return
+        from .itemspells import _carried
+        best = None
+        for n in _carried(self.st.carrying):
+            g = self._gear_named(n)
+            if not g or int(g.get("ItemType") or -1) != 1 or n.lower() in t["tried"]:
+                continue
+            k = (int(g.get("Min") or 0) + int(g.get("Max") or 0), int((g.get("abils") or {}).get(28, 0) or 0))
+            if best is None or k > best[0]:
+                best = (k, n)
+        if best and len(t["tried"]) < 5:
+            n = best[1]
+            t["tried"].add(n.lower())
+            t["trying"], t["asked"] = n, now
+            self.log(f"Nothing in your weapon hand — wielding {n}")
+            self.send(f"eq {n}")
+            self._inv_stale = True
+            self.send("i")
+            self._melee_immune = {}                  # (what the fists couldn't hurt, this may)
+            return
+        self._taken_off = None
+        why = (f"No weapon in hand since the game took your {t['item']} off, and nothing else in the pack to wield — "
+               "stopped (fists can't hurt everything; wield one and press Rego)")
+        self.log(why)
+        if self.walking or self.path:
+            self.stop(why)
+        self.s.on_alert(why)
+        try:
+            self.s.notify.send("stop", why)
+        except Exception:
+            pass
+
     def _weapon_swap_back(self):
         """After a swap: your own weapon again once nothing here needs the other one and the fight's over."""
         back = getattr(self, "_wpn_swap_back", None)
@@ -9137,6 +9212,8 @@ class Automation:
         if re.match(r"^you are surrounded by .*\band vanish|^with a sickening lurch, you fall|^you re-appear\b|"
                     r"^you fall (?:down|through)|^the floor (?:gives way|opens)", low):
             self._flung_at = time.time()             # a trap moved us: whoever isn't here got left, not 'behind a door'
+        if low.startswith("your ") and "been removed" in low:
+            self._taken_off_line(text)
         if re.match(r"^you (?:are now wearing|are now holding|have removed|remove) ", low):
             mh = re.match(r"^you are now holding (?:an? |the )?(.+?)\.?$", text.strip(), re.I)
             if mh:

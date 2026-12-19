@@ -5,7 +5,9 @@
 Nuitka compiles mudpilot\\ to machine code (Zig as the C compiler) into a standalone folder with its own Python;
 that becomes app\\<version>\\, with the Zig-built starter (build_exe/starter.c) as MudPilot.exe on top. Out comes
 dist\\MudPilot-<version>.zip — the first install (unzip, run MudPilot.exe) and every update (drop it in Downloads)
-are the same zip. The build venv needs: nuitka, ziglang, and requirements.txt.
+are the same zip. The build venv needs: nuitka, ziglang, and requirements.txt. The route search's C library
+(mudpilot/native/route_core.c) is compiled into app\\<version>\\mudpilot\\native\\ on every system (Zig here, cc on
+Linux / macOS).
 
 Run on Linux (WSL is fine) it makes dist/MudPilot-<version>-linux.zip instead: the same app/<version>/ layout, with
 build_exe/starter.sh as the 'MudPilot' starter on top. Linux needs gcc and patchelf, and a Python with Tk
@@ -79,6 +81,33 @@ def starter(out):
          "-Wl,--subsystem,windows", "starter.c", "starter.rc", "-o", out], cwd=HERE)
 
 
+def native_lib(app_dir):
+    """The route search's C part (mudpilot/native/route_core.c) as this system's library, beside croute.py's
+    compiled self in app/<version>/mudpilot/native/. Built here rather than shipped: one per system. A build that
+    can't compile it stops — MudPilot would still run (the Python search), just slower, so say it out loud."""
+    dest = os.path.join(app_dir, "mudpilot", "native")
+    os.makedirs(dest, exist_ok=True)
+    for n in os.listdir(dest):
+        if n.startswith("route_core."):
+            os.remove(os.path.join(dest, n))     # (only this system's own copy; no source either)
+    src = os.path.join(SRC, "mudpilot", "native", "route_core.c")
+    if WIN:
+        out = os.path.join(dest, "route_core.dll")
+        run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu", "-O2", "-shared", "-s",
+             src, "-o", out], cwd=HERE)
+        for n in os.listdir(dest):
+            if n.lower().endswith((".pdb", ".lib")):
+                os.remove(os.path.join(dest, n))
+    elif MAC:
+        out = os.path.join(dest, "route_core.dylib")
+        run(["cc", "-O2", "-dynamiclib", "-fPIC", src, "-o", out])
+    else:
+        out = os.path.join(dest, "route_core.so")
+        run(["cc", "-O2", "-shared", "-fPIC", "-s", src, "-o", out])
+    if not os.path.isfile(out):
+        raise SystemExit("route_core library didn't build")
+
+
 def main(argv):
     v = version()
     if "--skip-compile" not in argv:
@@ -89,6 +118,7 @@ def main(argv):
     shutil.copytree(built, os.path.join(stage, "app", v))
     with open(os.path.join(stage, "app", v, "version.txt"), "w", encoding="utf-8") as f:
         f.write(v + "\n")
+    native_lib(os.path.join(stage, "app", v))
     starter(os.path.join(stage, "MudPilot.exe"))
     for n in os.listdir(stage):
         if n.lower().endswith((".pdb", ".lib")):

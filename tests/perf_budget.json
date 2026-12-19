@@ -1,0 +1,7 @@
+{
+ "map_mb_paradigm": 77.4,
+ "routes_x_calib": 4.75,
+ "lines_x_calib_per_1000": 7.17,
+ "recorded": "2026-12-18",
+ "note": "tests/test_perf_budget.py \u2014 re-record with MUDPILOT_PERF_RECORD=1 when a change is meant to cost more (or saved a lot)"
+}

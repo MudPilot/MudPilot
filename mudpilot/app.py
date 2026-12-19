@@ -6088,6 +6088,7 @@ Good to know
     STATUS_SECS = 0.2
 
     def _loop(self):
+        t_in = time.monotonic()
         try:
             self.s.poll()
             now_ = time.monotonic()
@@ -6103,6 +6104,8 @@ Good to know
                 _rep.loop_error(ex, self.s.log)
             except Exception:
                 self.add_log(f"Error: {ex!r}")
+        from . import selfmon
+        selfmon.loop_pass(t_in, time.monotonic(), self.s.log)   # (12-18: slowest pass / stalls for the 10-min line)
         self.root.after(50, self._loop)
 
     SCREEN_KEYS = {"Return": b"\r", "KP_Enter": b"\r", "BackSpace": b"\x08", "Tab": b"\t", "Escape": b"\x1b",

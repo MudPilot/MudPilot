@@ -2,6 +2,28 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.286
+- **When the game takes your weapon off, MudPilot wields another one (or stops).** Weapons that need
+  a certain alignment come off by themselves once your alignment changes. A neutral-only weapon came
+  off like that on re-entry ("Your … has been removed."). MudPilot carried on with its loop
+  bare-handed through monsters that fists can't hurt, and the party went down. Now it re-reads your
+  pack and wields the hardest-hitting other weapon you carry. If there's nothing else to wield, it
+  stops the walk and tells you.
+- **Route planning is about 3x faster.** The search that finds the way to a Go to target now runs as
+  compiled C code instead of Python: a long Go to across Paradigm plans in roughly a third of the time,
+  and the stock map is about 3.5x faster. That means less CPU on cheap mini PCs and VMs, and shorter
+  "Calculating route…" waits.
+  - The routes are exactly the same. All the game rules (doors, keys, levels, danger, room spells,
+    teleports) are still the same Python code; only the search loop moved. Before this shipped, 6,600
+    searches over 3,000 routes on both bundled maps were run both ways and every answer matched.
+  - If the C part can't load on your computer, MudPilot quietly uses the Python search as before.
+- **MudPilot now keeps its own performance history** in `perf.csv` in your data folder: CPU, memory,
+  how slow the window got, and how busy and full the whole PC was, every 10 minutes, per character. If
+  things start to bog down after a while, that file shows when and which character. It stays small
+  (old rows are dropped past 512 KB).
+- **A window that freezes for 2 seconds or more is logged** ("Window stalled …"), along with how busy
+  the PC was at the time. At most one such line a minute.
+
 ## 0.8.285
 - **Each MudPilot uses 20-40 MB less memory.** The map now keeps one copy of the text it repeats: room
   names, door descriptions and monster attack lines. Paradigm's map went from about 125 MB to 84 MB per
