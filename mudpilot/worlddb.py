@@ -3225,19 +3225,44 @@ class WorldDB:
         return r
 
     DANGER_DETOUR = 30
+    DANGER_DETOUR_PER_LAIR = 15
 
     def _danger_detour(self, r, c, start, goal, passable, max_nodes, avoid, level, have):
         """Keeping out of a dangerous lair is worth a detour, not any detour: Buddy (Dan, 2026-11-03) set off on
         338 rooms to the Frozen Cavern, 28 rooms away past the skeletal acid beasts on the Dirt Path. The way
-        round wins only while it's at most twice as long and no more than DANGER_DETOUR rooms extra."""
+        round wins only while it's at most twice as long and no more than DANGER_DETOUR rooms extra — or
+        DANGER_DETOUR_PER_LAIR rooms for each dangerous lair it keeps out of, when that's more (12-19, Dan: from the
+        Darkwood Forest towards the Black Fortress at level 23 the party took 445 rooms through 8 green dragon lairs
+        and "got our asses kicked the whole way" — the way round was 487, 42 more, and 30 was the cap)."""
         self._no_chance, self._no_danger = c, False
         try:
             short = self._route(start, goal, passable, max_nodes, avoid, level, have)
         finally:
             self._no_chance = self._no_danger = False
-        if short is not None and len(r) > len(short) + min(self.DANGER_DETOUR, len(short)):
-            return short
+        if short is not None:
+            allow = max(self.DANGER_DETOUR, self.DANGER_DETOUR_PER_LAIR * self._danger_lairs(short, goal))
+            if len(r) > len(short) + min(allow, len(short)):
+                return short
         return r
+
+    def _danger_lairs(self, route, goal) -> int:
+        """How many rooms on this route the danger check calls dangerous (the goal itself doesn't count)."""
+        fn = getattr(self, "danger_fn", None)
+        if fn is None:
+            return 0
+        goals = goal if isinstance(goal, (set, frozenset)) else {goal}
+        hc = self.__dict__.get("_hc")
+        dz = hc.setdefault("_dz", {}) if hc is not None else {}
+        n = 0
+        for to in {ex.to for ex in route} - set(goals):
+            v = dz.get(to)
+            if v is None:
+                try:
+                    v = dz[to] = bool(fn(to))
+                except Exception:
+                    v = False
+            n += bool(v)
+        return n
 
     def dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000,
                  max_dist: int | None = None) -> dict:

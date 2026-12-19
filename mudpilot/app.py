@@ -3230,6 +3230,8 @@ class App:
                     "they save the same walking as a token — solo, or leading a party ('@party sys goto …', then regroup where it lands); where each lands is learned the first time it's "
                     "used").grid(row=44, column=0, columnspan=3, sticky="w")
         self._row(rt, 45, "Goto's", "sys_goto_cmds", kind="entry", width=30, hint="e.g. sil, khaz, rhud, lost")
+        self._check(rt, "sys_goto_escape", "Low HP on such a realm: 'break' and 'sys goto' the first of them instead of "
+                    "hanging up (hangs up if it doesn't get you out)").grid(row=46, column=0, columnspan=3, sticky="w")
         self._check(rt, "hazard_counters", "Rooms that hurt on the way (cold, magma, swamp…): buy a cheap item that stops "
                     "it when the damage is worth it (one you carry comes first)").grid(row=42, column=0, columnspan=3,
                                                                                         sticky="w")

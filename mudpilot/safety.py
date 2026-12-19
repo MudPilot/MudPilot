@@ -412,6 +412,18 @@ class Safety:
                 s.log(f"Back in at {pct:.0f}% HP (under the {thr}% hang-up line) — not hanging up again unless a "
                       "monster shows up; it re-arms once HP is back over the line")
                 return
+        esc = getattr(self, "_escape", None)
+        if esc and not esc.get("done"):
+            now = time.time()
+            if st.room and esc["room"] and tuple(st.room) != tuple(esc["room"]):
+                esc["done"] = True
+                s.log(f"Escaped to {st.room[0]}/{st.room[1]} — rest up, then Rego")
+            elif now - esc["t"] >= self.ESCAPE_WAIT and pct < thr:
+                esc["done"] = True                   # (still in the fight's room: the goto didn't take — hang up)
+                self._hp_armed, self._hp_floor = False, pct
+                return self.hangup(f"HP {st.hp}/{st.max_hp} below {thr}% (the sys goto didn't get us out)")
+            elif now - esc["t"] >= 30:
+                esc["done"] = True
         if pct >= thr:
             if self._hp_armed or self._hp_floor is None or pct >= thr + 3:
                 self._hp_armed, self._hp_floor = True, None
@@ -490,6 +502,44 @@ class Safety:
             if self.cfg.hangup_on_enemy and self.s.players.relationship(nm) == "Enemy":
                 return self.hangup(f"enemy seen: {nm}")
 
+    ESCAPE_WAIT = 4                                  # seconds for a sys goto to take us out before hanging up after all
+
+    def _sys_goto_escape(self, reason) -> bool:
+        """Low HP on a realm with goto's (Settings → Moving → "This realm has goto's"): break off the fight and
+        'sys goto sil' (the first of your goto's) instead of hanging up (Dan, 12-19). True = escaping, don't hang up.
+        Still in the same room a few seconds later (the goto didn't take) = False: hang up after all."""
+        cfg, st = self.cfg, self.s.state
+        if not getattr(cfg, "sys_gotos", False) or not getattr(cfg, "sys_goto_escape", True):
+            return False
+        cmds = [c for c in re.split(r"[,\s]+", getattr(cfg, "sys_goto_cmds", "") or "") if c]
+        if not cmds or not getattr(self.s, "_entered", True) or not self.s.telnet.connected:
+            return False
+        now = time.time()
+        e = getattr(self, "_escape", None)
+        if e and e.get("done") and "didn't get us out" in reason:
+            return False
+        if e and not e.get("done") and now - e["t"] < 30:
+            if st.room and e["room"] and tuple(st.room) != tuple(e["room"]):
+                return True                          # (out already: whatever's still falling, it's not this room)
+            if now - e["t"] < self.ESCAPE_WAIT:
+                return True                          # (give the goto a moment to land)
+            self.s.log(f"The sys goto didn't get us out — hanging up after all")
+            return False
+        self._escape = {"t": now, "room": tuple(st.room) if st.room else None}
+        where = cmds[0]
+        self.s.log(f"LOW HP — {reason}: breaking off the fight and 'sys goto {where}' instead of hanging up")
+        if hasattr(self.s, "timeline"):
+            self.s.timeline.event("escape", reason)
+        self.s.on_alert(f"Escaped with sys goto {where}: {reason}")
+        self.s.notify.send("hangup", f"Escaped (sys goto {where}) instead of hanging up: {reason}")
+        try:
+            self.s.bot.stop(f"Escaped by sys goto {where} ({reason}) — rest up, then Rego")
+        except Exception:
+            pass
+        self.s.send("break")
+        self.s.send(f"sys goto {where}")
+        return True
+
     def hangup(self, reason: str, manual: bool = False):
         cfg = self.cfg
         hands = bool(getattr(cfg, "hands_off", False))
@@ -505,6 +555,8 @@ class Safety:
                 self.s.on_alert(f"{sw} is on — NOT hanging up: {reason}")
                 self.s.notify.send("hangup", f"{sw} on — stayed in: {reason}")
             self._pvp_hang = None
+            return None
+        if reason.startswith("HP") and not manual and self._sys_goto_escape(reason):
             return None
         self.last_reason = reason
         self.s.log(f"HANGING UP — {reason}")

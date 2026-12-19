@@ -2,6 +2,11 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.289
+
+- **Go to walks round a run of dangerous lairs.** A way round used to win only if it was at most 30 rooms longer, so a party at level 23 going from the Darkwood Forest towards the Black Fortress took 445 rooms through eight green dragon lairs rather than a 487-room way with none. Each dangerous lair the way round avoids now earns it 15 more rooms, up to twice the length of the short way.
+- **Low HP on a realm with goto's: escape instead of hanging up.** If "This realm has goto's" is on (Settings → Moving), low HP now sends `break` and then `sys goto` the first goto in your list (for example `sys goto sil`) instead of hanging up. If you're still in the same room a few seconds later, it hangs up as before. Turn it off with the new "Low HP on such a realm…" box under the goto's.
+
 ## 0.8.288
 - **No more healing yourself over and over when you're already full.** If your max HP dropped since
   the last `st` (a drained stat, for example), MudPilot still counted against the old, higher max, so

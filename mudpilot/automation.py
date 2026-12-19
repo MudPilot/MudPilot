@@ -1925,7 +1925,7 @@ class Automation:
                 return
             bad = [x for x in bad if x not in dark] or bad
             est, n, worst = self.lair_danger(bad[0])
-            self.log(f"Go to: careful — the only way goes through {len(bad)} dangerous lair(s), e.g. "
+            self.log(f"Go to: careful — this way goes through {len(bad)} dangerous lair(s), e.g. "
                      f"{w.room(bad[0]).name} {bad[0][0]}/{bad[0][1]} (up to {n} {worst['name'] if worst else '?'}, "
                      f"~{est:.0f} damage to you)")
 
