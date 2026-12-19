@@ -307,6 +307,15 @@ class GameState:
         if v:
             self._need_refresh_at = time.time()
 
+    @property
+    def my_name(self) -> str:
+        """Your character's name (Session hands it over: name_fn → settings.my_name). '' until known."""
+        f = getattr(self, "name_fn", None)
+        try:
+            return (f() if f else "") or ""
+        except Exception:
+            return ""
+
     def __init__(self, world: WorldDB, log=None):
         self.world = world
         self.log = log or (lambda *a: None)
@@ -919,6 +928,13 @@ class GameState:
                                               "hp": int(m.group(4)), "rank": m.group(7) or "", "t": time.time(),
                                               "flags": m.group(6) or ""}
                     self.party_seq += 1
+                    me = ((getattr(self, "my_name", "") or "").split() or [""])[0].lower()
+                    if me and m.group(1).lower() == me and int(m.group(4)) >= 100 and 0 < self.hp < self.max_hp:
+                        # (12-19, Dan: Dimebag cast minor healing on itself every few seconds at [H:100%] — its max
+                        #  HP had dropped from 245 (the last 'st') to 220, so 220/245 read as 89.8%, under the 90%
+                        #  heal line. The game's own 100% is the truth: full is what we have now, until 'st' says else)
+                        self.max_hp = self.hp
+                        self.max_hp_lowered = time.time()
             elif not text.strip() or PROMPT_RE.search(text) or not text.startswith(" "):
                 self._party_reading = False                # one odd row doesn't end the list; a blank line does
 

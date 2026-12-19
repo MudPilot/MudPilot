@@ -60,6 +60,7 @@ class Session:
         self.state = GameState(self.world)
         self.state.on_learn = [self.learn_exit]
         self.state.member_max_hp = self._member_max_hp
+        self.state.name_fn = lambda: self.settings.my_name   # (par: which row is you)
         from .recorder import Recorder
         self.recorder = Recorder(self)
         from collections import deque

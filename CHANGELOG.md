@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.288
+- **No more healing yourself over and over when you're already full.** If your max HP dropped since
+  the last `st` (a drained stat, for example), MudPilot still counted against the old, higher max, so
+  "full" looked like 89%. A priest with a 90% heal line then cast minor healing on itself every few
+  seconds: each cast healed nothing and broke its meditation. Now, when `par` shows you at 100%, what
+  you have is taken as your full HP until the next `st` says otherwise.
+
 ## 0.8.287
 - **The weapon MudPilot grabs after the game takes yours off is now a better pick.** It used to go for
   the biggest damage number. Now it first looks for weapons magical enough to hurt the monsters in the
