@@ -681,6 +681,22 @@ class Safety:
         pr["looked"] = True
         return bool(self.hangup("HP: back in to a room too dark to see — the monsters may still be there") or True)
 
+    def _peaceful(self, rec) -> bool:
+        """A townsfolk NPC that won't start a fight: good or neutral alignment, not one you marked Enemy (12-19, Dan:
+        back in after a low-HP hang-up at the Temple Healer — 'wounded messenger, healer still here' hung up again).
+        An unknown monster is never peaceful."""
+        if not rec or rec.get("align") is None:
+            return False
+        bot = getattr(self.s, "bot", None)
+        try:
+            from .gamerules import eff
+            if eff(self.cfg, "monster_attitude").get((rec.get("name") or "").lower()) == "enemy":
+                return False
+            al = int(rec.get("align") or 0)
+            return bool(bot) and (al in bot.GOOD_ALIGNS or al in bot.NEUTRAL_ALIGNS)
+        except Exception:
+            return False
+
     def _party_relog_look(self, state) -> bool:
         """Back in after a party low-HP hang-up: the first room display decides — monsters still here: out again."""
         pr = getattr(self, "_party_relog", None)
@@ -690,7 +706,8 @@ class Safety:
         # (0.8.225, #9: not monsters on your ignore list — any other one can still hurt you)
         ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
         mobs = [sh for sh, rec in (state.view.monsters or [])
-                if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign]
+                if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign
+                and not self._peaceful(rec)]
         if mobs:
             return bool(self.hangup(f"HP: {', '.join(mobs[:3])} still here after the relog") or True)
         pr["clear"] = True                       # (0.8.224.2, review: kept — a clear room isn't a new bout; only

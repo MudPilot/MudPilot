@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.294
+
+- **Back in after a low-HP hang-up: townsfolk don't count.** After hanging up at low HP in a party, MudPilot logs back in and hangs up again if monsters are still in the room. That check counted friendly townsfolk too, so a healer and a wounded messenger at the Temple Healer hung it up a second time. Good and neutral NPCs no longer count unless you've marked them Enemy. An unknown monster still counts.
+
 ## 0.8.293
 
 - **A warning before you hide items in a room MudPilot isn't sure of.** If you type `hide <item>` where MudPilot can't tell which room you're in, it holds the command once and says why. That covers rooms with exact look-alikes on a board with no room-number command (one stretch of hills has 33 identical rooms), or more than one possible room. Type it again within 20 seconds to hide it there anyway. Plain `hide` (hiding yourself) and MudPilot's own stashing are never held.

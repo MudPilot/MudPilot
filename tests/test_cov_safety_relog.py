@@ -86,6 +86,17 @@ check("third time: offline for good", sf._party_relog is None and s.hold_realm a
       and sf.hung_up_until == float("inf"))
 check("say why in the log", any("staying offline" in l for l in logs))
 
+# ---- (12-19) back in at the Temple Healer: the healer and a wounded messenger (good townsfolk) aren't a threat
+s.telnet.connected = True
+sf._party_relog = {"n": 1, "t": time.time(), "looked": False}
+g.view = RoomView("Temple Healer", {"N"}, monsters=[("wounded messenger", {"name": "wounded messenger", "align": 4}),
+                                                    ("healer", {"name": "healer", "align": 4})])
+check("good townsfolk only: stays in", not sf._party_relog_look(g) and s.telnet.connected)
+sf._party_relog["looked"] = False
+g.view = RoomView("Temple Healer", {"N"}, monsters=[("healer", {"name": "healer", "align": 4}),
+                                                    ("orc", {"name": "orc", "align": 2})])
+check("…an evil monster with them: out again", sf._party_relog_look(g))
+
 # ---- an old bout (10+ min) starts over
 s.telnet.connected = True
 sf._party_relog = {"n": 2, "t": time.time() - 700, "looked": True}
