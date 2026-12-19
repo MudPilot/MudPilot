@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.285
+- **Each MudPilot uses 20-40 MB less memory.** The map now keeps one copy of the text it repeats: room
+  names, door descriptions and monster attack lines. Paradigm's map went from about 125 MB to 84 MB per
+  copy, and the stock map from 68 MB to 46 MB. With several characters on one PC that adds up: six
+  copies free about 200 MB.
+  - Nothing about the map changed. Every room, exit and door is the same, and a check of 3,000 routes
+    across both bundled maps gave identical results before and after. Route planning is about 10%
+    faster as a side effect.
+- **A minimized MudPilot uses about a third less CPU.** A window nobody can see no longer redraws its
+  map, spell table, status bar and labels. It catches up the moment you bring it back. The game is
+  still read and played at full speed the whole time. If you run several characters, minimize the
+  ones you're not watching: a window that's only covered by another one still draws.
+  - The map and the spell table also wait while you're on another tab.
+- **The "Last 10 min" log line now shows CPU and memory**, for example "CPU 14% of a core, memory
+  260 MB". It shows which character costs what, and whether memory creeps up over a long run.
+
 ## 0.8.284
 - **Min monsters no longer walks a party past monsters that can hold or knock someone down.** With
   Min monsters at 3, a party walked straight past single wraith spiders and gnaj golems. One member

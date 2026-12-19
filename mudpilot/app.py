@@ -4200,6 +4200,7 @@ Good to know
     def _after_board_change(self):
         self._sp_key = None
         self._map_seq = -1
+        self._sp_seq = None
         self.refresh_paths()
         self.refresh_bosses()
         self.map.redraw()
@@ -5514,6 +5515,11 @@ Good to know
     def _see_end(self):
         if not getattr(self, "_see_pending", False):
             return                       # you scrolled in the meantime: stay where you are
+        try:
+            if not self.root.winfo_viewable():
+                return                   # (minimized: done when it's shown again — _refresh_shown)
+        except tk.TclError:
+            pass
         self._see_pending = False
         try:
             self.term.see("end")
@@ -6374,11 +6380,33 @@ Good to know
 
     def _refresh_status(self):
         self._update_title()
+        self._afk_tick()
+        try:
+            shown = bool(self.root.winfo_viewable())
+        except tk.TclError:
+            shown = True
+        if shown:
+            self._refresh_shown()
+        st = self.s.state
+        if st.view_seq != self._map_seq:
+            self._refresh_views(st)
+        now = time.time()
+        if now - getattr(self, "_slow_t", 0) > 1:
+            self._slow_t = now
+            self._refresh_stats()
+            self.refresh_buffs()
+            self.refresh_bosses()
+            self.refresh_events()
+
+    def _refresh_shown(self):
+        """The window's labels and status bar — only while it's on screen (12-18, CPU: a minimized window
+        relabelled itself 5x a second, and worked out the room's attackable monsters just for the count)."""
+        if getattr(self, "_see_pending", False):
+            self._see_end()                  # (scrolling to the newest line waited while minimized)
         try:
             self._refresh_statusbar()
         except (tk.TclError, AttributeError):
             pass
-        self._afk_tick()
         st, bot = self.s.state, self.s.bot
         _setw(self.lbl_room, text=f"Room: {st.room_label}")
         if st.max_hp:
@@ -6396,22 +6424,35 @@ Good to know
         if getattr(self, "_pct_labels", None) and time.time() - getattr(self, "_pct_at", 0) > 2:
             self._pct_at = time.time()
             self._pct_refresh()
-        if st.view_seq != self._map_seq:
-            self._map_seq = st.view_seq
-            self.map.redraw()
-            for m in list(self.extra_maps):
-                try:
+
+    def _refresh_views(self, st):
+        """The maps and the spell table, once per room seen. (12-18, CPU: six MudPilots on the mini PC, one window in
+        front. One nobody can see — another tab, a minimized window — waits until it's shown; the next refresh
+        draws it then.)"""
+        seq, waiting = st.view_seq, False
+        for m in [self.map] + list(self.extra_maps):
+            try:
+                if getattr(m, "_drawn_seq", None) == seq:
+                    continue
+                if m.winfo_viewable():
+                    m._drawn_seq = seq
                     m.redraw()
-                except tk.TclError:
+                else:
+                    waiting = True
+            except tk.TclError:
+                if m is not self.map and m in self.extra_maps:
                     self.extra_maps.remove(m)
-            self.refresh_spell_table()
-        now = time.time()
-        if now - getattr(self, "_slow_t", 0) > 1:
-            self._slow_t = now
-            self._refresh_stats()
-            self.refresh_buffs()
-            self.refresh_bosses()
-            self.refresh_events()
+        try:
+            if getattr(self, "_sp_seq", None) != seq:
+                if self.sp_tree.winfo_viewable():
+                    self._sp_seq = seq
+                    self.refresh_spell_table()
+                else:
+                    waiting = True
+        except tk.TclError:
+            pass
+        if not waiting:
+            self._map_seq = seq
 
     def _refresh_stats(self):
         alive = []

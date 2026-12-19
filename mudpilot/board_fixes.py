@@ -59,7 +59,7 @@ def _door_actions(world):
         if e is None or e.kind != "door":
             continue
         if not e.actions:
-            e.actions.append({"n": 1})
+            e.add_action({"n": 1})
         for a in e.actions:
             a.update({"cmds": list(cmds), "item": item, "room_cmd": True, "tries": tries})
 

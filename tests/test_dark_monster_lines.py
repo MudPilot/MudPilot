@@ -100,12 +100,14 @@ check(f"'The nanati sorceress claws Tommy' with 'big nanati sorceress' listed: b
 s5, st5, sent5 = mk()
 s5.state.candidates = [(15, 252)]
 rx(s5, "\r\nThe room is pitch black - you can't see anything\r\n" + P)
-rx(s5, "Dimebag casts minor healing on Tommy!\r\n" + P + "Lexia casts fireball at you for 30 damage!\r\n" + P +
-   "Tommy punches nanati sorceress for 12 damage!\r\n" + P)
-check(f"a member's heal / a player's spell / our own hit put nothing on the list: {names(s5)}", names(s5) == [])
+rx(s5, "Dimebag casts minor healing on Tommy!\r\n" + P + "Lexia casts fireball at you for 30 damage!\r\n" + P)
+check(f"a member's heal / a player's spell put nothing on the list: {names(s5)}", names(s5) == [])
+# (0.8.280, Dan: "attack a monster in a dark room if it sees the party engage" — a member's hit now adds it)
+rx(s5, "Tommy punches nanati sorceress for 12 damage!\r\n" + P)
+check(f"a member hitting it in the dark puts it on the list: {names(s5)}", names(s5) == ["nanati sorceress"])
 rx(s5, "The big nanati sorceress swipes at you with its claws!\r\n" + P)
 rx(s5, "You don't see big nanati sorceress here!\r\n" + P)
-check(f"'You don't see X here' still takes it off in the dark: {names(s5)}", names(s5) == [])
+check(f"'You don't see X here' still takes it off in the dark: {names(s5)}", names(s5) == ["nanati sorceress"])
 s6, st6, sent6 = mk()
 s6.state.candidates = [(15, 252)]
 s6.state.note_command("")

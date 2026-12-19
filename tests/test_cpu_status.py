@@ -8,7 +8,7 @@ os.environ.setdefault("MUDPILOT_DEFAULT_BOARD", "Main")
 from mudpilot import config
 ok = True
 def check(n, c):
-    global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)
+    global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n, flush=True)
 import tkinter as tk
 from mudpilot import app as A
 A.App.ask_board_first_run = lambda self: None
@@ -30,7 +30,24 @@ check(f"nothing new: no widget reconfigured ({n[0]})", n[0] <= 1)
 tk.Misc.configure = tk.Misc.config = real
 app.s.state.lag = 3.3
 app._refresh_status()
-check("something new still shows", app.sb_lag.cget("text") == "3.3")
+check(f"minimized / hidden: the labels wait ({app.sb_lag.cget('text')!r})", app.sb_lag.cget("text") != "3.3")
+# (12-18: a window nobody can see isn't relabelled; shown again, it catches up on the next refresh)
+app.s.state.view_seq += 1
+drawn = []
+app.map.redraw = lambda: drawn.append(1)
+app._refresh_status()
+check(f"hidden: the map isn't redrawn ({len(drawn)})", not drawn)
+root.deiconify(); root.update()
+app._refresh_status()
+check("shown: something new shows", app.sb_lag.cget("text") == "3.3")
+nb = getattr(app, "nb", None)
+try:
+    app.map.winfo_toplevel().update()
+    viewable = app.map.winfo_viewable()
+except Exception:
+    viewable = False
+check(f"shown: the map catches up if its tab is open (viewable={viewable}, drawn={len(drawn)})",
+      bool(drawn) == bool(viewable))
 polls, shows = [0], [0]
 app.s.poll = lambda: polls.__setitem__(0, polls[0] + 1)
 rs = app._refresh_status
@@ -41,5 +58,6 @@ while time.monotonic() - t0 < 1.0:
     app._loop(); time.sleep(0.05)
 check(f"the game is read every pass ({polls[0]}), the display ~5x a second ({shows[0]})",
       polls[0] >= 15 and 3 <= shows[0] <= 7)
-print("ALL PASS" if ok else "SOME FAILED")
+print("ALL PASS" if ok else "SOME FAILED", flush=True)
+sys.stdout.flush()
 os._exit(0 if ok else 1)

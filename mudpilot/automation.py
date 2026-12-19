@@ -4071,6 +4071,8 @@ class Automation:
             return
         if not hasattr(self, "acct"):
             self.acct, self.step_gaps, self._acct_since = {}, [], now
+            from . import selfmon
+            selfmon.cpu_pct()                        # (starts the CPU clock for the first "Last 10 min" line)
         if st.in_combat:
             b = "fighting"
         elif st.resting or st.meditating:
@@ -4103,7 +4105,12 @@ class Automation:
             lag = lags[len(lags) // 2] if len(lags) >= 5 else None
             if lag is not None:
                 gap += f" · step→room shown median {lag:.1f}s"
-            self.log(f"Last 10 min: {parts}{gap}")
+            try:
+                from . import selfmon
+                use = selfmon.summary()              # (12-18: CPU and memory — six on one mini PC felt slow)
+            except Exception:
+                use = ""
+            self.log(f"Last 10 min: {parts}{gap}{use}")
             self._lag_hint(lag, now)
             self.acct_summary = f"{parts}{gap}"
             self.rest_share = self.acct.get("resting", 0) / tot      # (0.8.228: the spell tuner weighs mana by it)

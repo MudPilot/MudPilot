@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time as _time
 from collections import deque
@@ -46,7 +47,13 @@ def norm_dir(word: str) -> str | None:
     return WORD_DIRS.get(word.strip().lower())
 
 
-@dataclass
+# (12-18, memory: six MudPilots on an 8 GB mini PC, the map ~120 MB of each. Slots drop the per-object __dict__ of
+#  ~200k rooms and exits; Python before 3.10 just doesn't get the saving)
+_SLOTS = {"slots": True} if sys.version_info >= (3, 10) else {}
+_NO_ACTIONS = ()        # shared by every exit without actions (most of them); add_action() gives it its own list
+
+
+@dataclass(**_SLOTS)
 class Exit:
     dir: str
     to: Room
@@ -54,13 +61,21 @@ class Exit:
     visible: bool       # shows in "Obvious exits"
     door: bool          # a door/gate (affects MegaMUD hash)
     kind: str           # normal|door|key|item|toll|hidden|text|action|trap|cast|restricted|other
-    actions: list = field(default_factory=list)   # what to type to open a hidden exit: [{"n", "cmds", "item"}]
-    # set on the few exits that have them (room commands, teleports, item casts, random drops); the rest read these
-    # class defaults — much cheaper in a route search than a getattr that misses (planspeed_core, 2026-12-01)
-    req = None
-    chance = False
-    item_cast = None
-    scatter = None
+    actions: list = _NO_ACTIONS   # what to type to open a hidden exit: [{"n", "cmds", "item"}] — use add_action()
+    # set on the few exits that have them (room commands, teleports, item casts, random drops); the rest keep these
+    # defaults — much cheaper in a route search than a getattr that misses (planspeed_core, 2026-12-01). Not
+    # compared or shown: they were plain attributes before, outside the dataclass's == and repr
+    req: object = field(default=None, compare=False, repr=False)
+    chance: bool = field(default=False, compare=False, repr=False)
+    item_cast: object = field(default=None, compare=False, repr=False)
+    scatter: object = field(default=None, compare=False, repr=False)
+    _moves: object = field(default=None, compare=False, repr=False)     # _cast_moves_you's answer
+    _spends: object = field(default=None, compare=False, repr=False)    # spends_item's answer
+
+    def add_action(self, act):
+        if self.actions is _NO_ACTIONS or not isinstance(self.actions, list):
+            self.actions = list(self.actions)
+        self.actions.append(act)
 
     @property
     def needs_actions(self) -> int:
@@ -117,7 +132,7 @@ class Exit:
         return cmd.strip().lower() in [c.lower() for c in self.text_commands]
 
 
-@dataclass
+@dataclass(**_SLOTS)
 class RoomInfo:
     key: Room
     name: str
@@ -147,6 +162,19 @@ def parse_action_note(raw):
     text = re.sub(r"\(Item:\s*\d+\)", "", text)
     cmds = [c.strip() for c in text.split(",") if c.strip()]
     return d, room, {"n": int(m.group(1) or 1), "cmds": cmds, "item": int(mi.group(1)) if mi else None}
+
+
+def _share(o, one: dict):
+    """The same data with one copy of each repeated string (a dict's keys, 'slashes you', 'None'…) — the JSON in
+    the map file gives every monster, spell and item its own (12-18, memory: ~11 MB of the Paradigm map).
+    Dicts and lists stay their own objects, so changing one never changes another."""
+    if isinstance(o, dict):
+        return {(one.setdefault(k, k) if isinstance(k, str) else k): _share(v, one) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_share(v, one) for v in o]
+    if isinstance(o, str):
+        return one.setdefault(o, o)
+    return o
 
 
 def parse_exit(dir_: str, raw) -> Exit | None:
@@ -565,18 +593,29 @@ class WorldDB:
 
     def _load(self, con):
         self.rooms.clear(); self.by_name.clear(); self.by_hash.clear()
+        # (12-18, memory: SQLite hands back a new string for every row — 57k rooms share ~4k names, a few lair
+        #  lists, ~19k hashes, and the exits a handful of directions and door texts. One copy of each)
+        one = {}
+        one_ = one.setdefault
         for mp, rm, name, light, shop, npc, lair, placed, mh in con.execute("SELECT * FROM rooms"):
             key = (mp, rm)
             # (0.8.201, walk check: 14 map-17 Mausoleum rooms are padded with spaces in MME — the game's line is
             #  stripped, so they never matched and the tracker put us in a look-alike)
-            name = (name or "").strip()
+            name = one_((name or "").strip(), (name or "").strip())
+            if isinstance(lair, str):
+                lair = one_(lair, lair)
+            if isinstance(placed, str):
+                placed = one_(placed, placed)
+            if isinstance(mh, str):
+                mh = one_(mh, mh)
             self.rooms[key] = RoomInfo(key, name, light, shop, npc, lair, placed, mh)
             self.by_name.setdefault(name.lower(), []).append(key)
             self.by_hash.setdefault(mh, []).append(key)
         self.room_spells, self.negates = {}, {}
         try:
             for mp, rm, sp in con.execute("SELECT * FROM room_spell"):
-                self.room_spells[(mp, rm)] = int(sp)
+                r_ = self.rooms.get((mp, rm))
+                self.room_spells[r_.key if r_ is not None else (mp, rm)] = int(sp)
             for it, js in con.execute("SELECT * FROM item_negate"):
                 for spn in json.loads(js or "[]"):
                     self.negates.setdefault(int(spn), []).append(int(it))
@@ -594,6 +633,12 @@ class WorldDB:
             r = self.rooms.get((mp, rm))
             ex = parse_exit(d, raw)
             if r and ex:
+                d = one_(d, d)
+                ex.dir = one_(ex.dir, ex.dir)
+                ex.etype = one_(ex.etype, ex.etype)
+                to = self.rooms.get(ex.to)
+                if to is not None:
+                    ex.to = to.key                   # the room's own key tuple, not a copy per exit
                 r.exits[d] = ex
             elif r:
                 an = parse_action_note(raw)
@@ -606,7 +651,7 @@ class WorldDB:
                 if room and room != here:
                     # done somewhere else: 'push block' in 12/1808 opens the N exit of 12/1811
                     act = dict(act, at=here)
-                ex.actions.append(act)
+                ex.add_action(act)
         self.action_exits = len(notes)
         self._reconcile_key_doors()
         # hidden exits that MME opens with a room command ("say gazmuldduhaz" → remoteaction 1188):
@@ -636,7 +681,7 @@ class WorldDB:
                 continue
             for ex in r.exits.values():
                 if ex.kind == "hidden" and not ex.actions and ex.needs_actions:
-                    ex.actions.append({"n": 1, "cmds": triggers, "item": None, "room_cmd": True})
+                    ex.add_action({"n": 1, "cmds": triggers, "item": None, "room_cmd": True})
                     self.action_exits += 1
         try:
             self.version = con.execute("PRAGMA user_version").fetchone()[0]
@@ -664,7 +709,7 @@ class WorldDB:
                                   "limit": glimit}        # MME GameLimit: at most this many in the realm at once
             if atk:
                 try:
-                    self.monsters[num]["attack_data"] = json.loads(atk)
+                    self.monsters[num]["attack_data"] = _share(json.loads(atk), one)
                     if "mtype" in self.monsters[num]["attack_data"]:
                         self.monsters[num]["type"] = self.monsters[num]["attack_data"]["mtype"]
                 except ValueError:
@@ -672,7 +717,7 @@ class WorldDB:
         self.spells = {}
         try:
             for num, data in con.execute("SELECT * FROM spells"):
-                self.spells[num] = json.loads(data)
+                self.spells[num] = _share(json.loads(data), one)
         except sqlite3.Error:
             pass
         self._load_textblocks(con)
@@ -681,14 +726,14 @@ class WorldDB:
         self.gear, self.classes, self.races, self.shops = {}, {}, {}, {}
         try:
             for num, data in con.execute("SELECT * FROM gear"):
-                d = json.loads(data)
+                d = _share(json.loads(data), one)
                 d["abils"] = {int(k): v for k, v in d.get("abils", {}).items()}
                 d["num"] = num
                 self.gear[num] = d
             for num, data in con.execute("SELECT * FROM classes"):
-                self.classes[num] = json.loads(data)
+                self.classes[num] = _share(json.loads(data), one)
             for num, data in con.execute("SELECT * FROM races"):
-                self.races[num] = json.loads(data)
+                self.races[num] = _share(json.loads(data), one)
             for num, name, rms in con.execute("SELECT * FROM shops"):
                 self.shops[num] = {"name": name, "rooms": [tuple(r) for r in json.loads(rms or "[]")]}
             try:
@@ -1801,7 +1846,7 @@ class WorldDB:
                     (ex.kind == "door" and d and not ex.actions):
                 # (a door the room's command unlocks: 'turn stand' in the Golden Spire library opens the north
                 # door — 1000 picklocks/strength, so bashing it never works)
-                ex.actions.append({"n": 1, "cmds": list(cmds), "item": items[0] if items else None, "room_cmd": True})
+                ex.add_action({"n": 1, "cmds": list(cmds), "item": items[0] if items else None, "room_cmd": True})
                 self.action_exits += 1
 
     SCATTER_COST = 8                     # a random drop: worth it only when there's no plain way

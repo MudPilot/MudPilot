@@ -150,8 +150,18 @@ def spell_blocked(sp: dict, mon: dict) -> str:
     return ""
 
 
+_ATK_MEMO = {}          # id(spell dict) → (the dict, answer): asked ~1000x a second in a fight (12-18, CPU profile)
+
+
 def is_attack_spell(sp: dict) -> bool:
-    return any(a in (ABIL_DAMAGE, ABIL_DRAIN, ABIL_DMG_MR) for a, _ in (tuple(x) for x in sp.get("abils", [])))
+    c = _ATK_MEMO.get(id(sp))
+    if c is not None and c[0] is sp and c[1] is sp.get("abils"):
+        return c[2]                      # (the same dict, its abils list not swapped: the same answer)
+    v = any(a in (ABIL_DAMAGE, ABIL_DRAIN, ABIL_DMG_MR) for a, _ in (tuple(x) for x in sp.get("abils", [])))
+    if len(_ATK_MEMO) > 4096:
+        _ATK_MEMO.clear()                # (spell dicts made on the fly mustn't pile up)
+    _ATK_MEMO[id(sp)] = (sp, sp.get("abils"), v)
+    return v
 
 
 class SpellBook:
