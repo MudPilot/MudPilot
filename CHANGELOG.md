@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.291
+
+- **Long says reach the convo box.** The game wraps a long `say` (yours or anyone's) onto two or three lines, and the convo box only took a say whose closing quote was on the first line, so long ones never showed up. The wrapped lines are now joined back into one entry. Yells and broadcasts get the same fix.
+
 ## 0.8.290
 
 - **A party member grabbing the key you went for.** A Go to that fetches keys first (for example cross, runed and skull keys for a locked temple) asks the party for each key before going after it. If a member then picked up the drop before your `get`, the errand never noticed and stood there checking your own pack. Now "<member> picks up <the key>" gets them asked to hand it over right away, and a key further down the list is asked for again when its turn comes.

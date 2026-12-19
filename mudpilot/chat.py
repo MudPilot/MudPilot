@@ -127,8 +127,32 @@ class ChatLog:
 
     LOCATION_RE = re.compile(r"^Location:\s+(\d+)\s*,\s*(\d+)\s*$")
 
+    # a long say / yell / broadcast wraps: 'You say "it gets repaired automatically usually within an hour if its a
+    # clear' then 'bug"' on the next line (12-19, Dan: half his talk on Omni never reached the convo box)
+    OPEN_QUOTE_RE = re.compile(r'^(?:You say|\w+ says(?: \([^)]+\))?|Broadcast from \w+|\w+ yells|From \w+ \(Yelling\):) "')
+    WRAP_LINES = 6
+
     def feed(self, text: str):
         t = text.strip()
+        part = getattr(self, "_partial", None)
+        if part is not None:
+            if t.startswith("[HP=") or not t or len(part) >= self.WRAP_LINES:
+                self._partial = None
+                self._feed_one(" ".join(part) + '"')          # (cut off: keep what we have)
+                if not t:
+                    return True
+            else:
+                part.append(t)
+                if t.endswith('"'):
+                    self._partial = None
+                    return self._feed_one(" ".join(part))
+                return True
+        if self.OPEN_QUOTE_RE.match(t) and not t.endswith('"') and len(t) >= 60:
+            self._partial = [t]
+            return True
+        return self._feed_one(t)
+
+    def _feed_one(self, t: str):
         m = self.LOCATION_RE.match(t)           # 'pro' on Paradigm: show the room number where it won't scroll away
         if m:
             key = (int(m.group(1)), int(m.group(2)))
