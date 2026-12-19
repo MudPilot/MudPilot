@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.292
+
+- **The Black Ice Cavern book now works.** In the Tower bedroom (10/235) you get to the Black Ice Cavern by reading the red book on the nightstand. The map also has a book you can carry, so MudPilot looked for one in your pack, found none, and stopped with "no book left" before it ever typed `read book`. A room command that names something that is part of the room no longer needs one in your pack. Commands that use up a carried item, like the levitation potion at the waterfall, are still checked.
+
+## 0.8.292
+
+- **The phone stays paired.** The phone page kept its key in the browser's own storage, and phone browsers wipe that from sites you haven't opened for a week or so (iPhone Safari after 7 days), so you had to pair again. Pairing now also sets a long-lasting cookie that's renewed every time you open the page. It covers every MudPilot on the PC, and "Forget all phones" still cancels it.
+- **Phone page without pairing (optional).** New box in Settings → Phone alerts: "No pairing". Any device on your Headscale/Tailscale network, or the PC itself, gets in without a code. It's off by default; a plain home-network address still has to pair.
+
 ## 0.8.291
 
 - **Long says reach the convo box.** The game wraps a long `say` (yours or anyone's) onto two or three lines, and the convo box only took a say whose closing quote was on the first line, so long ones never showed up. The wrapped lines are now joined back into one entry. Yells and broadcasts get the same fix.

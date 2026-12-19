@@ -869,7 +869,14 @@ $("fplus").addEventListener("click", () => setFont(fsize + 1));
 $("back").addEventListener("click", () => { PEER = ""; show("list"); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && view !== "pick") show(view); });
 
-show(KEY ? (view === "char" ? "char" : "list") : "pair");
+if (KEY) show(view === "char" ? "char" : "list");
+else {
+  // (12-19) the phone's browser wiped this page's storage (unused for a week or so): the key cookie MudPilot set when
+  // you paired is still there, and it's good for every MudPilot on this PC
+  fetch("/api/peers", { cache: "no-store", headers: { "X-MudPilot-Key": "" } })
+    .then((r) => show(r.ok ? (view === "char" ? "char" : "list") : "pair"))
+    .catch(() => show("pair"));
+}
 '''
 
 MANIFEST = r'''{"name":"MudPilot","short_name":"MudPilot","start_url":"/","display":"standalone",

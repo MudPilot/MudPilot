@@ -778,6 +778,7 @@ class WorldDB:
         self.items = {num: {"num": num, "name": nm, "price": pr, "currency": cu, "encum": en, "gettable": g}
                       for num, nm, pr, cu, en, g in con.execute("SELECT * FROM items")}
         self.item_names = {i["name"].lower(): i for i in self.items.values() if i["name"]}
+        self.__dict__.pop("_scenery_names", None)    # automation._item_use: names of un-gettable room things
         if getattr(self, "gear", None):
             self._name_gear()
         try:

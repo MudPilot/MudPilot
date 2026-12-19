@@ -13022,7 +13022,24 @@ class Automation:
         if not m:
             return None
         nm = m.group(1).lower()
-        return nm if nm in getattr(self.s.world, "item_names", {}) else None
+        world = self.s.world
+        if nm not in getattr(world, "item_names", {}):
+            return None
+        # a room command the map knows, naming a thing that's part of the room — the red book on the nightstand in the
+        # Tower bedroom (10/235 'read book' → Black Ice Cavern). The Stock map has two 'book's: #580 can't be picked up
+        # (scenery), #1578 can, and item_names kept the carried one, so the pack was checked for a book and the walk
+        # stopped with "no book left" before 'read book' was ever sent (12-19 report). The waterfall's 'use potion of
+        # levitation' is a room command too, but every potion of levitation is carried: still an item step
+        r = world.room(self.st.room) if self.st.room else None
+        if r and any(e.kind == "text" and e.accepts(move) for e in r.exits.values()):
+            scenery = world.__dict__.get("_scenery_names")
+            if scenery is None:
+                scenery = world.__dict__["_scenery_names"] = {
+                    i["name"].lower() for i in getattr(world, "items", {}).values()
+                    if i.get("name") and not i.get("gettable")}
+            if nm in scenery:
+                return None
+        return nm
 
     def _item_step_missing(self, move, now) -> bool:
         """A step that uses up an item (the levitation potion up the waterfall): never take it — or tell the party to —

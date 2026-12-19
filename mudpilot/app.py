@@ -3595,6 +3595,10 @@ class App:
         rc.pack(fill="x", pady=(4, 0))
         self._check(rc, "web_control", "Let paired phones control this MudPilot (Stop/Rego, Go to/Run/Sneak, loops, "
                     "Combat, toggles, Connect/Hang up, typing)").pack(side="left")
+        rn = ttk.Frame(box)
+        rn.pack(fill="x", pady=(2, 0))
+        self._check(rn, "web_no_pair", "No pairing: any device on your Headscale/Tailscale network (or this PC) gets "
+                    "in without a code").pack(side="left")
         st = ttk.Label(box, text="", style="Muted.TLabel")
         st.pack(anchor="w", pady=(4, 0))
 

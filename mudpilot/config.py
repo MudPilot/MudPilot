@@ -869,6 +869,7 @@ class Settings:
     ntfy_control: bool = False            # accept status / stop / hang up typed in the ntfy app
     web_on: bool = False                  # phone page over Headscale/Tailscale (watch-only; key in Credential Manager)
     web_control: bool = False             # paired phones may also press buttons / type (tailnet or this PC only)
+    web_no_pair: bool = False             # (Dan, 12-19) no pairing: any device on your tailnet (or this PC) gets in
     status_broadcast: bool = False        # 0.8.201: send a small status packet (UDP broadcast, this LAN only) for the All characters window
     status_broadcast_port: int = 47870
     web_bind: str = ""                    # blank = this PC's Headscale/Tailscale address

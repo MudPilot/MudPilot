@@ -545,8 +545,21 @@ class WebRemote:
         out.sort(key=lambda p: (not p["me"], not p["fresh"], p["folder"]))
         return out
 
+    def open_to(self, ip: str) -> bool:
+        """'No pairing' ticked (Dan, 12-19: "Anybody in my lan wants to play mud IDGAF"): a device on the tailnet, or
+        this PC itself, gets in without the key. Never a plain LAN address — only what can reach the tailnet address."""
+        if not getattr(self.s.settings, "web_no_pair", False):
+            return False
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        return a in TAILNET or a.is_loopback
+
     def auth_ok(self, ip: str, key: str) -> bool:
         now = time.time()
+        if self.open_to(ip):
+            return True
         if self.blocked.get(ip, 0) > now:
             return False
         good = get_key()
@@ -1034,9 +1047,36 @@ class _Handler(BaseHTTPRequestHandler):
     def remote(self) -> WebRemote:
         return self.server.remote
 
+    COOKIE = "mpk"
+    COOKIE_SECS = 400 * 86400                 # (the longest browsers keep a cookie; renewed every time the page asks)
+
+    def _key(self) -> str:
+        """The phone key this request carries: the X-MudPilot-Key header, or — when the page sent that header empty
+        (its own storage was wiped) — the key cookie set when it paired. (12-19, Dan: "it seems like I need to pair the
+        phone every time": phone browsers throw away a page's own storage after a week or so unused — Safari after 7
+        days — but keep a cookie the server set.) The cookie only counts alongside the header: another web site
+        can't add that header to a request here without the browser asking first, which nothing here answers."""
+        if "X-MudPilot-Key" not in self.headers:
+            return ""
+        k = (self.headers.get("X-MudPilot-Key") or "").strip()
+        if k:
+            return k
+        from http.cookies import SimpleCookie
+        try:
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+            m = c.get(self.COOKIE)
+            return m.value if m else ""
+        except Exception:
+            return ""
+
     def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", cache=False):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        ck = getattr(self, "_set_key", "")
+        if ck:
+            self._set_key = ""
+            self.send_header("Set-Cookie", f"{self.COOKIE}={ck}; Max-Age={self.COOKIE_SECS}; Path=/; HttpOnly; "
+                                           "SameSite=Strict")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "max-age=300" if cache else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1072,7 +1112,8 @@ class _Handler(BaseHTTPRequestHandler):
         import urllib.error
         req = urllib.request.Request(f"http://{tgt[0]}:{tgt[1]}{self.path}", data=body,
                                      method=self.command if self.command != "HEAD" else "GET",
-                                     headers={"X-MudPilot-Key": self.headers.get("X-MudPilot-Key", ""),
+                                     headers={"X-MudPilot-Key": self._key() or (
+                                         get_key() if self.remote.open_to(self.client_address[0]) else ""),
                                               "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=12) as r:
@@ -1093,8 +1134,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(200, body.encode("utf-8"), ctype)       # never cached: an update reaches the phone at once
         if not u.path.startswith("/api/"):
             return self._send(404, b"not found", "text/plain")
-        if not self.remote.auth_ok(ip, self.headers.get("X-MudPilot-Key", "")):
+        k = self._key()
+        if not self.remote.auth_ok(ip, k):
             return self._json(403, {"error": "not paired"})
+        self._set_key = k                         # (renew the cookie: a year+ from the last time you looked)
         if u.path != "/api/peers" and self._relay():
             return
         if u.path == "/api/me":
@@ -1133,8 +1176,10 @@ class _Handler(BaseHTTPRequestHandler):
             n = 0
         raw = self.rfile.read(n) if n else b""
         if u.path == "/api/do":
-            if not self.remote.auth_ok(ip, self.headers.get("X-MudPilot-Key", "")):
+            k = self._key()
+            if not self.remote.auth_ok(ip, k):
                 return self._json(403, {"error": "not paired"})
+            self._set_key = k
             if self._relay(raw):
                 return
             try:
@@ -1152,4 +1197,5 @@ class _Handler(BaseHTTPRequestHandler):
         key = self.remote.pair(ip, code)
         if not key:
             return self._json(403, {"error": "wrong or expired code"})
+        self._set_key = key
         return self._json(200, {"key": key})

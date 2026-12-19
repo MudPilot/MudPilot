@@ -125,6 +125,33 @@ key = json.loads(body).get("key") if code == 200 else None
 check("right code gives the key", key == vault.get(webremote.SECRET_USER))
 check("code works once", req("/api/pair", data={"code": c})[0] == 403)
 
+# (12-19, Dan: "I need to pair the phone every time") the pairing also sets a long-lived key cookie: a phone browser
+# that wiped the page's own storage still gets in with it — but only alongside the (empty) key header
+def creq(path, cookie, header=True, data=None):
+    h = {"Cookie": cookie}
+    if header:
+        h["X-MudPilot-Key"] = ""
+    if data is not None:
+        h["Content-Type"] = "application/json"; data = json.dumps(data).encode()
+    r = urllib.request.Request(base.rstrip("/") + path, data=data, headers=h)
+    try:
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            return resp.status, resp.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers
+c3 = s.web.pair_code()
+_c, _b, ph = req("/api/pair", data={"code": c3})
+sc_ = ph.get("Set-Cookie") or ""
+check(f"pairing sets the key cookie ({sc_[:60]}…)", sc_.startswith("mpk=" + key) and "HttpOnly" in sc_
+      and "SameSite=Strict" in sc_ and "Max-Age=34560000" in sc_)
+ck = "mpk=" + key
+code_, h_ = creq("/api/peers", ck)
+check("storage wiped, cookie kept: still paired", code_ == 200)
+check("…and the cookie is renewed", (h_.get("Set-Cookie") or "").startswith("mpk=" + key))
+check("cookie without the page's header (another site): refused", creq("/api/peers", ck, header=False)[0] == 403)
+check("a wrong cookie: refused", creq("/api/peers", "mpk=nope")[0] == 403)
+s.web.fails.clear(); s.web.blocked.clear()
+
 c2 = s.web.pair_code()
 w2 = "000000" if c2 != "000000" else "111111"
 for _ in range(webremote.CODE_TRIES):
@@ -167,9 +194,18 @@ for _ in range(webremote.FAIL_MAX):
 check("an address that keeps failing is shut out", req("/api/me", key=key)[0] == 403)
 s.web.blocked.clear(); s.web.fails.clear()
 
+# (12-19) 'No pairing' ticked: the tailnet / this PC get in with no key; a plain LAN address still needs it
+st.web_no_pair = True
+check("no pairing: in without a key", req("/api/me")[0] == 200)
+check("no pairing: tailnet and loopback open, LAN not", s.web.open_to("100.70.1.2") and s.web.open_to("127.0.0.1")
+      and not s.web.open_to("192.168.1.20"))
+st.web_no_pair = False
+check("box off again: the key's needed", req("/api/me")[0] == 403)
+s.web.fails.clear(); s.web.blocked.clear()
 old = key
 s.web.forget_phones()
 check("forget all phones: old key stops working", req("/api/me", key=old)[0] == 403)
+check("forget all phones: the old cookie stops working too", creq("/api/me", "mpk=" + old)[0] == 403)
 
 st.web_on = False
 s.web.tick()
