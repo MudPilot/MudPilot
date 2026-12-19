@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.287
+- **The weapon MudPilot grabs after the game takes yours off is now a better pick.** It used to go for
+  the biggest damage number. Now it first looks for weapons magical enough to hurt the monsters in the
+  room, then picks by damage per second of swinging, so a quick magic rapier beats a slow, non-magic
+  greatsword. Weapons your class can't use are skipped.
+
 ## 0.8.286
 - **When the game takes your weapon off, MudPilot wields another one (or stops).** Weapons that need
   a certain alignment come off by themselves once your alignment changes. A neutral-only weapon came

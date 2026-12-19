@@ -8576,12 +8576,26 @@ class Automation:
             self._taken_off = None
             return
         from .itemspells import _carried
+        from .scrolls import class_num
+        st = self.st
+        mine = class_num(self.s.world, st.char_class or self.cfg.char_class)
+        # the magic the monsters around need (MME abil 28: baby red dragons 1 — fists are 0)
+        need = max([int((((r or {}).get("abils") or {}).get(28, 0)) or 0)
+                    for _sh, r in ((st.view.monsters if st.view else None) or [])] or [0])
         best = None
-        for n in _carried(self.st.carrying):
+        for n in _carried(st.carrying):
             g = self._gear_named(n)
             if not g or int(g.get("ItemType") or -1) != 1 or n.lower() in t["tried"]:
                 continue
-            k = (int(g.get("Min") or 0) + int(g.get("Max") or 0), int((g.get("abils") or {}).get(28, 0) or 0))
+            if g.get("classes") and mine and mine not in g["classes"]:
+                continue                             # (not for this class: the game won't let it be wielded)
+            ab = g.get("abils") or {}
+            magic = int(ab.get(28, 0) or 0)
+            # (12-19, Dan: "the right call would have been the emerald-hilted rapier" — quick swings count: damage
+            #  per second of swinging, not the biggest number on one hit; magic enough for what's here comes first)
+            avg = (int(g.get("Min") or 0) + int(g.get("Max") or 0)) / 2.0
+            rate = avg * (1 + int(g.get("Accy") or 0) / 100.0) / max(500.0, float(g.get("Speed") or 1500))
+            k = (magic >= need, rate, magic)
             if best is None or k > best[0]:
                 best = (k, n)
         if best and len(t["tried"]) < 5:

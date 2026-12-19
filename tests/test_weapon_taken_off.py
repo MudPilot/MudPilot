@@ -58,5 +58,21 @@ b.note_line("Your platemail has been removed.")
 check("armour taken off: not this", getattr(b, "_taken_off", None) is None and "i" not in sent)
 b.note_line("Tommy has been removed from your followers.")
 check("a follower removed: not this", getattr(b, "_taken_off", None) is None)
+# Dan, 12-19: "the right call … would have been the emerald-hilted rapier" — a quick magic rapier beats a slow
+# non-magical club against baby red dragons (magic 1)
+b.walking = False; alerts.clear(); sent.clear()
+slow = next((x["name"] for x in w.gear.values() if int(x.get("ItemType") or -1) == 1 and not x.get("classes")
+             and int((x.get("abils") or {}).get(28, 0) or 0) == 0 and int(x.get("Speed") or 0) >= 2200
+             and int(x.get("Min") or 0) + int(x.get("Max") or 0) >= 20), None)
+check(f"a slow, harder-hitting, non-magic weapon to compare ({slow})", slow is not None)
+rec = w.identify_monster("baby red dragon")
+from mudpilot.gamestate import RoomView
+g.view = RoomView(name="Magma River, Dragon Nest", exits={"N"}, monsters=[("nasty baby red dragon", rec)])
+g.carrying = f"blades of balance, {slow}, emerald-hilted rapier, platemail (Torso)"
+b.note_line("Your blades of balance has been removed.")
+b._inv_stale = False
+b._taken_off["asked"] -= 2
+b._rearm_after_taken_off(time.time())
+check(f"picks the emerald-hilted rapier ({[c for c in sent if c.startswith('eq ')]})", "eq emerald-hilted rapier" in sent)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
