@@ -8842,6 +8842,12 @@ class Automation:
             task = (getattr(self.s.world, "room_tasks", None) or {}).get(st.room)
             if task and task["item_name"] in mpu.group(2).lower():
                 self._task_holder = (mpu.group(1), time.time())
+            er_ = getattr(self, "errands", None)
+            if er_ is not None:
+                try:
+                    er_.member_picked_up(mpu.group(1), mpu.group(2))
+                except Exception:
+                    pass
         if self.OWN_ATTACK_RE.match(text.strip()):
             self._own_attack_at = time.time()
         if self.SOLO_RE.match(text.strip()):

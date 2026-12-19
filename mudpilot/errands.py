@@ -855,6 +855,34 @@ class Errands:
         bot.set_mode("auto")
         return True
 
+    def member_picked_up(self, who: str, item_text: str) -> bool:
+        """'Tommy picks up runed key.' — a party member got the item this errand is after before our 'get' did
+        (12-19, Dan: Tommy took the runed key and Dimebag the skull key; the errand had already asked the party,
+        so it stood in the Spartan Bedroom checking its own pack for 3 min). Ask them to hand it over now; a later
+        item on the list gets asked for when its turn comes. True = it was one of ours."""
+        a = self.active
+        if not a or not a.get("todo"):
+            return False
+        w, now = self.s.world, time.time()
+        txt = (item_text or "").strip().lower()
+        for i, t in enumerate(a["todo"]):
+            if t.get("for") or t["kind"] in ("shop", "recipe", "stash"):
+                continue
+            name = w.item_name(t["num"]).lower()
+            if not name or txt != name:
+                continue
+            self.known_have[(who.lower(), t["num"])] = (True, now)
+            self.given_to.pop((who.lower(), t["num"]), None)
+            if i == 0:
+                t.pop("party_done", None)
+                t["party"] = {"t": now, "ans": {who: True}, "asked": True, "given": None, "members": [who]}
+                self.bot.log(f"{who} picked up the {name} — asking them to hand it over")
+            else:
+                t.pop("party_done", None)
+                t.pop("party", None)                  # (asked again when its turn comes: they'll say yes)
+            return True
+        return False
+
     def _from_party(self, cur, now) -> bool:
         """Before going after a key: does someone in the party carry one? ('@have black star key' →
         '@do give black star key to Miserable'.) True = waiting on them."""

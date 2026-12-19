@@ -2,6 +2,10 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.290
+
+- **A party member grabbing the key you went for.** A Go to that fetches keys first (for example cross, runed and skull keys for a locked temple) asks the party for each key before going after it. If a member then picked up the drop before your `get`, the errand never noticed and stood there checking your own pack. Now "<member> picks up <the key>" gets them asked to hand it over right away, and a key further down the list is asked for again when its turn comes.
+
 ## 0.8.289
 
 - **Go to walks round a run of dangerous lairs.** A way round used to win only if it was at most 30 rooms longer, so a party at level 23 going from the Darkwood Forest towards the Black Fortress took 445 rooms through eight green dragon lairs rather than a 487-room way with none. Each dangerous lair the way round avoids now earns it 15 more rooms, up to twice the length of the short way.
