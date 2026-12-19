@@ -566,6 +566,47 @@ class Session:
             pass
         self.log(f"Attack last off — you've handed it to {to}")
 
+    HIDE_CONFIRM_SECS = 20
+
+    def _hide_unsure(self, cmd) -> bool:
+        """You typed 'hide <item>' in a room MudPilot can't be sure of (Dan, 12-19: a stash 'in 2/873' on Omni was
+        all gone — the Dragon's Teeth Hills have 33 rooms with the same name, description and exits, the board has
+        no 'pro', and that day the party's three trackers named three different rooms). Held once with a warning;
+        the same command again within HIDE_CONFIRM_SECS goes through. True = held."""
+        now = time.time()
+        hold = getattr(self, "_hide_hold", None)
+        if hold and hold[0] == cmd.strip().lower() and now - hold[1] < self.HIDE_CONFIRM_SECS:
+            self._hide_hold = None
+            return False
+        st, w = self.state, self.world
+        cands = list(st.candidates or [])
+        why = ""
+        try:
+            if len(cands) != 1:
+                why = "MudPilot doesn't know which room this is" if not cands else \
+                      f"this could be any of {len(cands)} rooms"
+            else:
+                bot = getattr(self, "bot", None)
+                no_pro = not (getattr(self.settings, "locate_cmd", "") or "").strip() or (bot and bot.locate_off())
+                if no_pro and w.look_alike(cands[0]):
+                    r = w.rooms.get(tuple(cands[0]))
+                    n = sum(1 for k in w.by_name.get(r.name.lower(), [])
+                            if w.match_room(k, r.name, {d for d, e in r.exits.items() if e.visible})) if r else 0
+                    why = (f"{r.name if r else 'this room'} has {n} rooms that look exactly alike and this board has no "
+                           f"room-number command — MudPilot thinks it's {cands[0][0]}/{cands[0][1]} but can't be sure")
+        except Exception:
+            return False                          # (never in the way of what you typed because of a check)
+        if not why:
+            return False
+        self._hide_hold = (cmd.strip().lower(), now)
+        self.log(f"Not hidden yet: {why}. Type '{cmd.strip()}' again within {self.HIDE_CONFIRM_SECS} s to hide it here "
+                 "anyway")
+        try:
+            self.on_alert(f"Check the room before hiding: {why}")
+        except Exception:
+            pass
+        return True
+
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
             return
@@ -590,6 +631,8 @@ class Session:
             if time.time() - getattr(self, "_mw_said", 0) > 60:
                 self._mw_said = time.time()
                 self.log(f"Not sending '{cmd.strip()[:30]}' — mortally wounded, the game won't take it")
+            return
+        if not from_bot and self._entered and re.match(r"^\s*hide\s+\S", cmd or "", re.I) and self._hide_unsure(cmd):
             return
         if not from_bot and not self._entered:
             try:

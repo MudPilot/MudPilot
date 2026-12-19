@@ -2,12 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.293
+
+- **A warning before you hide items in a room MudPilot isn't sure of.** If you type `hide <item>` where MudPilot can't tell which room you're in, it holds the command once and says why. That covers rooms with exact look-alikes on a board with no room-number command (one stretch of hills has 33 identical rooms), or more than one possible room. Type it again within 20 seconds to hide it there anyway. Plain `hide` (hiding yourself) and MudPilot's own stashing are never held.
+- **A setting changed for you at the next start.** A file named `settings-set.json` in the data folder's `control` folder (for example `{"web_no_pair": true}`) is put into your settings the next time MudPilot starts, then renamed so it's only used once. A running MudPilot saves its settings all the time, so editing the settings file by hand while it runs gets written over; this waits for the next start instead.
+
 ## 0.8.292
 
 - **The Black Ice Cavern book now works.** In the Tower bedroom (10/235) you get to the Black Ice Cavern by reading the red book on the nightstand. The map also has a book you can carry, so MudPilot looked for one in your pack, found none, and stopped with "no book left" before it ever typed `read book`. A room command that names something that is part of the room no longer needs one in your pack. Commands that use up a carried item, like the levitation potion at the waterfall, are still checked.
-
-## 0.8.292
-
 - **The phone stays paired.** The phone page kept its key in the browser's own storage, and phone browsers wipe that from sites you haven't opened for a week or so (iPhone Safari after 7 days), so you had to pair again. Pairing now also sets a long-lasting cookie that's renewed every time you open the page. It covers every MudPilot on the PC, and "Forget all phones" still cancels it.
 - **Phone page without pairing (optional).** New box in Settings → Phone alerts: "No pairing". Any device on your Headscale/Tailscale network, or the PC itself, gets in without a code. It's off by default; a plain home-network address still has to pair.
 

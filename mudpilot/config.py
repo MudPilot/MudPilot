@@ -1148,9 +1148,45 @@ class Settings:
             s.settings_version = Settings.settings_version     # migrations above run once
         except (OSError, ValueError):
             pass
+        s._apply_settings_set()
         s.no_wait = s.hands_off = False   # same for NoWait / Hands off (Sneak by is a Combat mode now: kept)
         s.no_hang = False            # NoHang is for the moment you switch it on — never left on from last time
         return s
+
+    def _apply_settings_set(self):
+        """data/control/settings-set.json, once: {"setting": value, …} put into this character's settings at start-up,
+        saved, and the file renamed to settings-set.done.json. (Dan, 12-19: "turn on no pairing for me on the next
+        update" — a running MudPilot saves its settings all the time, so an edit to the profile itself gets written
+        over; this waits for the next start.) Only settings MudPilot knows, each type-checked like a saved profile;
+        anyone who can write here could edit the profile anyway."""
+        f = os.path.join(DATA_DIR, "control", "settings-set.json")
+        if not os.path.exists(f):
+            return
+        try:
+            with open(f, encoding="utf-8") as fh:
+                want = json.load(fh)
+        except (OSError, ValueError):
+            want = None
+        done = []
+        if isinstance(want, dict):
+            fields = _field_types()
+            for k, v in want.items():
+                if k in fields and k != "profile":
+                    v2 = _fit(v, fields[k], getattr(self, k))
+                    if v2 is not _BAD:
+                        setattr(self, k, v2)
+                        done.append(f"{k} = {v2!r}")
+        try:
+            os.replace(f, os.path.join(DATA_DIR, "control", "settings-set.done.json"))
+        except OSError:
+            pass
+        if done:
+            type(self)._profile_note = ((getattr(type(self), "_profile_note", "") or "") +
+                                        " Settings set at start-up: " + ", ".join(done)).strip()
+            try:
+                self.save()
+            except Exception:
+                pass
 
     def save(self):
         os.makedirs(PROFILES_DIR, exist_ok=True)
