@@ -293,6 +293,10 @@ class PartySync:
             if n.lower() not in party or n.lower() not in here:
                 continue
             cash = (p.get("me") or {}).get("cash")
+            if cash is None and need and p.get("me") is not None:
+                # (12-20: a follower that died has no 'Wealth:' read till its next 'i', so its party sync sends no cash
+                #  — and it was walked to the Silvermere toll with none. Unknown cash before a toll walk = top it up)
+                cash = 0
             asked = p.get("toll_need") is not None and time.time() - p.get("toll_t", 0) < 1800
             want = max(need, int(p.get("toll_need") or 0) if asked else 0)
             if cash is None or not (asked or (want and cash < want)):
@@ -410,7 +414,7 @@ class PartySync:
             self.pay_tolls()
             if " fee" not in a:
                 try:
-                    self.s.comeback.left_behind(sender, "couldn't pay a toll and didn't come through")
+                    self.s.comeback.left_behind(sender, "couldn't pay a toll and didn't come through", in_party=True)
                 except Exception:
                     pass
             return None

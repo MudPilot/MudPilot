@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.297
+- **Nobody left at a toll gate:** a member who couldn't pay a toll but was still in the party (just not following)
+  was left behind. The party walked on for a couple of minutes until that member's @wait came in. The leader now
+  stops and goes back as soon as it hears the member couldn't pay, then hands over the gold.
+- **Toll money after a death:** a member who had died didn't know how much money they had until their next
+  inventory check, so the leader didn't top them up before a walk through a toll gate. Unknown money now counts as
+  none, so they get the usual 50 gold first.
+
 ## 0.8.296
 - **Held members always say @held:** a member who knows a cure for being held (a priest with freedom) never told
   the party, assuming they'd cure it themselves. You can't cast while held, and the leader walked on. Held is now

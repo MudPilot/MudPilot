@@ -87,4 +87,34 @@ x.leader_watch()
 check(f"a minute on: asks the leader to come back for it ({fsent[-1:]})", "/Miserable @comeback 1/1381" in fsent)
 fsent.clear(); x.leader_watch()
 check("not every tick", not any("@comeback" in c for c in fsent))
+
+# --- 5. (12-20) the follower is still in the party (not following) when it says it couldn't pay: go back anyway
+s, sent, logs = mk("Miserable"); b, g, cb = s.bot, s.state, s.comeback
+g.candidates = [(1, 1383)]; g.wealth = 35000
+g.party = {"Tommy": {"t": time.time()}, "Dimebag": {"t": time.time()}}
+view(s, "Main Road", ["Tommy", "Dimebag"])
+b.x._own_party = True
+cb.tick()
+b.goto((1, 1391)); b.walking = True
+view(s, "Main Road", ["Tommy"])                              # Dimebag still in 'par', just not here
+s.partysync.command("Dimebag", "toll 500")
+check(f"toll from a member still in the party: going back for them ({[m for m in logs if 'Comeback' in m]})",
+      cb.fetch and cb.fetch.get("name") == "Dimebag" and cb.fetch.get("no_invite"))
+check("…and the walk holds", cb.holding() == "Dimebag")
+
+# --- 6. (12-20) a member whose cash isn't known (died: no 'Wealth:' since) is topped up before a toll walk
+s, sent, logs = mk("Miserable"); b, g = s.bot, s.state
+g.candidates = [(1, 1)]; g.wealth = 35000
+g.party = {"Dimebag": {"t": time.time()}}
+view(s, "Town Gates", ["Dimebag"])
+s.partysync.peers = {"Dimebag": {"me": {"lvl": 24}, "t": time.time()}}
+b.x._own_party = True
+sent.clear()
+s.partysync.pay_tolls(500)
+check(f"unknown cash + a toll ahead: gold handed over ({[c for c in sent if c.startswith('give')]})",
+      "give 50 gold Dimebag" in sent)
+sent.clear()
+s.partysync.peers = {"Dimebag": {"me": {"lvl": 24}, "t": time.time()}}
+s.partysync.pay_tolls(0)
+check("…but not on a walk with no toll", not any(c.startswith("give") for c in sent))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

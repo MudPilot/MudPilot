@@ -124,7 +124,7 @@ class Comeback:
         t = (getattr(self, "_seen_member", None) or {}).get((name or "").lower(), 0)
         return time.time() - t < self.MEMBER_RECENT
 
-    def left_behind(self, name, why) -> bool:
+    def left_behind(self, name, why, in_party=False) -> bool:
         """A member who was with us a minute ago and didn't make it through a party step (a toll they couldn't pay, a
         door, a teleport) says so — '@mpsync toll', an @wait from outside the party. Leading: hold the walk and go
         back for them, as for a member who stopped following. 12-14: a follower with no money stuck at the Silvermere
@@ -134,7 +134,11 @@ class Comeback:
         if not name or not self.cfg.party_comeback or not self.leading() or self.is_dismissed(name) or \
                 self.stepped_away(name) or self._here(name) or self._training(name):
             return False
-        if any(n.lower() == name.lower() for n in (self.s.state.party or {})) or not self.was_member(name):
+        partied = any(n.lower() == name.lower() for n in (self.s.state.party or {}))
+        # (12-20, Dan: a follower who died had no cash and couldn't pay the 5-gold Silvermere toll; it was still in the
+        #  party — not following — so this said no and the party walked on 2 minutes before its @wait. A toll they
+        #  couldn't pay means they're on the far side of the gate either way: in_party=True still goes back for them)
+        if (partied and not in_party) or not (partied or self.was_member(name)):
             return False
         f = self.fetch
         if f and (f.get("name") or "").lower() == name.lower():
@@ -151,6 +155,8 @@ class Comeback:
         self.missing[name] = {"t": time.time(), "why": "left behind"}
         self.s.log(f"Comeback: {name} {why} — holding the walk and going back for them")
         self._ask_where(name)
+        if partied and self.fetch:
+            self.fetch["no_invite"] = True           # still in the party: walk to them, no invite
         return True
 
     PARTY_MOVE_SECS = 20
