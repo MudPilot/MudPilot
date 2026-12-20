@@ -2,6 +2,14 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.296
+- **Held members always say @held:** a member who knows a cure for being held (a priest with freedom) never told
+  the party, assuming they'd cure it themselves. You can't cast while held, and the leader walked on. Held is now
+  always reported, so the walk waits.
+- **Nobody left behind after a comeback:** if the game dropped a member from the party while they were stuck, the
+  leader came back for them, found them, and then walked off without inviting them back. Now a member that the last
+  'par' doesn't list is invited back, and the trip carries on once they've joined.
+
 ## 0.8.295
 - **Gang houses on stock boards:** the map data has no names for the gang house rooms, so stepping into one lost
   track of where you were and the map went blank. A step into one of these rooms along a known exit now keeps your

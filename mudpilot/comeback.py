@@ -1082,7 +1082,13 @@ class Comeback:
                 s.log(f"Comeback: couldn't find {f['name']} along our way back — carrying on")
                 return self._finish(lost=True)
             if st.room == f["room"] and not b.walking:
-                if f.get("no_invite"):
+                if f.get("no_invite") and self._dropped(f["name"]):
+                    # (12-19, Dan: 'left a guy behind' — Dimebag held, the blind leader walked on, the game took him
+                    #  out of the party; we came back, 'Found Dimebag', and walked off without inviting him)
+                    self.s.log(f"Found {f['name']} — not in the party any more, inviting them back")
+                    f["no_invite"] = False
+                    f["phase"], f["t"] = "invite", now
+                elif f.get("no_invite"):
                     self.s.log(f"Found {f['name']}")
                     rs = getattr(b, "resume", None) or {}
                     if rs.get("target") == f["room"] and not rs.get("after"):
@@ -1111,6 +1117,16 @@ class Comeback:
             b.stop(f"Stopped: lost {f['name']} — they never turned up where they said. Waiting for them "
                    f"(Rego carries on without them)")
             s.on_alert(f"Lost {f['name']} — stopped and waiting")
+
+    def _dropped(self, name) -> bool:
+        """We lead, and a 'par' read since the trip began doesn't list them: out of the party."""
+        st = self.s.state
+        if not self.leading() or getattr(self.s.bot.x, "_following", None):
+            return False
+        at = getattr(st, "party_read_at", 0) or 0
+        if time.time() - at > 60:
+            return False
+        return not any(p.lower() == name.lower() for p in (st.party or {}))
 
     def _prune_back(self):
         """0.8.179: a 'dropped' member who's back in the party (seen in a 'par' since) or standing here isn't

@@ -238,7 +238,9 @@ class PartyCare:
             return
         if name in self._reported or not self.st.party or not getattr(cfg, "report_conditions", True):
             return
-        mine = self._cmd_for(name).strip() if name != "knocked" else ""
+        # (12-19, Dan: a held priest — it has freedom — never said @held, so the blind leader walked off and the game
+        #  dropped it from the party. Held you can't cast anyway, and the walk must wait either way)
+        mine = self._cmd_for(name).strip() if name not in ("knocked", "held") else ""
         if mine:
             return                                    # I can cure it myself
         self._reported.add(name)
