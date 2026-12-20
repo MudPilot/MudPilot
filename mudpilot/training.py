@@ -896,11 +896,17 @@ class Training:
                 continue
             gold = -(-int(short) // 100) + 1
             if n.lower() in here and spare >= gold * 100:
+                from .partysync import give_coins, gave_coins
+                cmds, given = give_coins(st, gold * 100, n)       # (hunt 12-20: 'give N gold X' had no 'to')
+                if not cmds:
+                    continue
                 gave[n.lower()] = now
-                s.send(f"give {gold} gold {n}", from_bot=True)
+                for c in cmds:
+                    s.send(c, from_bot=True)
+                gave_coins(st, cmds)
                 s.log(f"Training: gave {n} {gold} gold for their training fee")
-                spare -= gold * 100
-                st.wealth = int(st.wealth) - gold * 100
+                spare -= given
+                st.wealth = int(st.wealth) - given
                 covered.add(n)
         if mystop and st.wealth is not None and int(st.wealth) < my_need and now - gave.get("", 0) < 600:
             covered.add("")                           # (asked already: the gold's on its way)

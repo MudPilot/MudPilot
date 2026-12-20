@@ -38,6 +38,7 @@ g.candidates = [(9, 1293)]
 b.walking = False
 from mudpilot.gamestate import RoomView
 g.view = RoomView("Caves of Chaos", {"N", "S"}, [], [], ["Revolution"], time.time())
+g.party_read_at = time.time() + 0.01               # (a 'par' on the way still lists them: 1220 cohesion hunt)
 cb.tick()
 check(f"found them → carries on to Morukai ({b._goto_target})", cb.fetch is None and getattr(b, "_goto_target", None) == (9, 1425))
 check(f"…and still loops when it gets there ({b.after_goto})", b.after_goto is loop_after)

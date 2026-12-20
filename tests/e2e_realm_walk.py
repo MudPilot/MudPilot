@@ -20,7 +20,10 @@ ROOT = os.environ.get("MUDPILOT_ROOT") or os.path.dirname(os.path.dirname(os.pat
 # MUDPILOT_SRC: walk with another copy of the mudpilot package (a before/after comparison); the map and the
 # results stay here
 sys.path.insert(0, os.environ.get("MUDPILOT_SRC") or ROOT)
-DB = os.path.join(ROOT, "mudpilot", "bundled", "Paradigm.db")
+# REALM_DB / REALM_BOARD: walk another board's map (e.g. Stock.db / "Stock" — with PROFMT="Your command had no
+# effect." for a board without 'pro')
+DB = os.environ.get("REALM_DB") or os.path.join(ROOT, "mudpilot", "bundled", "Paradigm.db")
+BOARD = os.environ.get("REALM_BOARD") or "Paradigm"
 ROOMS_MD = os.path.join(ROOT, "tests", "fixtures", "Paradigm_Rooms.md")
 REPORT = os.path.join(ROOT, "tests", "realm_walk_report.txt")
 
@@ -525,7 +528,7 @@ def main():
         return 0
     print(f"[{tag}] {len(walks)} walks, level {a.level}, kit {kit_names} ({len(kit)} items), cash {a.cash}, "
           f"abil {abil}", flush=True)
-    timed = list(board_fixes.TIMED_DOORS)
+    timed = list(board_fixes.TIMED_DOORS) if BOARD == "Paradigm" else []
     sim = simserver.Sim(real, seed=a.seed, mob_rate=0, start=walks[0]["start"] if walks else (1, 1),
                         gates={"kit": kit, "level": a.level, "cls": a.cls, "race": "Human", "align": "Good",
                                "timed": timed, "seed": a.seed, "cash": a.cash, "abil": abil,
@@ -632,7 +635,7 @@ def main():
     if not up.get("ok"):
         print(f"[{tag}] practice server didn't start on port {a.port}: {up.get('err')}", flush=True)
         os._exit(2)
-    st = config.Settings(); st.save = lambda: None; st.board = "Paradigm"
+    st = config.Settings(); st.save = lambda: None; st.board = BOARD
     st.host, st.port, st.username = "127.0.0.1", a.port, "Tester"
     st.my_name = "Tester"
     st.auto_reconnect = False; st.auto_combat = bool(a.combat); st.char_level = a.level

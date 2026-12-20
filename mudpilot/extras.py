@@ -285,7 +285,9 @@ class Extras:
         here = {p.lower() for p in (st.view.players or [])}
         # a pitch-black room shows nobody — that's not the leader gone (Revolution, 2026-11-06, in the Frozen
         # Cavern's Dark Hole with Miserable right there: '@wait', 'Miserable isn't here — left behind')
-        dark = st.view.name == "(dark)" or time.time() - (getattr(st, "dark_at", 0) or 0) < 5
+        # (hunt 12-20: blind is the same — "You are blind." for every room the leader leads us into; 30 s on it said
+        #  'left behind' and '@wait' stopped the leader for the whole blindness)
+        dark = st.view.name in ("(dark)", "(blind)") or time.time() - (getattr(st, "dark_at", 0) or 0) < 5
         # the leader walked in since this room was shown (a party member's arrival asks for no look - party sim 12-12)
         mv = (getattr(st, "member_moves", None) or {}).get(fl.split()[0].lower())
         came = bool(mv and mv[1] == "in" and mv[0] >= (st.view.t or 0))

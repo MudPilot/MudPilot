@@ -703,7 +703,8 @@ class Automation:
             if scenic is not None and self.way_cost(here, keyed, target, have) >= len(scenic):
                 return None                         # (a 10% black star key farm to save 34 rooms on a 452-room way round)
             need = self._route_items(here, keyed, have)
-            if not need:
+            carry = self._carry_unheld(here, keyed, have) if not need else set()
+            if not need and not carry:
                 # only keys you can do without (the gate key: '[or 101 picklocks]'): the path's needed-items check
                 # fetches it or the door gets picked — PVE stood in the Commander's Office with the orb, told "only
                 # way is through Black Wasteland", one picklock door from Dark-Elf City
@@ -733,11 +734,11 @@ class Automation:
                     #  king crab claw — 319 rooms and a boss — instead of being asked about the 117-room way with 16
                     #  Black Wasteland rooms in it)
                     if cost > len(direct) * self.OPENER_MAX[0] + self.OPENER_MAX[1]:
-                        self.log(f"Go to: fetching {', '.join(w.item_name(n) for n in sorted(need))} for the normal way "
+                        self.log(f"Go to: fetching {', '.join(w.item_name(n) for n in sorted(need or carry))} for the normal way "
                                  f"in comes to {cost:.0f}+ rooms, the way through is {len(direct)} — asking first")
                         return None
                 if self.ready("opener_note", 60):
-                    self.log("Go to: the normal way in needs " + ", ".join(w.item_name(n) for n in sorted(need))
+                    self.log("Go to: the normal way in needs " + ", ".join(w.item_name(n) for n in sorted(need or carry))
                              + " — fetching it rather than going through the avoided area")
                 return keyed
             # 0.8.189 (realm walk sweep): an item nobody can get (MME has nowhere the amber talisman comes from) on
@@ -745,6 +746,21 @@ class Automation:
             # → Dark-Elf City said "the only way is through Black Wasteland" though there's a 250-room way round.
             every -= set(missing)
         return None
+
+    def _carry_unheld(self, here, keyed, have) -> set:
+        """What a route's rivers need carried (a log raft) that you don't have: {item picked for each}. (12-20,
+        old_fails: since 0.8.289's danger detours the thief's 3/180 → 1/1 opener way needs only a raft — taken as
+        "only doors picked on the way", no cost check, then a 245-room walk to the pier vs 117 through.)"""
+        w, prev, sets = self.s.world, here, set()
+        try:
+            for ex in keyed:
+                for c in w.carry_needs([(prev, ex)]):
+                    if not (set(c) & set(have)):
+                        sets.add(frozenset(c))      # (each river once — carry_pick's shop search is the slow part)
+                prev = ex.to
+            return {n for n in (self.carry_pick(c, own=False) for c in sets) if n}
+        except Exception:
+            return set()
 
     def _opener_cost(self, here, keyed, need, have, target=None, cap=float("inf")) -> float:
         """Rooms for the opener's way: here → where each item it needs comes from (the opener and anything carried for
@@ -763,6 +779,11 @@ class Automation:
         except Exception:
             pass
         pos, cost = tuple(here), 0.0
+        lvl, got = self.route_level(), set(have)
+        try:
+            avoid = self.avoid_set() or None
+        except Exception:
+            avoid = None
         while items:
             best = None
             for n in items:
@@ -771,14 +792,19 @@ class Automation:
                     best = (float(src.get("dist") or 0), n, tuple(src["room"]))
             if best is None:
                 break
-            cost += best[0]
+            # (12-20, old_fails: source_for's dist is the bare shortest walk — 98 rooms from 3/180 to the raft pier;
+            #  the errand really walks it round dangerous lairs and avoided areas, 245. Count the walk it takes)
+            leg = w.route(pos, best[2], level=lvl, have=got,
+                          avoid=avoid if (avoid and pos not in avoid) else None) if best[2] != pos else []
+            cost += max(best[0], float(len(leg))) if leg is not None else best[0]
             pos = best[2]
+            got.add(best[1])
             items.discard(best[1])
             if cost > cap:
                 return cost
         if target is None or pos == tuple(here):
             return cost + len(keyed)
-        on = w.route(pos, tuple(target), level=self.route_level(), have=set(self.every_item()))
+        on = w.route(pos, tuple(target), level=lvl, have=set(self.every_item()))
         return cost + (len(on) if on is not None else len(keyed))
 
     PICK_GOOD = 100
@@ -1218,6 +1244,14 @@ class Automation:
             # 'then on to' became the shop itself — Buddy stopped dead at the Village Store, 2026-11-04. Every other
             # errand leg asks too, keeping the errand — party3 #2: the leader's raft run walked raftless followers
             # down the Silver River)
+            if not mp.title.startswith("Go to "):
+                # a loop / imported path led through a level / class / race / alignment gate a member can't pass: a Go
+                # to plans round those, a loop just walked them — the member was turned back and left on the near side
+                # every lap (cohesion_gates 12-20)
+                pg_ = self._party_gate_block(mp)
+                if pg_:
+                    self.give_up(f"Not walking '{mp.title}': {pg_}", mp, self.after_goto)
+                    return
             carry = self.carry_sets(mp)
             ea_ = self.errands.active
             shop_leg = bool(ea_ and (ea_.get("todo") or [{}])[0].get("for"))
@@ -1355,7 +1389,60 @@ class Automation:
             self._avoid_key, self._avoid = key, frozenset(rooms)
         return self._avoid
 
-    def avoid_for(self, target) -> frozenset:
+    def avoid_for(self, target, here=None) -> frozenset:
+        """_avoid_for_target(target), and with `here` also less the avoided area round a pocket you're standing in
+        (_avoid_pocket): out of there you just walk, as from inside the area itself."""
+        avoid = self._avoid_for_target(target)
+        return avoid - self._avoid_pocket(here, avoid) if here and avoid else avoid
+
+    POCKET_MAX = 600
+
+    def _avoid_pocket(self, here, avoid) -> frozenset:
+        """Rooms of avoid to let go of for a walk starting at `here`: `here` is in a pocket only the avoided area leads
+        out of (hunt 12-20 pathing_sim: the Mausoleum, ~230 rooms, and the Death Minion's Tomb 17/347 are left only
+        through map 17's Graveyard — every Go to out asked "the only way goes through Graveyard", and unattended (Rego,
+        Comeback, back to the loop) it refused: stuck in there). Standing in an avoided room already walks out
+        (`here in avoid`); a pocket is the same thing. Gives the avoided area joined to the pocket (that prompt area's
+        rooms only — Black Wasteland next door stays avoided); empty when `here` reaches > POCKET_MAX rooms without
+        crossing avoid (no pocket), or is in avoid itself."""
+        if not here or not avoid or tuple(here) in avoid:
+            return frozenset()
+        here = tuple(here)
+        ck = (id(avoid), here)
+        hit = getattr(self, "_avoid_pocket_cache", None)
+        if hit and hit[0] == ck:
+            return hit[1]
+        w = self.s.world
+        seen, todo, edge = {here}, [here], set()
+        while todo and len(seen) <= self.POCKET_MAX:
+            r = w.room(todo.pop())
+            for ex in (r.exits.values() if r else ()):
+                t = tuple(ex.to) if getattr(ex, "to", None) else None
+                if not t or t not in w.rooms:
+                    continue
+                if t in avoid:
+                    edge.add(t)
+                elif t not in seen:
+                    seen.add(t)
+                    todo.append(t)
+        out = frozenset()
+        if edge and len(seen) <= self.POCKET_MAX:
+            nm = [n for n in self._prompt_area_names() if any(n in (w.room(k).name or "").lower() for k in edge)]
+            same = (lambda k: w.room(k) is not None and any(n in w.room(k).name.lower() for n in nm)) if nm else \
+                (lambda k: w.room(k) is not None and w.room(k).name in {w.room(e).name for e in edge})
+            area, todo = {k for k in edge if same(k)}, [k for k in edge if same(k)]
+            while todo:
+                r = w.room(todo.pop())
+                for ex in (r.exits.values() if r else ()):
+                    t = tuple(ex.to) if getattr(ex, "to", None) else None
+                    if t and t in avoid and t not in area and same(t):
+                        area.add(t)
+                        todo.append(t)
+            out = frozenset(area)
+        self._avoid_pocket_cache = (ck, out)
+        return out
+
+    def _avoid_for_target(self, target) -> frozenset:
         """avoid_set() for a Go to to `target`: a target inside an avoided area may be walked to through that area.
         (0.8.201, walk check: only the goal room itself was exempt — Go to 8/958 in the Negative Power Plane was
         refused "goes through Black Wasteland" though a 115-room way exists through the rest of the NPP; 8/1085 walked
@@ -1410,6 +1497,62 @@ class Automation:
             lv = {}
         top = max(lv.values()) if lv else None
         return max(mine, top) if (mine and top) else (mine or top)
+
+    def _party_gate_block(self, mp) -> str:
+        """Leading: the first level / class / race / alignment gate on this path that stops a member we know about —
+        "the north exit of X (1/72) is for levels 10-999 — Revolution (level 5) can't go through". '' = none. Your
+        own refusals are left to the walk, as before (cohesion_gates 12-20)."""
+        st, w = self.st, self.s.world
+        me = (self.cfg.my_name or "").lower()
+        if not any(n.lower() != me for n in (st.party or {})) or not self.x.leading():
+            return ""
+        try:
+            self.s.route_char()                      # (the party's classes / races / alignments as they are now)
+            lv = {n: int(v) for n, v in self.s.partysync.levels().items() if n.lower() != me}
+        except Exception:
+            lv = {}
+        names = [n for n in ((w.char or {}).get("party_names") or []) if n.lower() != me]
+        for stp in mp.steps:
+            ex = step_exit(w, stp)
+            if ex is None or not ex.etype or not stp.room:
+                continue
+            r_ = w.room(stp.room)
+            where = (f"the {DIR_WORDS.get(ex.dir, ex.dir or '').lower()} exit of {r_.name if r_ else '?'} "
+                     f"({stp.room[0]}/{stp.room[1]})")
+            m = w.LEVEL_RE.search(ex.etype) if ex.kind == "restricted" else None
+            if m:
+                lo, hi = int(m.group(1)), int(m.group(2)) or 9999
+                bad = [f"{n} (level {v})" for n, v in sorted(lv.items()) if not lo <= v <= hi]
+                if bad:
+                    return f"{where} is for levels {lo}-{m.group(2)} — {' and '.join(bad)} can't go through"
+            why = w.gate_why(ex)
+            if why and any(f"{n} (" in why for n in names):
+                return f"{where}: {why}"
+        return ""
+
+    def _party_gate_ahead(self, step, here) -> bool:
+        """Leading: the next step goes through the exit a member told us turned them back ('@mpsync gate', partysync).
+        A Go to plans again (that exit is a wall for the party now); a loop stops and says why — walking it on left
+        them behind at that gate every lap (cohesion_gates 12-20). True = don't take the step."""
+        pg = getattr(self, "_party_gates", None)
+        if not pg or not step.dir or here is None:
+            return False
+        g = pg.get((tuple(here), step.dir))
+        if not g or time.time() - g["t"] > 3600 or \
+                not any(n.lower() == g["who"].lower() for n in (self.st.party or {})):
+            return False
+        r_ = self.s.world.room(here)
+        where = f"the {DIR_WORDS.get(step.dir, step.dir).lower()} exit of {r_.name if r_ else '?'} ({here[0]}/{here[1]})"
+        if self.path is not None and self.path.title.startswith("Go to ") and getattr(self.pilot, "active", False) \
+                and not g.get("replanned"):
+            g["replanned"] = True
+            self.pilot.need_plan = True              # (the exit is refused for routing: the plan goes round it)
+            self.log(f"{g['who']} can't get through {where} — planning the Go to round it")
+            return True
+        self.stop(f"Stopped: {g['who']} can't get through {where} ('{g['why']}') — this way leaves them behind; "
+                  f"pick a way the whole party can walk")
+        self.s.on_alert(f"{g['who']} can't get through {where}")
+        return True
 
     def every_item(self) -> set:
         """'As if you had every item' for planning a fetch — minus ones that split a party (amber talisman)."""
@@ -1524,7 +1667,7 @@ class Automation:
         straight through Black Wasteland this way. If the only way is through one: ask (unattended: don't go)."""
         w, cfg = self.s.world, self.cfg
         lvl, every = self.route_level(), self.plan_items(target)
-        avoid = self.avoid_for(target)               # (0.8.201, walk check: a target inside an avoided area)
+        avoid = self.avoid_for(target, here)               # (0.8.201, walk check: a target inside an avoided area)
         if not avoid or here in avoid or (cfg.avoid_mode or "ask").lower() == "allow":
             return w.route(here, target, level=lvl, have=every)
         full = w.route(here, target, level=lvl, have=every, avoid=avoid)
@@ -1831,8 +1974,12 @@ class Automation:
         if kc is None or now - kc[0] > 2:
             # the key (you, the party's weakest) once every 2 s, not per exit looked at: a Go to asks this
             # millions of times (Revolution, 2026-10-30: 8 million party look-ups, the window stuck for minutes)
+            # (bug hunt 12-20, danger_flee: and the setting itself, and whether your side of the fight can be judged
+            #  yet — changing route_danger_pct changed nothing until your HP/AC/party did; nor did the spells arriving)
+            known_ = bool(st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class)
             kc = self._danger_key = (now, (st.level, st.max_hp, st.ac, st.dr, len(st.party or {}), self._weakest_hp(),
-                                           self._light_power(), bool(getattr(self, "_dark_ok", False))))
+                                           self._light_power(), bool(getattr(self, "_dark_ok", False)),
+                                           int(getattr(self.cfg, "route_danger_pct", 60) or 0), known_))
             self.s.world.danger_key = kc[1]          # (remembered routes are per this, too)
         key = kc[1]
         c = getattr(self, "_danger_cache", None)
@@ -2218,7 +2365,7 @@ class Automation:
         if pct and self.st.max_hp and not easy_too:
             from .danger import fight_estimate
             try:
-                est = fight_estimate(self.s.danger, bosses)
+                est = fight_estimate(self.s.danger, bosses, room=dest)
             except Exception:
                 est = None
             if est is not None and est < self.st.max_hp * pct / 100:
@@ -2536,7 +2683,7 @@ class Automation:
         except Exception as ex:
             self.log(f"Routing: couldn't read your class/race ({ex})")
         direct = w.route(here, target, level=lvl, have=have)
-        avoid = self.avoid_for(target)               # (0.8.201, walk check: a target inside an avoided area)
+        avoid = self.avoid_for(target, here)               # (0.8.201, walk check: a target inside an avoided area)
         if direct is None or not avoid or here in avoid or not any(ex.to in avoid for ex in direct[:-1]):
             # already inside it? then just walk out the short way
             return self._shortcut_route(here, target, lvl, avoid, have, direct)
@@ -3142,7 +3289,7 @@ class Automation:
             msg = f"No walkable route from {here[0]}/{here[1]} to {target[0]}/{target[1]}"
             if not isinstance(target, (set, frozenset)):
                 try:
-                    av_ = self.avoid_for(target)     # (as _plan_route: inside an avoided area you just walk out —
+                    av_ = self.avoid_for(target, here)   # (as _plan_route: inside an avoided area you just walk out —
                     bl = w.why_no_route(here, target, level=self.route_level(),   # path_refusals 2026-11-29)
                                         have=self.held_items() or set(), avoid=None if here in av_ else av_)
                 except Exception:
@@ -3971,7 +4118,12 @@ class Automation:
     def _idle_here(self) -> bool:
         """Nothing going on: not walking, resting, fighting or planning a route, no monsters here, the room known."""
         st = self.st
-        if self.walking or st.resting or st.in_combat or getattr(self, "_planning", False) or not st.room:
+        # (hunt 12-20 live_party: stopped after a sys goto escape, sitting at full HP/mana with '(Resting)' still on
+        #  the prompt — Miserable sent 'l' every 6 s for three hours. Resting with nothing left to regain is idle)
+        topped = bool(st.resting and not self.walking and st.max_hp and st.hp is not None and st.hp >= st.max_hp
+                      and (not st.max_ma or (st.ma is not None and st.ma >= st.max_ma)))
+        if self.walking or (st.resting and not topped) or st.in_combat or getattr(self, "_planning", False) \
+                or not st.room:
             return False
         if st.view and st.view.monsters:
             # (Dan, 12-16: standing by a boss it won't touch — the aged titan in the Throne Room, a party member's
@@ -4220,6 +4372,9 @@ class Automation:
             self._al_pending_tick(now)
         if self.cfg.attack_last and st.in_combat:
             self._al_last_call(now)
+        b_ = getattr(self, "_bring", None)
+        if b_ and b_.get("from") and st.room and st.room != b_["from"]:
+            b_.setdefault("land", st.room)        # where we came out (a fight there keeps walk() from seeing it)
         if not self.walking and getattr(self, "_bring", None) and self._bring.get("typed"):
             self._waiting_for_party_through(now)
         da = getattr(self, "_death_hangup_at", 0)
@@ -4988,7 +5143,7 @@ class Automation:
     def in_deadly(self) -> bool:
         """In a room you can't stay in (Settings → deadly_rooms; learned when 'You are drowning!' shows)."""
         v = self.st.view
-        if not v or not v.name:
+        if not v or not getattr(v, "name", None):
             return False
         names = {n.lower() for n in (getattr(self.cfg, "deadly_rooms", None) or [])}
         return v.name.lower() in names
@@ -7816,6 +7971,9 @@ class Automation:
         last = st.history[-2] if len(st.history) >= 2 else None
         room = self.s.world.room(here) if here else None
         shown = set(st.view.exits) if st.view and st.view.exits else None
+        # (bug hunt 12-20, danger_flee: a closed door is no way out — running into it costs a round, and every new run
+        #  went 'back the way we came' through the same shut door again)
+        closed = set(getattr(st.view, "closed", None) or ()) if st.view else set()
         def ok(d):
             return d not in tried and (shown is None or d in shown)
         dirs = []
@@ -7824,7 +7982,7 @@ class Automation:
         rf_ = getattr(self, "_run_from", None)
         fled_from = bool(last and rf_ == last and time.time() - getattr(self, "_flee_at", 0) < 60)
         if room and last and cfg.go_back_if_running and not onward and not fled_from:
-            dirs = [d for d, ex in room.exits.items() if ex.to == last and ex.visible and ok(d)]
+            dirs = [d for d, ex in room.exits.items() if ex.to == last and ex.visible and ok(d) and d not in closed]
         if not dirs and shown:
             dirs = [d for d in sorted(shown, key=lambda d: DIRS.index(d) if d in DIRS else 99) if ok(d)]
             if (onward or fled_from) and room and last:    # keep going away, not back into the fight
@@ -7837,6 +7995,7 @@ class Automation:
             # plain exits first: a closed door or a trap is a bad way out
             if room:
                 dirs.sort(key=lambda d: 0 if (d in room.exits and room.exits[d].kind == "normal") else 1)
+            dirs.sort(key=lambda d: d in closed)
         if not dirs and shown is None and room:
             dirs = [d for d, ex in room.exits.items() if ex.kind == "normal" and ok(d)]
         if dirs:
@@ -7859,8 +8018,12 @@ class Automation:
             self.status = "Low HP — no exit to run to"
             self.log("Can't run: no usable exit here")
 
+    FLEE_BLOCKED_RE = re.compile(r"(?:door|gate) is (?:closed|locked)|closed door in that direction|"
+                                 r"blocks your (?:way|path)|path is blocked|portal is (?:closed|shut)", re.I)
+
     def flee_failed(self):
-        """'There is no exit in that direction!' right after running: try the next exit at once."""
+        """'There is no exit in that direction!' (or a shut door / something in the way) right after running: try
+        the next exit at once."""
         if getattr(self, "_flee_dir", None) and time.time() - getattr(self, "_flee_at", 0) < 4:
             self._flee_dir = None
             self.log("That way out didn't work — trying another exit")
@@ -9051,6 +9214,35 @@ class Automation:
             mult = {"copper": 1, "silver": 10, "gold": 100, "platinum": 10000, "runic": 1000000}[mt.group(2)]
             st.wealth = min(st.wealth or 0, int(mt.group(1)) * mult - 1)
             self.s.partysync.tell_toll(int(mt.group(1)) * mult)
+        if not mt and "learn to count and don't waste my time" in low:
+            # (12-20, burn hunt: the Blackwater wharf's fare master — 'secure passage to terra fuego' with too little
+            #  money gets 'Jorgan growls angrily, "Learn to count…"', no amount. A follower never asked for gold and
+            #  was left on the wharf.) The fare is the paid exit we just asked for (else the dearest one here)
+            fare, sent_ = 0, [c.lower() for t_, c in getattr(self.s, "_recent_sent", []) if time.time() - t_ < 15]
+            for k_ in ([st.room] if st.room else list(st.candidates or [])[:3]):
+                r_ = self.s.world.rooms.get(k_) if k_ else None
+                for ex_ in ((r_.exits.values() if isinstance(r_.exits, dict) else r_.exits) if r_ else []):
+                    p_ = int((getattr(ex_, "req", None) or {}).get("price") or 0)
+                    tc_ = (getattr(ex_, "text_command", None) or "").lower()
+                    if p_ and tc_ and any(c == tc_ or c.endswith(" " + tc_) for c in sent_):
+                        fare = p_
+                        break
+                    fare = max(fare, p_) if not any(c.startswith("secure passage") for c in sent_) else fare
+                if fare:
+                    break
+            if fare:
+                st.wealth = min(st.wealth or 0, fare - 1)
+            self.s.partysync.tell_toll(fare)
+        if not mt and getattr(self.x, "_following", None) and not self.walking:
+            from .gamestate import GATE_REFUSE_RE, CHAT_LINE_RE
+            gr_ = getattr(st, "gate_refused", None)
+            # (review 12-20: not someone talking — "Bob gossips: you may not go through this exit" walled the leader's
+            #  exit for an hour and stopped its loop there)
+            if GATE_REFUSE_RE.search(low) and not (gr_ and time.time() - gr_[3] < 2) and \
+                    not CHAT_LINE_RE.match(text.strip()):   # (not a move we typed, not chat)
+                # following: a gate the leader walked through turned us back (level, class, alignment, quest, item —
+                # the game says nothing to the leader): tell its MudPilot where, as for a toll (cohesion_gates 12-20)
+                self.s.partysync.tell_gate(text.strip())
         if "too heavy to move" in low and self.ready("heavy_move_i", 20):
             self.log("Too heavy to move — reading the pack")
             self.send("i")                           # (makeroom / drop rules work from a fresh pack)
@@ -9262,6 +9454,8 @@ class Automation:
         if low.strip() in _DIRS:
             # the game echoes each move before its answer: remember which one the next 'no exit' belongs to
             self._move_echo = (_DIRS[low.strip()], time.time())
+        if getattr(self, "_flee_dir", None) and self.FLEE_BLOCKED_RE.search(low):
+            self.flee_failed()                       # (ran into a shut door: another way out, now — bug hunt 12-20)
         if "no exit in that direction" in low or "can't go that way" in low or "cannot go that way" in low:
             echo = getattr(self, "_move_echo", None)
             key_ = (getattr(self, "_resends", None) or (None, 0))[0]
@@ -9360,10 +9554,42 @@ class Automation:
         if low.strip() == "your command had no effect.":
             self._attack_no_effect()
         kt_ = getattr(self, "_key_try", None)
+        if kt_ and low.strip() == "you must be wearing that item to use it!" and time.time() - kt_[3] < 4:
+            # (hunt 12-20 pathing_sim, omniv1 12-19 12:04: the Black Fortress vault door 7/1257 E takes the glowing red
+            #  amulet — 'use glowing red amulet east' got this, the next 'open east' "The door is locked." and the Go to
+            #  stopped there. Dan put it on by hand ('eq amulet') and the use opened it.) Put it on and try the key
+            #  again — once per door
+            self._key_try = None
+            kw_ = self.__dict__.setdefault("_key_worn", {})
+            name_ = self._door_key(kt_[0], kt_[1])
+            if name_ and (tuple(kt_[0]), kt_[1]) not in kw_:
+                kw_[(tuple(kt_[0]), kt_[1])] = time.time()
+                self.log(f"The {name_} has to be worn to use it — putting it on")
+                self.send(f"eq {name_}")
+                # (hunt 12-20 errands: and what it replaced goes back on once the door's unlocked — the amulet crumbled
+                #  in the lock and omniv1's phoenix feather sat in the pack, neck empty, 40+ minutes)
+                try:
+                    from .itemspells import ready_around
+                    g_ = (getattr(self.s.world, "gear", None) or {}).get(kt_[2])
+                    rd_ = ready_around(self.s.world, g_, "\0", st.carrying or "") if g_ else []
+                    back_ = rd_[rd_.index("\0") + 1:] if "\0" in rd_ else []
+                    self._key_wear_back = (back_, tuple(kt_[0]), kt_[1], time.time()) if back_ else None
+                except Exception:
+                    self._key_wear_back = None
+                self._lock_tries.pop(kt_[1], None)
+                if st.room and tuple(st.room) == tuple(kt_[0]):
+                    self._locked_dir = kt_[1]
+                    self._door_wait_until = time.time() + 1.5
+            return
         if kt_ and low.strip() == "your command had no effect." and time.time() - kt_[3] < 4:
             # our 'use <key> <dir>' at a locked door did nothing: the wrong side for that key (12-12 report) —
             # remember it, and the next try at this door is a bash / pick
             self._key_try = None
+            kb_ = getattr(self, "_key_wear_back", None)
+            if kb_ and (kb_[1], kb_[2]) == (tuple(kt_[0]), kt_[1]):
+                self._key_wear_back = None           # (review 12-20: the worn key is a dud here — put back what it
+                for c_ in kb_[0]:                    #  replaced now; the door's bashed / picked)
+                    self.send(c_)
             self._note_key_dud(kt_[0], kt_[1], kt_[2])
             self._lock_tries.pop(kt_[1], None)
             (self.__dict__.setdefault("_lock_keys", {})).pop((kt_[0], kt_[1]), None)
@@ -9476,6 +9702,14 @@ class Automation:
         elif self._opening_dir and re.search(r"\b(is|are) locked\b|\blocked\.", low):   # (not "blocked." — loopsD D1)
             self._locked_dir = self._opening_dir
             self._door_wait_until = 0
+        kb_ = getattr(self, "_key_wear_back", None)
+        if kb_ and (time.time() - kb_[3] > 60 or re.search(r"^you (?:successfully )?unlock(?:ed)? (?:the )?(?:door|lock)",
+                                                           low)):
+            self._key_wear_back = None
+            # the worn key did its job: what it replaced goes back on — and also when it never did (review 12-20: the
+            # door didn't unlock in the minute, the amulet stayed on and the feather stayed in the pack for good)
+            for c_ in kb_[0]:
+                self.send(c_)
         if re.search(r"^you (?:successfully )?(?:unlock(?:ed)?|pick(?:ed)?) (?:the )?(?:door|lock)", low):
             # unlocked is not open — after a key OR a pick the door still has to be opened (Dan); the pyramid key
             # door said "You successfully unlocked the door.", then 'w' got "The door is closed!" and the key was
@@ -11625,7 +11859,7 @@ class Automation:
             return
         jw = getattr(self.s, "_join_watch", None) or {}
         waiting = [n for n, w in jw.items() if now - w.get("t0", w["t"]) < self.JOIN_WAIT]
-        if waiting and self.x.leading():
+        if waiting and self.x.leading() and not self.in_deadly():
             # invited and not following yet ('X started to follow you.' not seen): don't leave them behind
             # (Dan, 2026-10-30: 'if one of them had lagged out and didn't join would he still have gone?')
             self.status = f"Waiting for {', '.join(waiting)} to join"
@@ -12123,6 +12357,8 @@ class Automation:
         left = len(mp.steps) - self.idx
         self.status = f"{left} room{'s' if left != 1 else ''} to go  {mp.title}" if not self.loop else \
             f"{left} left this lap  {mp.title}"
+        if self._party_gate_ahead(step, here):
+            return
         dest_room = self.s.world.room(step.dest) if step.dest else None
         # (12-12, a ranger's report "moving without sneaking when sneak enabled": 'smart' only sneaks into lair rooms
         #  in a party — but a backstabber wants to be sneaking for every wanderer too, so with backstabs on it's always)
@@ -13137,8 +13373,23 @@ class Automation:
         if not b:
             return False
         st = self.st
+        if self.in_deadly():
+            # (bug hunt 12-20, danger_flee: 'dive pool' / 'dive well' land the party in the Muddy Underwater Passage —
+            #  standing there waiting for the others to come through drowns you. Walk on; the wait starts again in
+            #  the first room you can stand in)
+            b.update(dest=None, typed=True, land=None, t=now)
+            return False
         if b.get("typed") and b["dest"] is None:
             b["dest"] = st.room                     # wherever the portal put us
+        if st.room and b.get("land") and st.room not in (b["land"], b.get("dest"), b["from"]) and now - b["t"] > 20 \
+                and not self.s.world.look_alike(st.room):
+            # (12-19 PVE: 'go fissure', a fight, Dan's Stop + disband + a token to Port Blackwater + a Go to — this
+            #  old wait woke up at the gate, '/Buddy @do go fissure' sent him through, and 30 s on a 377-step Go to
+            #  set off to fetch him.) We've moved on from where we came through: it's over
+            self.log(f"Not waiting for {', '.join(b['names'])} to come through '{b['cmd']}' any more — "
+                     f"we've moved on since")
+            self._bring = None
+            return False
         if getattr(self.x, "_party_broke_at", 0) >= b["t"] - 1:
             b["broke"] = True                       # going through broke the party (vortex): they're not 'in it'
         if st.room != b["dest"] and not (b.get("broke") and st.room != b.get("from")):
@@ -13147,6 +13398,8 @@ class Automation:
             if now - b["t"] > 20:
                 self._bring = None                  # never got there (failed, or somewhere else)
             return False
+        if st.room:
+            b["land"] = st.room                     # where we're waiting for them
         cb_ = getattr(self.s, "comeback", None)
         if cb_ is not None and any(cb_.is_dismissed(n) for n in b["names"]):
             b["names"] = [n for n in b["names"] if not cb_.is_dismissed(n)]   # uninvited: not brought through
@@ -13692,6 +13945,7 @@ class Automation:
         level), and round any exit that's just failed."""
         w, cfg = self.s.world, self.cfg
         avoid = self.avoid_set()
+        avoid = avoid - self._avoid_pocket(here, avoid) if here and avoid else avoid   # (a pocket: as Go to)
         if here and (tuple(here) in avoid or (cfg.avoid_mode or "ask").lower() == "allow"):
             # already in the avoided area (a loop you run in the Negative Power Plane / Black Wasteland / Webbed Mine),
             # or avoiding is off: the same rule Go to's own planning uses (loopsB B2: "lost and no route back to the
@@ -14741,7 +14995,7 @@ class Automation:
         if pct and st.max_hp:
             from .danger import fight_estimate
             try:
-                est = fight_estimate(self.s.danger, bosses)
+                est = fight_estimate(self.s.danger, bosses, room=dest)
             except Exception:
                 est = None
             if est is not None and est < st.max_hp * pct / 100:
@@ -14804,7 +15058,7 @@ class Automation:
             if pct and st.max_hp:
                 from .danger import fight_estimate
                 try:
-                    est = fight_estimate(self.s.danger, bosses)
+                    est = fight_estimate(self.s.danger, bosses, room=dest)
                 except Exception:
                     est = None
                 if est is not None and est < st.max_hp * pct / 100:

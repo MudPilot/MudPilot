@@ -6,7 +6,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from mudpilot.worlddb import WorldDB
 from mudpilot.session import Session
 
-w = WorldDB(os.path.join(os.path.dirname(__file__), "..", "data", "boards", "Paradigm", "world.db"))
+# (12-20: the shipped map — data\boards\Paradigm only exists on a desktop that has run MudPilot on Paradigm)
+w = WorldDB(os.path.join(os.path.dirname(__file__), "..", "mudpilot", "bundled", "Paradigm.db"))
 MD = """\
 CA701555:00000000:0:0:0:CLSD:Arlysia:Crystal Lake, Southern Dock-17 569
 70500004:00000010:0:0:0:BHGC:Barren Hills:Stone Giant Chieftain-1601095

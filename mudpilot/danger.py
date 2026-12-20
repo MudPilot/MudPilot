@@ -215,13 +215,14 @@ class Danger:
         return need, a
 
 
-def fight_estimate(danger, recs) -> float:
-    """Expected damage to you from the monsters in the room right now (rough, like assess)."""
+def fight_estimate(danger, recs, room=None) -> float:
+    """Expected damage to you from the monsters in the room right now (rough, like assess). room: where the fight
+    would be, when it isn't here (a boss in the next room) — what you've taken in THAT lair counts, not this one's."""
     st = danger.s.state
     recs = [r for r in recs if r]
     if not recs:
         return 0.0
-    room = st.room
+    room = st.room if room is None else tuple(room)
     w = danger.s.world
     r = w.room(room) if room else None
     if r and r.lair:

@@ -5,7 +5,9 @@ from mudpilot import bosses as B
 from mudpilot.worlddb import WorldDB
 B.BOSS_FILE_OVERRIDE = os.path.join(tempfile.mkdtemp(), "b.json")
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-w = WorldDB(os.path.join(here, "data", "boards", "Paradigm", "world.db"))
+# (12-20: the shipped map, not the desktop's data\boards\Paradigm — absent in a fresh copy / CI, where WorldDB came
+#  up empty and the first lookup died with StopIteration)
+w = WorldDB(os.path.join(here, "mudpilot", "bundled", "Paradigm.db"))
 class S: pass
 s = S(); s.world = w; s.log = lambda *a: None; s.on_alert = lambda *a: None
 class St: room = None; candidates = []; view = None; in_combat = False

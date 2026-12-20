@@ -130,8 +130,7 @@ class Scheduler:
             if s.telnet.connected:
                 why = "already connected"
             else:
-                s._want_connected = True
-                s.connect()
+                s.connect_bg("Scheduled log on", last=False)
         elif act == "log off":
             if not s.telnet.connected:
                 why = "not connected"
@@ -142,7 +141,7 @@ class Scheduler:
             if not s.telnet.connected:
                 why = "not connected"
             else:
-                s.relog() if hasattr(s, "relog") else s.disconnect()
+                s.relog("Scheduled relog")
         elif act in ("go to", "loop", "command") and not (s.telnet.connected and s._entered):
             why = "not in the game"
         elif act == "go to":

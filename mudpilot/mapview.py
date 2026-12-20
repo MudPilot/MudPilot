@@ -117,6 +117,12 @@ class MapView(tk.Canvas):
         if self.scout and self.scout[1] != me and self.follow:
             self.scout = None                           # you moved: back to following you
         center = (ov or {}).get("center") or (self.scout[0] if self.scout else None) or me
+        if center and not self.s.world.room(center):
+            # (ui hunt 12-20: a room this map doesn't have — the room you were looking at before switching board —
+            #  was an AttributeError on every redraw, and set_board stopped half way) back to where you are
+            if self.scout and self.scout[0] == center:
+                self.scout = None
+            center = me if me and self.s.world.room(me) else None
         trail = set((ov or {}).get("trail") or [])
         start = (ov or {}).get("start")
         if not center:

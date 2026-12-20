@@ -555,10 +555,7 @@ class RemoteControl:
         self._summon_tick()
         if self._relog_at and time.time() >= self._relog_at:
             self._relog_at = 0.0
-            try:
-                self.s.connect()
-            except OSError as e:
-                self.s.log(f"Relog failed: {e}")
+            self.s.connect_bg("Relog")
 
     # ------------------------------------------------------------ helpers
     def _room_text(self):
@@ -1682,6 +1679,15 @@ class RemoteControl:
                 self.s.send(f"invite {s}", from_bot=True)
             self.s.log(f"{s} sent @comeback {key[0]}/{key[1]} — we're together already, not walking")
             return "we're in the same room"
+        f0, b0 = cb.fetch, self.s.bot
+        if f0 and (f0.get("name") or "").lower() == s.lower() and f0.get("phase") == "going" and \
+                tuple(f0.get("room") or ()) == key and (getattr(b0, "_planning", False) or
+                                                        (b0.walking and getattr(b0, "_goto_target", None) == key)):
+            # (12-20 hunt, omniv1 12-19 17:16-17:22: a member back at the temple re-sends @comeback every minute; each
+            #  one planned the Go to again — with its 90 s route question — so the leader walked ~30 s in every 2 min)
+            if not in_party:
+                f0["no_invite"] = False
+            return f"on my way to {key[0]}/{key[1]}"
         cb._ask_where(s, ask=False)
         cb.fetch.update(phase="going", room=key, no_invite=in_party)   # there: invite them (unless still partied)
         if cb.meet_outside_toll(cb.fetch, key):

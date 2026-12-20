@@ -21,6 +21,8 @@ Wire format (party members only, hidden by the Conversations '@ / bot' filter):
     @mpsync sell runed stone cudgel;broadsword   at the shop on a 'sell when the party's full' trip: sell these,
                                     down to your own 'keep' (0.8.227.7) …
     @mpsync sold                    … done (the leader walks back once everyone's said it)
+    @mpsync gate 1/72 <line>        a gate in that room turned me back following you (level, class, alignment,
+                                    quest, item): come back for me, take the party round it (cohesion_gates 12-20)
     @mpsync leaving                 a follower sent '@reloop' is leaving the party on purpose: its leader dismisses it
                                     (no fetching it back), as if uninvited (review 2026-11-29)
     @mpsync disband                 the leader's player disbanded on purpose (0.8.227.7): no @comeback, and no
@@ -42,6 +44,52 @@ ST_RE = re.compile(r"r=(\d)\s+h=(\d+)\s+m=(\d+)")
 LVL_RE = re.compile(r"\blvl[= ](\d+)")
 FRESH = 900          # a rest is told when it starts and when it ends — no heartbeat (Dan: too many telepaths)
 QWATCH_SECS = 600    # a quest watch: the party checks its flags for 10 minutes after the leader's quest-style command
+GIVE_COINS = (("gold crown", "gold", 100), ("platinum piece", "platinum", 10000), ("runic coin", "runic", 1000000))
+
+
+def give_coins(state, copper: int, name: str) -> tuple:
+    """(commands, copper handed over) to give `name` at least `copper` from the coins we carry. Hunt 12-20 (live_pve):
+    'give 19961 gold Buddy' got "Syntax: GIVE {amount} {currency} TO {someone}" (the 'to' is needed), and Miserable
+    PVE carries 69 gold crowns — the rest of his money is platinum and runics — so the gold never came and Buddy was
+    left at the Blackwater ship three times (~8 min at sea each). The smallest coin we carry enough of; else the
+    biggest ones first, topped up with the next one up. Coins not read yet: gold, as before."""
+    copper = max(int(copper or 0), 1)
+    have = {ck: int(n or 0) for ck, n in (getattr(state, "coins", None) or {}).items()}
+    if not have:
+        g = -(-copper // 100)
+        return [f"give {g} gold to {name}"], g * 100
+    for ck, word, val in GIVE_COINS:
+        n = -(-copper // val)
+        if have.get(ck, 0) >= n:
+            return [f"give {n} {word} to {name}"], n * val
+    take, left = {}, copper
+    for ck, word, val in reversed(GIVE_COINS):
+        n = min(have.get(ck, 0), left // val)
+        if n:
+            take[ck], left = n, left - n * val
+    for ck, word, val in GIVE_COINS:
+        if left > 0 and have.get(ck, 0) - take.get(ck, 0) >= -(-left // val):
+            take[ck] = take.get(ck, 0) + -(-left // val)
+            left = 0
+    if left > 0:
+        return [], 0                                  # not enough coins on us (the bank has the rest)
+    out = [(f"give {take[ck]} {word} to {name}", take[ck] * val) for ck, word, val in reversed(GIVE_COINS)
+           if take.get(ck)]
+    return [c for c, _v in out], sum(v for _c, v in out)
+
+
+def gave_coins(state, cmds):
+    """What give_coins' commands take out of our purse (the next 'i' says it for sure)."""
+    coins = getattr(state, "coins", None)
+    if not isinstance(coins, dict):
+        return
+    for c in cmds:
+        m = re.match(r"^give (\d+) (\w+) to ", c)
+        ck = next((k for k, w, _v in GIVE_COINS if m and w == m.group(2)), None)
+        if ck and ck in coins:
+            coins[ck] = max(0, coins[ck] - int(m.group(1)))
+
+
 
 
 class PartySync:
@@ -277,6 +325,56 @@ class PartySync:
         self.s.log(f"Can't pay the {copper:,}-copper toll — asking {leader} for gold")
         self.s.send(f"/{leader} @mpsync toll {int(copper)}", from_bot=True)
 
+    def tell_gate(self, line: str):
+        """Following, a gate the leader went through turned me back (level, class, alignment, quest flag, item, a
+        spell — not a toll: tell_toll). The game tells the leader nothing; tell its MudPilot where I am, so it comes
+        back for me and takes the party another way (cohesion_gates 12-20). Once a minute at most."""
+        x = getattr(self.s.bot, "x", None)
+        leader = getattr(x, "_following", None) or getattr(x, "_followed", None)
+        room = self.s.state.room
+        if not leader or not room or leader.lower() not in {n.lower() for n in self.peers}:
+            return
+        if not self.s.bot.ready("mpsync_gate", 60):
+            return
+        why = re.sub(r"[^\w ,.'!-]", "", line or "").strip()[:80]
+        self.s.log(f"Turned back following {leader}: '{why}' — telling them")
+        self.s.send(f"/{leader} @mpsync gate {room[0]}/{room[1]} {why}", from_bot=True)
+
+    def _note_gate(self, sender, a):
+        """'@mpsync gate 1/72 <the game's line>': a member was turned back at a gate in that room. Find which exit we
+        took out of it, make it a wall for the party's routing for an hour, note it for the walk (a loop through it
+        stops — Bot._party_gate_ahead) and go back for them (cohesion_gates 12-20)."""
+        m = re.match(r"(\d+)/(\d+)\s*(.*)$", (a or "").strip())
+        b, w, st = self.s.bot, self.s.world, self.s.state
+        if not m or not b.x.leading():
+            return
+        cb = self.s.comeback
+        if not (any(n.lower() == sender.lower() for n in (st.party or {})) or cb.was_member(sender)):
+            return                                   # (only our own party's members move our walls)
+        room, why = (int(m.group(1)), int(m.group(2))), m.group(3).strip()[:80]
+        r = w.room(room)
+        d = None
+        steps = list(getattr(b.path, "steps", None) or [])
+        took = [i for i, stp in enumerate(steps) if stp.dir and tuple(stp.room or ()) == room]
+        if took:
+            d = steps[([i for i in took if i < (b.idx or 0)] or took)[-1]].dir
+        if d is None and r is not None:
+            hist = list(getattr(st, "history", None) or [])
+            nxt = next((hist[i + 1] for i in range(len(hist) - 2, -1, -1) if hist[i] == room), None)
+            d = next((dd for dd, e in r.exits.items() if nxt is not None and tuple(e.to) == tuple(nxt)), None)
+        ex = r.exits.get(d) if (r is not None and d) else None
+        from .worlddb import DIR_WORDS
+        where = f"the {DIR_WORDS.get(d, d).lower()} exit of {r.name if r else '?'} ({room[0]}/{room[1]})" if d else f"{room[0]}/{room[1]}"
+        if d:
+            b.__dict__.setdefault("_party_gates", {})[(room, d)] = {"who": sender, "why": why, "t": time.time()}
+        if ex is not None:
+            w.refuse_door(ex, mins=60)
+        self.s.log(f"Party sync: {sender} was turned back at {where} ('{why}') — the party goes round it")
+        try:
+            cb.left_behind(sender, f"was turned back at {where}", in_party=True)
+        except Exception:
+            pass
+
     def pay_tolls(self, need: int = 0) -> list:
         """Leading: give gold to each MudPilot follower here who's short — one that said it couldn't pay a toll,
         or (need = the tolls on the walk ahead, copper) whose cash is under it. Tops them up to 50 gold or the
@@ -307,11 +405,18 @@ class PartySync:
                 if s.bot.ready(f"toll_poor_{n.lower()}", 120):
                     s.log(f"Party sync: {n} needs {gold} gold for tolls — not enough cash on me to give it")
                 continue
-            s.send(f"give {gold} gold {n}", from_bot=True)
+            cmds, given = give_coins(st, gold * 100, n)
+            if not cmds:
+                if s.bot.ready(f"toll_poor_{n.lower()}", 120):
+                    s.log(f"Party sync: {n} needs {gold} gold for tolls — not enough coins on me to give it")
+                continue
+            for c in cmds:
+                s.send(c, from_bot=True)
+            gave_coins(st, cmds)
             s.log(f"Party sync: gave {n} {gold} gold for tolls")
-            mine -= gold * 100
+            mine -= given
             st.wealth = mine
-            p["me"]["cash"] = have + gold * 100
+            p["me"]["cash"] = have + given
             p.pop("toll_need", None)
             paid.append(n)
         return paid
@@ -417,6 +522,9 @@ class PartySync:
                     self.s.comeback.left_behind(sender, "couldn't pay a toll and didn't come through", in_party=True)
                 except Exception:
                     pass
+            return None
+        if a.startswith("gate "):
+            self._note_gate(sender, a[5:])
             return None
         if a.startswith("leaving"):
             try:

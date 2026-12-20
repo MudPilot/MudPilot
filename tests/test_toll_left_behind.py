@@ -38,7 +38,7 @@ sent.clear(); logs.clear()
 s.partysync.peers["Tommy"]["me"]["cash"] = 0
 b.start_path(mp, False, checked=True)
 check(f"checked walk: gold handed over before the toll ({[c for c in sent if c.startswith('give')]})",
-      "give 50 gold Tommy" in sent)
+      "give 50 gold to Tommy" in sent)
 
 # --- 2. '@mpsync toll' from a member who didn't come through: the leader goes back for them
 s, sent, logs = mk("Miserable"); b, g, cb = s.bot, s.state, s.comeback
@@ -112,7 +112,7 @@ b.x._own_party = True
 sent.clear()
 s.partysync.pay_tolls(500)
 check(f"unknown cash + a toll ahead: gold handed over ({[c for c in sent if c.startswith('give')]})",
-      "give 50 gold Dimebag" in sent)
+      "give 50 gold to Dimebag" in sent)
 sent.clear()
 s.partysync.peers = {"Dimebag": {"me": {"lvl": 24}, "t": time.time()}}
 s.partysync.pay_tolls(0)

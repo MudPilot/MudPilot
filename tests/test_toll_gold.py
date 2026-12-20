@@ -58,7 +58,7 @@ ms.partysync.command("Evolution", "toll 500")
 check(f"not in the room: nothing given yet ({mssent})", not any(c.startswith("give ") for c in mssent))
 ms.state.view = type("V", (), {"players": ["Evolution", "Buddy"]})()
 ms.partysync.tick()
-check(f"together: 50 gold to Evolution ({mssent})", "give 50 gold Evolution" in mssent)
+check(f"together: 50 gold to Evolution ({mssent})", "give 50 gold to Evolution" in mssent)
 mssent.clear(); ms.bot._ready = {}
 ms.partysync.tick()
 check(f"…just the once ({mssent})", not any(c.startswith("give ") for c in mssent))
@@ -70,7 +70,7 @@ ms2.state.view = type("V", (), {"players": ["Evolution"]})()
 ms2.partysync.peers = {"Evolution": {"me": {"lvl": 50, "cash": 120}}}
 got = ms2.partysync.pay_tolls(1000)
 check(f"walk with 1,000 copper of tolls, Evolution has 120: topped up to 50 gold ({s2})",
-      got == ["Evolution"] and "give 49 gold Evolution" in s2)
+      got == ["Evolution"] and "give 49 gold to Evolution" in s2)
 s2.clear()
 ms2.partysync.peers = {"Evolution": {"me": {"lvl": 50, "cash": 90_000}}}
 check(f"one with plenty gets nothing ({s2})", ms2.partysync.pay_tolls(1000) == [] and not s2)
@@ -90,5 +90,15 @@ ev.state.wealth = 6000; ev.partysync._me_checked = 0
 ev.partysync.tick()
 n3 = len([c for c in evsent if "@mpsync me" in c])
 check(f"cash re-sync only across 50 gold ({n1}, {n2}, {n3})", (n1, n2, n3) == (1, 1, 2))
+
+# --- (12-20) the Blackwater wharf fare master refuses a follower with no amount in the line: it still asks for gold
+bd, bdsent = make("Buddy")
+bd.partysync.peers = {"Miserable": {"me": {"lvl": 62}}}
+bd.state.wealth = 6000
+bd.state.candidates = [(14, 759)]
+bd._line([("You are now following Miserable.", Style())])
+bd._recent_sent = [(time.time(), "secure passage to terra fuego")]
+bd._line([('Jorgan growls angrily, "Learn to count and don\'t waste my time!"', Style())])
+check(f"fare refused: the follower asks for that fare ({bdsent})", "/Miserable @mpsync toll 2000000" in bdsent)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

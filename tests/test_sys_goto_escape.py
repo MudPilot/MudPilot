@@ -33,7 +33,7 @@ def make(gotos=True, escape=True):
 s, sent, closed = make()
 s.safety._hp_drop_at = time.time()
 s._line([("[HP=40/MA=40]:", Style())]); s.safety.tick()
-check(f"low HP: 'break' then 'sys goto sil' ({sent})", sent[-2:] == ["break", "sys goto sil"])
+check(f"low HP: 'break' then 'sys goto sil' ({sent})", sent[-3:] == ["break", "sys goto sil", "l"])
 check("…and no hang-up", not closed and s.telnet.connected)
 s.state.candidates = [(1, 1)]                        # landed in Silvermere
 s._line([("[HP=35/MA=40]:", Style())]); s.safety.tick()

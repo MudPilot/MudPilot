@@ -128,7 +128,7 @@ s.trips.withdraw_for = lambda mp_, loop, short, why="", after=None, room=None: s
 s.trips.bal_at = time.time(); s.trips.near_bank_with = lambda need, limit=None: (1, 297)
 check("member short, I've plenty: the trip goes", Tr.lap_end(mp) is True)
 check(f"…I hand them the gold ({[x for x in sent if isinstance(x, str) and 'give' in x]})",
-      any(isinstance(x, str) and x.startswith("give ") and x.endswith(" gold Miserable") for x in sent))
+      any(isinstance(x, str) and x.startswith("give ") and x.endswith(" gold to Miserable") for x in sent))
 check(f"…and nobody goes to the bank ({[x for x in sent if isinstance(x, tuple)]})",
       not any(isinstance(x, tuple) for x in sent) and not any("@ptrain bank" in str(x) for x in sent))
 

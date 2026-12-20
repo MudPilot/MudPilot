@@ -4002,8 +4002,25 @@ Good to know
         self._apply_layout()
         st.save()
 
+    def _one_window(self, key, w=None):
+        """(ui hunt 12-20) Font, About and Remote @ commands opened a second copy on every click: bring the open one
+        to the front instead. With w: remember it as the open one."""
+        if w is not None:
+            self.__dict__["_one_" + key] = w
+            return w
+        old = self.__dict__.get("_one_" + key)
+        try:
+            if old is not None and old.winfo_exists():
+                old.deiconify()
+                old.lift()
+                return old
+        except tk.TclError:
+            pass
+        return None
+
     def font_dialog(self):
-        FontDialog(self.root, self)
+        if not self._one_window("font"):
+            self._one_window("font", FontDialog(self.root, self))
 
     def zoom_font(self, d):
         """A− / A+ (or Ctrl+mouse wheel, Ctrl+= / Ctrl+-): change the MUD window's font size."""
@@ -4087,7 +4104,9 @@ Good to know
 
     def about(self):
         from . import __version__
-        d = tk.Toplevel(self.root)
+        if self._one_window("about"):
+            return
+        d = self._one_window("about", tk.Toplevel(self.root))
         d.title("About MudPilot")
         d.configure(background=PANEL)
         d.resizable(False, False)
@@ -7266,7 +7285,9 @@ Good to know
     def remote_help(self):
         """Every @ command another player can send this MudPilot, with an example of each."""
         from .remote import HELP, CATEGORIES
-        d = tk.Toplevel(self.root)
+        if self._one_window("remote_help"):
+            return
+        d = self._one_window("remote_help", tk.Toplevel(self.root))
         d.title("Remote @ commands - MudPilot")
         d.configure(background=PANEL)
         d.geometry("980x640")

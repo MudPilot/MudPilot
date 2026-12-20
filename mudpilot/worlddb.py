@@ -295,6 +295,8 @@ class WorldDB:
         self.items: dict[int, dict] = {}
         self.item_names: dict[str, dict] = {}
         self.spells: dict[int, dict] = {}
+        # (ui hunt 12-20: with no MME data loaded, Spellbook / Combat calc / Exp calc were an AttributeError)
+        self.gear, self.classes, self.races, self.shops = {}, {}, {}, {}
         if os.path.exists(path):
             self.load()
 
@@ -849,8 +851,20 @@ class WorldDB:
         exit with matching exits, it takes the name the game shows, for this session."""
         r = self.rooms.get(tuple(key))
         name = (name or "").strip()
-        if not r or r.name.strip() or not name or name in ("?", "(dark)", "(blind)"):
+        named = self.__dict__.get("named_rooms") or {}
+        learned = tuple(key) in named
+        if not r or (r.name.strip() and not learned) or not name or name in ("?", "(dark)", "(blind)") \
+                or r.name == name:
             return False
+        # (bug hunt 12-20: a step taken while the tracker was a room off named 15/923 'Mossy Tunnel' — saved for the
+        #  board, every real visit after lost the place there, and Mossy Tunnel got a look-alike) a name MME gives
+        #  another room is never learned; a learned name that turned out wrong is replaced
+        if any(k not in named for k in self.by_name.get(name.lower(), ())):
+            return False
+        if learned:
+            old = self.by_name.get(r.name.lower(), [])
+            if tuple(key) in old:
+                old.remove(tuple(key))
         r.name = name
         self.by_name.setdefault(name.lower(), []).append(tuple(key))
         self.__dict__.setdefault("named_rooms", {})[tuple(key)] = name

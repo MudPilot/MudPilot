@@ -26,9 +26,9 @@ msg = r.c_comeback("Dimebag", "17 1640")
 check(f"@comeback from a member: going ({msg})", cb.fetch and cb.fetch["phase"] == "going")
 cb.fetch["no_invite"] = True                       # (a member who thinks he's still with us)
 # on the way a 'par' comes back without him: the game dropped him
-g.party = {"Tommy": {"t": time.time()}}; g.party_read_at = time.time()
+g.party = {"Tommy": {"t": time.time()}}
 g.candidates = [room]; s.bot.walking = False; sent.clear()
-cb.fetch["t"] = time.time()
+cb.fetch["t"] = time.time(); g.party_read_at = time.time() + 0.01
 cb.tick(); cb.tick()
 check(f"found, not in the party: invites him ({sent})", "invite Dimebag" in sent)
 check("…not finished yet", cb.fetch is not None)
@@ -38,7 +38,7 @@ check("…joined: the trip carries on", cb.fetch is None)
 # still in the party: no invite, carries on as before
 cb.fetch = None; sent.clear(); g.candidates = [(17, 1638)]
 r.c_comeback("Dimebag", "17 1640"); cb.fetch["no_invite"] = True
-g.party_read_at = time.time(); g.candidates = [room]; cb.fetch["t"] = time.time()
+cb.fetch["t"] = time.time(); g.party_read_at = time.time() + 0.01; g.candidates = [room]   # (a 'par' since we set off)
 cb.tick(); cb.tick()
 check(f"still in the party: no invite ({sent})", "invite Dimebag" not in sent and cb.fetch is None)
 # held is reported even by someone with a freedom spell

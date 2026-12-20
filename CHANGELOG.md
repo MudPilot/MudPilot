@@ -2,6 +2,59 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.298
+Party staying together:
+- **Gold for tolls and fares actually arrives:** party gold went out as `give 50 gold Name`, which the game rejects
+  (it needs `to`), and in gold crowns even when the leader carries platinum or runic coins. Members were left on the
+  ship wharf. Gold now goes out as `give N <coin> to Name` in coins the leader really has (training cash too).
+- **Ship fares:** a member the fare master turned away for too little money ("Learn to count…") now asks the leader
+  for the fare.
+- **Gates a member can't pass:** a loop or imported path through an exit a member can't use (level, class, race,
+  alignment) no longer starts and leaves them behind; it says who can't go through. A follower turned back at a gate
+  now tells a MudPilot leader, which goes back for them and stops routing through that exit for an hour.
+- **Comeback:** a member re-sending @comeback no longer restarts the leader's trip every minute (it never arrived). In
+  a party of two, a member who dropped out of the party is invited back. A 'par' from before the member dropped no
+  longer counts. When the party disbands with two members missing, both are fetched.
+- **Escapes:** a member that escapes by `sys goto` tells the leader where it landed (the leader used to walk on alone).
+  Only a leader followed in the last 2 minutes is told, so a solo character never calls an old leader.
+- **Blind followers** no longer think they've been left behind (every room says "You are blind") and hold the leader.
+- **A stale portal wait** no longer wakes up much later somewhere else and sends a member back through the portal.
+- **No waiting in a drowning room:** a portal regroup that lands in a room you drown in waits in the next safe room.
+- **Look after a kill:** on boards where Enter doesn't show the room, the look after a kill was sometimes dropped and
+  the party stepped out with a monster still there.
+- **Chat can't stop the party:** someone saying a gate refusal line in chat no longer blocks that exit.
+
+Safety and logging in:
+- **Low-HP escape by `sys goto`** on boards that don't show the new room was read as a failure and hung up. It now
+  looks right after the goto.
+- **Townsfolk** (good or neutral NPCs) no longer set off the low-HP escape or hang-up; unknown monsters still do.
+- **PvP hang-up on a realm whose own banner says "PVP Disabled"** (shown before you enter) no longer happens; a Server
+  PvP Message still hangs up.
+- **Stuck at a BBS menu:** a logon step can answer its menu again when another step brought it back (twice at most),
+  instead of waiting 45 s and reconnecting.
+- **Scheduled "relog"** now logs back in (it just went offline), and @relog / scheduled log on connect without
+  freezing the window.
+- **Stopped at full HP and mana** no longer sends `l` every 6 seconds.
+
+Pathing and Go to:
+- **Stuck inside an avoided area's pocket** (the Mausoleum and the Tomb): Go tos out of there no longer need a yes;
+  you just walk out.
+- **Keys you must wear** ("You must be wearing that item to use it!") are put on and tried again, and whatever they
+  replaced goes back on afterwards.
+- **Boss checks** now use the boss's own room, not the lair you're standing in.
+- **Running away** from a fight tries another exit when the way back is a shut door.
+- **Changing "route danger %"** now takes effect straight away.
+- **Cutting through an avoided area** when the way round needs a raft fetched: the raft trip is counted, so you're
+  asked again when the long way is far dearer (lost in 0.8.289).
+- **Gang house names** (stock boards): never a name the map gives another room, a wrong one corrects itself on the
+  next visit, and never a description line.
+
+Items and windows:
+- **A raft handed over by hand** during an @have round counts as theirs (no second raft bought).
+- **"(Two handed)"** without a hyphen counts as a weapon in hand (no more "nothing wielded" upgrade alerts).
+- **Map window** no longer crashes after switching to a board without the room it showed; Spellbook and the
+  calculators work with no map data loaded; Font…, About and the Remote commands help don't open second copies.
+
 ## 0.8.297
 - **Nobody left at a toll gate:** a member who couldn't pay a toll but was still in the party (just not following)
   was left behind. The party walked on for a couple of minutes until that member's @wait came in. The leader now

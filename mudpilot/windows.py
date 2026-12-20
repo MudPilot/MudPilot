@@ -30,7 +30,11 @@ def popout(app, title, factory, geometry="760x560", key=None):
     w.configure(background=PANEL)
     cfg = app.s.settings
     w.geometry(safe_geometry(w, (cfg.window_geom or {}).get(key)) or geometry)
-    pane = factory(w)
+    try:
+        pane = factory(w)
+    except Exception:
+        w.destroy()       # (ui hunt 12-20: a pane that failed to build left an empty window; each click made another)
+        raise
     pane.pack(fill="both", expand=True)
     app.windows[key] = w
     remember_window(app, w, key)

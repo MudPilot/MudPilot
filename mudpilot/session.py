@@ -473,6 +473,41 @@ class Session:
         if cmd and self.telnet.connected:
             self.bot.send_macro(cmd)
 
+    def connect_bg(self, why="Connect", last=True):
+        """Back on to the server we were last on (last=False, or never connected: the one in Settings), the socket
+        opened on a thread like Connect and auto-reconnect (Dan, 12-10: a game that's down froze the window 15 s).
+        (Tracebacks hunt 12-20: @relog and a Scheduled 'log on' connected on the window's thread — a refused or
+        timed-out line raised out of the loop, no host raised ValueError — and @relog left a practice session for
+        the real server.)"""
+        addr = getattr(self, "_last_addr", None) if last else None
+        if not addr:
+            self.practice = False                    # (Settings' server: the real game, as connect() does)
+        host, port = addr or (self.settings.host, self.settings.port)
+        if not host:
+            self.log(f"{why}: no host set — type your BBS host in Connect")
+            return False
+        self._want_connected = True
+        import socket
+        import threading
+
+        def work():
+            try:
+                sk = socket.create_connection((host, int(port)), timeout=15)
+                self._bg.put(lambda: self._reconnected(sk, host, port))
+            except (OSError, ValueError) as e:
+                self._bg.put(lambda e=e: self.log(f"{why} failed: {e}"))
+        threading.Thread(target=work, daemon=True, name="connect").start()
+        return True
+
+    def relog(self, why="Relogging"):
+        """Log out and back in about 8 s later (@relog, Scheduled actions → relog — that one only logged off: there
+        was no relog() for it to call)."""
+        self.bot.stop(why)
+        self.send_exit_cmd()
+        self.telnet.close()
+        self.show_down(why)
+        self.remote._relog_at = time.time() + 8
+
     def disconnect(self):
         if (self.settings.game_exit_cmd or "").strip() and self.telnet.connected:
             self.hangup_items.note_clean_exit()      # quitting with the game's exit command drops nothing (0.8.201)
@@ -664,7 +699,11 @@ class Session:
                 # 0.8.258 (player report: "still not always using l to look (just enter)"): on such a board a bare
                 # Enter brings back only the prompt, so every one is blind — most of the bot's Enters are "look again
                 # after the fight / what's left". Always 'l'; a second look within a few seconds of one is dropped
-                if time.time() - getattr(self, "_look_sent_at", 0) < self.LOOK_FRESH_SECS:
+                # (hunt 12-20 live_pve: only while that look is still out. Buddy, Hill trolls: a look went out, its
+                #  answer came, then the kill + *Combat Off* wiped the list a second later and asked again — dropped
+                #  here, so nothing answered and he walked off with a hill troll still in the room, ~10× a night)
+                if time.time() - getattr(self, "_look_sent_at", 0) < self.LOOK_FRESH_SECS and \
+                        any(e and e[0] == "look" for e in getattr(self.state, "pending", None) or ()):
                     return
                 cmd = "l"
             elif not getattr(self, "_enter_probe", 0):
@@ -704,6 +743,8 @@ class Session:
             self._party_hold_until = time.time() + PARTY_HOLD_SECS
             self._party_hold_from = time.time()
             self._party_hold_who = None                # our own disband: every automatic join is held
+            if getattr(self.bot, "_bring", None):
+                self.bot._bring = None                 # (nor anyone brought through the last portal — 12-19 PVE)
             self.log(f"Disbanded — no automatic invites or joins for {PARTY_HOLD_SECS // 60} minutes, so nobody "
                      "regroups straight away (type invite / join yourself to)")
             try:
@@ -1983,7 +2024,9 @@ class Session:
                 # first @join did nothing and was never resent)
                 self._join_watch = {**getattr(self, "_join_watch", {}),
                                     mi.group(1): {"t": time.time(), "t0": time.time(), "tries": 1}}
-        if self.PVP_OFF_RE.search(text):
+        if not self._entered and self.PVP_OFF_RE.search(text):
+            # (review 12-20: only the banner shown before we enter the realm turns the PvP hang-up off -- a line
+            #  seen in the realm never does)
             # (report 12-15: Omniverse's realm banner ' PVP Disabled' comes before we count as entered — its 'PVP'
             #  was read as a PvP-only menu and switched 'This is a PvP realm' on; area spells then held for every
             #  player in the room, a downed party member included)
@@ -2122,6 +2165,29 @@ class Session:
         p = (self.settings.enter_realm_prompt or "").strip().lower()
         return bool(getattr(self, "hold_realm", False) and p and p in (t.get("match") or "").replace("\\", "").lower())
 
+    STEP_AGAIN_MAX = 2
+
+    def _step_again(self, i) -> bool:
+        """A BBS logon step fires once per connection — but when another step has brought its menu back, it answers it
+        again (twice at most). Hunt 12-20 safety_relog: Omniverse's screen pauses ate one answer too many, the extra
+        'N' picked the main menu's NETWORK entry, the learned 'x' came back to the main menu — and 'm' had fired
+        already, so it sat 45 s for the stuck-login check and logged in again (omniv1 12-19 13:56, Tommy's low-HP
+        relogs 12-18 21:02 / 23:56 twice). Not once you've typed at the menus yourself, not in the realm."""
+        if not str(i).startswith("logon-") or self._entered or "_was_in" in self._fired_once:
+            return False
+        r = getattr(self, "_step_log", None)
+        if not r or r["conn"] != self._connected_at or r["last"] == i or r["n"].get(i, 0) >= self.STEP_AGAIN_MAX:
+            return False
+        return getattr(self, "_user_sent_at", 0) < r["at"].get(i, 0)
+
+    def _step_fired(self, i):
+        r = getattr(self, "_step_log", None)
+        if not r or r["conn"] != self._connected_at:
+            r = self._step_log = {"conn": self._connected_at, "last": None, "at": {}, "n": {}}
+        if i in r["at"]:
+            r["n"][i] = r["n"].get(i, 0) + 1
+        r["last"], r["at"][i] = i, time.time()
+
     def _logon_triggers(self):
         """BBS tab logon steps: when this text appears, type that (e.g. 'Please enter your selection:' -> P).
         Each fires once per connection unless 'every time' is ticked (then at most every 5 s)."""
@@ -2158,7 +2224,7 @@ class Session:
             self._realm_trigger() + [(i, t) for i, t in enumerate(self.settings.triggers)
                                                if not re.search(r"\{user\}|\{password\}", t.get("send", ""))]
         for i, t in trig:
-            if t.get("once") and i in self._fired_once:
+            if t.get("once") and i in self._fired_once and not self._step_again(i):
                 continue
             if t.get("every"):
                 last = self._every_at.get(i, 0) if hasattr(self, "_every_at") else 0
@@ -2194,6 +2260,7 @@ class Session:
                 self._every_at[i] = time.time()
             else:
                 self._fired_once.add(i)
+                self._step_fired(i)
             self._trig_fired_at = time.time()
             # Enter is added automatically; a MegaMUD-style ^M inside splits it into several lines
             parts = send.replace("^m", "^M").split("^M")
@@ -2987,7 +3054,8 @@ class Session:
         for k, n in (rows.items() if isinstance(rows, dict) else []):
             try:
                 m, r = k.split("/")
-                w.name_room((int(m), int(r)), str(n)[:80])
+                if isinstance(n, str):            # (a hand-edited / foreign file: names only — bug hunt 12-20)
+                    w.name_room((int(m), int(r)), n[:80])
             except Exception:
                 continue
         w.on_named = self._save_room_name

@@ -35,7 +35,7 @@ if far:
 # the get-ready stop
 g.candidates = [(nxt, w.room(nxt))]
 g.max_hp, g.hp, g.max_ma, g.ma = 800, 800, 300, 300
-danger.fight_estimate = lambda d, recs: 500.0
+danger.fight_estimate = lambda d, recs, **k: 500.0
 g.party = {"Miserable": {"t": time.time(), "flags": ""}, "Revolution": {"t": time.time(), "flags": ""}}
 g.view = RoomView("Outside", {"N"}, [], [], [], time.time()); g.view_seq += 1
 s.partysync.peers = {"Revolution": {"t": time.time()}}
@@ -56,9 +56,9 @@ check("outside the prep, 100 s left isn't due", (b._buff_cast.__setitem__("bles"
       and b.buff_status(st.buffs[0])[0] is False)
 # way overpowered: straight in
 b._prep_done = None; b._prep = None
-danger.fight_estimate = lambda d, recs: 50.0
+danger.fight_estimate = lambda d, recs, **k: 50.0
 check("expected under 15% of HP: no stop", b._boss_prep(boss_room) is False and any("walking straight in" in m for m in logs))
-st.boss_prep = False; b._prep_done = None; danger.fight_estimate = lambda d, recs: 500.0
+st.boss_prep = False; b._prep_done = None; danger.fight_estimate = lambda d, recs, **k: 500.0
 check("off: no stop", b._boss_prep(boss_room) is False)
 st.boss_prep = True
 # the 90 s cap (rests don't count)

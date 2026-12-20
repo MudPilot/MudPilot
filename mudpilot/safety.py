@@ -177,7 +177,7 @@ class Safety:
                 if victim:
                     attacker = f"{t.split()[0]} attacked {victim}"
         if attacker:
-            if cfg.hangup_on_pvp and not cfg.pvp_realm and not SERVER_PVP_RE.match(t):
+            if cfg.hangup_on_pvp and (not cfg.pvp_realm or self._pvp_off_here()) and not SERVER_PVP_RE.match(t):
                 # a PVE realm: players can't hurt each other, so a line that only looks like PvP is a monster or a
                 # friend's area spell. Say so, don't drop the party in the middle of the Mausoleum. (A 'Server PvP
                 # Message' still hangs up — and marks the realm PvP.)
@@ -230,6 +230,14 @@ class Safety:
                             self.s.log(f"Heard something {DIR_WORDS[d]} — looking")
                     else:
                         self._heard[d] = self._heard[d]   # still inside the ignore window
+
+    def _pvp_off_here(self) -> bool:
+        """The realm's own banner said 'PVP Disabled' on this connection (session.PVP_OFF_RE — the banner line, not
+        chat). Hunt 12-20 safety_relog: omniv1 Miserable on Omniverse (banner: 'PVP Disabled'; 'This is a PvP realm'
+        still ticked from before the 12-15 fix) hung up on 'Phantom moves to attack everyone in the room' mid Go to,
+        12-18 09:52, and sat at the menu till Dan came back. Same as a PVE realm: say so, don't hang up."""
+        seen = getattr(self.s, "pvp_off_seen", 0) or 0
+        return bool(seen) and seen >= (getattr(self.s, "_connected_at", 0) or 0)
 
     def _on_the_move(self) -> bool:
         """Walking a path / Go to, or just ran (Dan, 12-17: "it confuses mudpilot particularly when running because
@@ -415,9 +423,10 @@ class Safety:
         esc = getattr(self, "_escape", None)
         if esc and not esc.get("done"):
             now = time.time()
-            if st.room and esc["room"] and tuple(st.room) != tuple(esc["room"]):
+            if self._escaped(esc):
                 esc["done"] = True
-                s.log(f"Escaped to {st.room[0]}/{st.room[1]} — rest up, then Rego")
+                s.log(f"Escaped to {f'{st.room[0]}/{st.room[1]}' if st.room else st.view.name} — rest up, then Rego")
+                self._escaped_tell_leader()
             elif now - esc["t"] >= self.ESCAPE_WAIT and pct < thr:
                 esc["done"] = True                   # (still in the fight's room: the goto didn't take — hang up)
                 self._hp_armed, self._hp_floor = False, pct
@@ -461,7 +470,8 @@ class Safety:
             return None
         ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
         for sh, rec in (getattr(v, "monsters", None) or []):
-            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign:
+            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign \
+                    and not self._peaceful(rec):
                 return sh
         return None
 
@@ -476,7 +486,10 @@ class Safety:
         v = getattr(st, "view", None)
         ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
         for sh, rec in (getattr(v, "monsters", None) or []):
-            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign:
+            # (hunt 12-20 live_party: not a townsfolk NPC — Tommy, back in at 23% at the Temple Healer, followed the
+            #  leader in and 'wounded messenger showed up' sent him off with a sys goto, then hung up)
+            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign \
+                    and not self._peaceful(rec):
                 return True
         return False
 
@@ -504,6 +517,39 @@ class Safety:
 
     ESCAPE_WAIT = 4                                  # seconds for a sys goto to take us out before hanging up after all
 
+    def _escaped_tell_leader(self):
+        """Hunt 12-20 (live_pve), Omni party in the Dragon Nest 12-20 09:11: Tommy, then Dimebag, escaped by 'sys goto
+        sil' and only told Miserable '@wait (resting)' / '@ok'. The game said nothing to Miserable (no "is no longer
+        following you"), so it held for them, took the @ok as "ready", walked on alone into adolescent red dragons and
+        died 4 min later — Tommy's @comeback only went when "You are no longer following" came. A following member
+        that escaped asks the leader to come back for it straight away, as when the party breaks."""
+        s, st = self.s, self.s.state
+        try:
+            if not getattr(self.cfg, "party_comeback", True) or s.comeback.leading() or not st.room:
+                return
+            x = s.bot.x
+            leader = getattr(x, "_following", None)
+            if not leader and time.time() - (getattr(x, "_followed_t", 0) or 0) < 120:
+                leader = getattr(x, "_followed", None)   # (review 12-20: just now — not a leader from hours ago: a
+                #  solo escape sent '@comeback' to whoever we last followed, and its MudPilot left its loop for us)
+            if not leader or leader.lower() == (self.cfg.my_name or "").lower():
+                return
+            s.log(f"Comeback: escaped away from {leader} — asking them to come back for me")
+            s.send(f"/{leader} @comeback {st.room[0]}/{st.room[1]}", from_bot=True)
+            self.escape_told = (leader.lower(), tuple(st.room), time.time())
+        except Exception:
+            pass
+
+    def _escaped(self, e) -> bool:
+        """Out of the fight's room since the sys goto: the room tracker says another room — or (room not placed, e.g.
+        a stock board with no 'pro') a room shown since the goto has another name (hunt 12-20 live_party)."""
+        st = self.s.state
+        if st.room and e.get("room") and tuple(st.room) != tuple(e["room"]):
+            return True
+        v = getattr(st, "view", None)
+        nm = (getattr(v, "name", "") or "") if v else ""
+        return bool(v and (v.t or 0) > e["t"] and nm and nm != "(dark)" and e.get("name") and nm != e["name"])
+
     def _sys_goto_escape(self, reason) -> bool:
         """Low HP on a realm with goto's (Settings → Moving → "This realm has goto's"): break off the fight and
         'sys goto sil' (the first of your goto's) instead of hanging up (Dan, 12-19). True = escaping, don't hang up.
@@ -519,13 +565,15 @@ class Safety:
         if e and e.get("done") and "didn't get us out" in reason:
             return False
         if e and not e.get("done") and now - e["t"] < 30:
-            if st.room and e["room"] and tuple(st.room) != tuple(e["room"]):
+            if self._escaped(e):
                 return True                          # (out already: whatever's still falling, it's not this room)
             if now - e["t"] < self.ESCAPE_WAIT:
                 return True                          # (give the goto a moment to land)
             self.s.log(f"The sys goto didn't get us out — hanging up after all")
             return False
-        self._escape = {"t": now, "room": tuple(st.room) if st.room else None}
+        v0 = getattr(st, "view", None)
+        self._escape = {"t": now, "room": tuple(st.room) if st.room else None,
+                        "name": (getattr(v0, "name", "") or "") if v0 else ""}
         where = cmds[0]
         self.s.log(f"LOW HP — {reason}: breaking off the fight and 'sys goto {where}' instead of hanging up")
         if hasattr(self.s, "timeline"):
@@ -538,6 +586,10 @@ class Safety:
             pass
         self.s.send("break")
         self.s.send(f"sys goto {where}")
+        # (hunt 12-20 live_party: a sys goto moves you without showing the new room — Tommy's took him to the temple
+        #  five times in two days, but with no room on screen 4 s later it read as 'didn't get us out' and hung up,
+        #  once for 4½ hours. Look, so the room we landed in shows)
+        self.s.send("l")
         return True
 
     def hangup(self, reason: str, manual: bool = False):

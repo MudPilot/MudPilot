@@ -96,6 +96,11 @@ def build(level, party):
     s.on_no_route = lambda m: None
     s.on_alert = lambda m: None
     s.state.carrying = "astral staff (Weapon Hand)"; s.state.keys = ""; s.state.inv_seq += 1
+    # (12-20 pathing_sim: stand in for the game's answers a live Go to waits on — 'st' (picklocks / strength / max HP)
+    #  and a fresh 'i' — or every case ends 'asked game' / 'Checking your inventory again'. Quest flags: gate_ok above)
+    s.state.picklocks, s.state.strength = 40, 60
+    s.state.hp = s.state.max_hp = 700; s.state.max_hp_read = True
+    s.bot._reread_flags = lambda target: False
     try:
         s.state.wealth = 200000
     except Exception:
@@ -148,6 +153,7 @@ def run_case(s, label, start, target, expect):
     w, b = s.world, s.bot
     reset(s)
     s.state.candidates = [start]
+    s.state.inv_at = time.time()
     log0, sent0 = len(s.logs), len(s.sent)
     s.assumed.clear()
     res = {"label": label, "start": list(start), "target": list(target), "issues": [], "notes": []}
@@ -171,7 +177,7 @@ def run_case(s, label, start, target, expect):
     if act and not mp:
         mp = act["then"][0]
     todo = (act or {}).get("todo") or []
-    res["errands"] = [{"item": w.item_name(t["num"]), "kind": t["kind"], "room": list(t["room"]),
+    res["errands"] = [{"item": w.item_name(t["num"]), "kind": t["kind"], "room": list(t["room"]) if t.get("room") else None,
                        "what": t.get("what"), "dist": t.get("dist")} for t in todo]
     if not ok or mp is None:
         msg = b.no_route_msg or (logs[-1] if logs else "goto returned False")
@@ -241,6 +247,9 @@ def run_case(s, label, start, target, expect):
                               "pilot.Pilot._route's same fallback: pass avoid=self.avoid_set()" if fb else
                               "automation.Bot._plan_route / _opener_route"))
     for t in todo:
+        if not t.get("room"):
+            res["notes"].append(f"errand with no room: {t.get('kind')} {w.item_name(t['num']) if t.get('num') else ''} {t.get('what')}")
+            continue
         leg = w.route(start, tuple(t["room"]), level=lvl, have=b.held_items() or set(), avoid=avoid)
         if leg is None:
             plain_leg = w.route(start, tuple(t["room"]), level=lvl, have=b.held_items() or set())
@@ -281,6 +290,8 @@ def run_case(s, label, start, target, expect):
                                   "areas", "worlddb.WorldDB.route / automation.Bot._dry_route / _opener_route"))
     trip, at, got = 0, start, set(b.held_items() or set())
     for t in todo + ([{"room": real_target, "num": None}] if todo else []):
+        if not t.get("room"):
+            continue
         leg = w.route(at, tuple(t["room"]), level=lvl, have=got | every if t["num"] is None else got)
         trip += len(leg) if leg is not None else 500
         at = tuple(t["room"])

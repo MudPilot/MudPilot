@@ -25,7 +25,7 @@ check(f"found a boss room ({boss_room})", boss_room)
 nxt = b.outside_of(boss_room)
 g.candidates = [(nxt, w.room(nxt))]
 g.max_hp, g.hp, g.max_ma, g.ma = 500, 500, 200, 200
-danger.fight_estimate = lambda d, recs: 400.0
+danger.fight_estimate = lambda d, recs, **k: 400.0
 g.party = {}
 g.view = RoomView("Outside", {"N"}, [], [], [], time.time()); g.view_seq += 1
 st.buffs = [{"cast": "pilg", "every": 600, "enabled": True}]

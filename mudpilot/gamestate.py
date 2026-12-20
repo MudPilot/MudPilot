@@ -178,7 +178,9 @@ WEALTH_RE = re.compile(r"^\s*Wealth:\s+(\d+)\s+copper farthings?", re.I)
 ENC_RE = re.compile(r"^\s*Encumbrance:\s+(\d+)/(\d+)\s+-\s+(\w+)\s+\[(\d+)%\]", re.I)
 # "skull mask (Face)", "vortex staff (Weapon Hand)", stock "(Worn)"/"(Wielded)" — any slot tag counts as worn
 WORN_PART_RE = re.compile(r"^(?:an?\s+|the\s+|\d+\s+)?(.+?)\s*\(([A-Z][A-Za-z -]{1,18})\)\s*$")
-WIELD_SLOTS = {"wielded", "wielding", "weapon hand", "weapon", "two hands", "two-handed", "both hands"}
+# (12-19, the plain game's map: "blades of balance (Two handed)" — no hyphen. It read as nothing in hand: "Upgrade here:
+#  red fang … (nothing wielded)" for every fang on the floor, and weapon swaps / the taken-off check had no weapon)
+WIELD_SLOTS = {"wielded", "wielding", "weapon hand", "weapon", "two hands", "two-handed", "two handed", "both hands"}
 
 
 # (perf, 2026-11-29: the pack listing is re-parsed many times a tick — drop rules, redress, blesses — and only
@@ -1598,6 +1600,7 @@ class GameState:
                         and any(st.fg == 6 and st.bold for s, st in segs if s.strip()):
                     name = t
                     break
+        self._title_guess = name is None
         if name is None:
             # unknown room: still record the view but can't place it
             for segs, text in reversed(joined):
@@ -1712,8 +1715,16 @@ class GameState:
             pred = [k for k in self._predict(prev, entry[1]) if w.match_room(k, name, shown)] if prev else []
             if not pred and entry[2]:
                 pred = [k for k in self._predict(entry[2], entry[1]) if w.match_room(k, name, shown)]
+            title = not getattr(self, "_title_guess", False)   # (a description line isn't the room's name)
+            if not pred and title and len(prev) == 1 and getattr(w, "named_rooms", None):
+                # (bug hunt 12-20) the one way on is a room MME has no name for, which took a wrong name once (a step
+                # while the tracker was a room off): exits fit — it's this room, under the name the game shows now
+                raw = self._predict(prev, entry[1])
+                if len(raw) == 1 and raw[0] in w.named_rooms and w.match_room(raw[0], w.rooms[raw[0]].name, shown) \
+                        and w.name_room(raw[0], name):
+                    pred = raw
             if pred:
-                if len(pred) == 1:
+                if len(pred) == 1 and title:
                     try:
                         w.name_room(pred[0], name)        # (a nameless map room: it's called what the game says)
                     except Exception:

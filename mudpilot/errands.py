@@ -29,7 +29,9 @@ NO_RE = re.compile(r"\b(?:no|not|none|nope|don'?t|doesn'?t)\b", re.I)
 AFFORD_RE = re.compile(r"\byou cannot afford\b", re.I)
 NOGIVE_RE = re.compile(r"\byou don'?t have (.+?) to give\b", re.I)
 GAVE_RE = re.compile(r"\byou (?:give|(?:just )?gave) (.+?) to (\w+)", re.I)   # 'You give…' / 'You just gave log raft to Capra.'
-GIVEN_HAVE_SECS = 1800   # one we handed a member counts as theirs this long (they may drop it — the next round asks)
+# the game's own line for it, at the start (after a prompt) — not someone's chat that has the words in it
+GAVE_LINE_RE = re.compile(r"(?:^|\]:)\s*You (?:give|just gave) (.+?) to (\w+)\.?\s*$", re.I)
+GIVEN_HAVE_SECS = 1800  # one we handed a member counts as theirs this long (they may drop it — the next round asks)
 
 
 class Errands:
@@ -712,6 +714,9 @@ class Errands:
 
     def note_line(self, text):
         """'Evolution cannot accept your offer.' — the raft we just handed over: they're too heavy for it."""
+        gm = GAVE_LINE_RE.search(text or "")
+        if gm:
+            self._note_gave(gm.group(1), gm.group(2))
         a = self.active
         if not a or not a.get("todo"):
             return
@@ -736,6 +741,35 @@ class Errands:
         if not cur.get("refused") and re.search(rf"\b{re.escape(cur['for'])}\b.*\bcannot (?:accept your offer|"
                                                 r"carry)", t, re.I):
             cur["refused"] = True
+
+    def _note_gave(self, what, who):
+        """'You just gave log raft to Hog.' — handed over by us or typed by hand: they have one now (12-19: the player
+        gave Hog his raft during the '@have' round; Hog doesn't answer @have, so the round ended "Hog didn't answer —
+        getting them one anyway" and went to buy him a second raft, 2,980 copper short — off to the bank)."""
+        w, now = self.s.world, time.time()
+        what = re.sub(r"^(?:an?|the|some)\s+", "", what.strip().rstrip(".!"), flags=re.I).lower()
+        ak = self.asking
+        nums = set((getattr(self, "_carry_all", None) or (frozenset(), 0))[0])
+        if ak:
+            nums |= {i for c in ak.get("sets") or [] for i in c}
+        hit = {n for n in nums if (w.item_name(n) or "").lower() == what}
+        rec = (getattr(w, "item_names", None) or {}).get(what)
+        if not hit and isinstance(rec, dict) and rec.get("num") is not None:
+            hit = {rec["num"]}
+        if not hit:
+            return
+        for n in hit:
+            self.given_to[(who.lower(), n)] = now
+        if not ak:
+            return
+        for m, q in ak["q"].items():
+            if m.lower() != who.lower():
+                continue
+            for c in ak.get("sets") or []:
+                if c & hit:
+                    q[:] = [i for i in q if i not in c]
+                    for i in c & hit:
+                        ak["ans"][(m, i)] = True
 
     def have_answer(self, sender, msg) -> bool:
         """'{yes: log raft}' / '{no log raft}' back from a member we asked @have (MegaMUD or MudPilot)."""
