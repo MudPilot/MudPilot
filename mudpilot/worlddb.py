@@ -802,8 +802,8 @@ class WorldDB:
     def match_room(self, key: Room, name: str, shown_exits: set | None) -> bool:
         """Does the displayed room (name + obvious exits) fit this DB room?"""
         r = self.rooms.get(key)
-        if not r or r.name.lower() != name.lower():
-            return False
+        if not r or (r.name.lower() != name.lower() and r.name.strip()):
+            return False                          # (a room with no name in the map — gang houses: any name fits)
         if shown_exits is None:
             return True
         visible = {d for d, e in r.exits.items() if e.visible}
@@ -842,6 +842,26 @@ class WorldDB:
         if dst is not None:
             self.forgotten = getattr(self, "forgotten", set()) | {(src, mv.lower(), tuple(dst))}
         return gone
+
+    def name_room(self, key, name: str) -> bool:
+        """A room the map has no name for (12-19, Dan: Omni's gang houses — 'Entrance Green House Room' is 15/923 in
+        MME with a blank name, so the tracker lost him one step in and the map went blank): walked into along a known
+        exit with matching exits, it takes the name the game shows, for this session."""
+        r = self.rooms.get(tuple(key))
+        name = (name or "").strip()
+        if not r or r.name.strip() or not name or name in ("?", "(dark)", "(blind)"):
+            return False
+        r.name = name
+        self.by_name.setdefault(name.lower(), []).append(tuple(key))
+        self.__dict__.setdefault("named_rooms", {})[tuple(key)] = name
+        self.__dict__.pop("_places", None)
+        cb = self.__dict__.get("on_named")
+        if cb:
+            try:
+                cb(tuple(key), name)
+            except Exception:
+                pass
+        return True
 
     def candidates(self, name: str, shown_exits: set | None) -> list[Room]:
         return [k for k in self.by_name.get(name.lower(), []) if self.match_room(k, name, shown_exits)]
@@ -943,6 +963,22 @@ class WorldDB:
             if r.npc and k not in seen and int(r.npc) in self.monsters:
                 seen.add(k)
                 out.append(("NPCs", f"{self.monsters[int(r.npc)]['name']} ({r.name})", k))
+        # gang houses (12-19, Dan: MegaMUD had a folder of them): MME leaves their rooms nameless; each door in from
+        # outside is one house — called by the name the game showed once we've been in, else by the street outside
+        named = self.__dict__.get("named_rooms") or {}
+        houses = set()
+        for k, r in self.rooms.items():
+            if not r.name.strip() or k in named:
+                continue
+            for _d, e in r.exits.items():
+                t = tuple(e.to) if e.to else None
+                h = self.rooms.get(t) if t else None
+                if h is None or t in houses or t[0] == k[0] or (h.name.strip() and t not in named):
+                    continue
+                houses.add(t)
+                nm = named.get(t)
+                out.append(("Gang houses", f"{nm} (off {r.name}, {t[0]}/{t[1]})" if nm
+                            else f"House off {r.name} ({t[0]}/{t[1]})", t))
         self._places = out
         return out
 

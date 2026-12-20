@@ -2,6 +2,13 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.295
+- **Gang houses on stock boards:** the map data has no names for the gang house rooms, so stepping into one lost
+  track of where you were and the map went blank. A step into one of these rooms along a known exit now keeps your
+  place, and the room takes the name the game shows ("Entrance Green House Room"). Names are saved per board.
+- **Goto lists gang houses:** a new "Gang houses" group with every house entrance on the map. A house you've been
+  in shows its real name.
+
 ## 0.8.294
 
 - **Back in after a low-HP hang-up: townsfolk don't count.** After hanging up at low HP in a party, MudPilot logs back in and hangs up again if monsters are still in the room. That check counted friendly townsfolk too, so a healer and a wounded messenger at the Temple Healer hung it up a second time. Good and neutral NPCs no longer count unless you've marked them Enemy. An unknown monster still counts.

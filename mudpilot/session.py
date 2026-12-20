@@ -264,6 +264,7 @@ class Session:
             except (TypeError, ValueError):
                 pass
         self._load_learned()
+        self._load_room_names()
         self._board_fixes()
         progress(62, "Laying out your paths and loops…")
         self.load_saved_paths()
@@ -2968,6 +2969,42 @@ class Session:
     def learned_file(self):
         return os.path.join(config.board_dir(self.settings.board), "learned_exits.json")
 
+    @property
+    def room_names_file(self):
+        return os.path.join(config.board_dir(self.settings.board), "room_names.json")
+
+    def _load_room_names(self):
+        """Names the game showed for rooms MME leaves nameless (Omni's gang houses, 12-19): kept per board so the map
+        and the Goto list know them next time."""
+        import json
+        w = self.world
+        try:
+            with open(self.room_names_file, encoding="utf-8") as f:
+                rows = json.load(f)
+        except (OSError, ValueError):
+            rows = {}
+        w.on_named = None
+        for k, n in (rows.items() if isinstance(rows, dict) else []):
+            try:
+                m, r = k.split("/")
+                w.name_room((int(m), int(r)), str(n)[:80])
+            except Exception:
+                continue
+        w.on_named = self._save_room_name
+
+    def _save_room_name(self, key, name):
+        import json
+        rows = {f"{m}/{r}": n for (m, r), n in (getattr(self.world, "named_rooms", None) or {}).items()}
+        try:
+            os.makedirs(os.path.dirname(self.room_names_file), exist_ok=True)
+            tmp = self.room_names_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(rows, f, indent=1)
+            os.replace(tmp, self.room_names_file)
+            self.log(f"Map: room {key[0]}/{key[1]} has no name in MME — it's '{name}'")
+        except OSError:
+            pass
+
     def _board_fixes(self):
         """Ways MME gets wrong, from walking them for real (board_fixes.py) — only where they fit this map."""
         try:
@@ -3148,6 +3185,7 @@ class Session:
         self._world_note()
         self.state.world = self.world
         self._load_learned()
+        self._load_room_names()
         self._board_fixes()
         self.spellbook.world = self.world
         self._load_unfindable()

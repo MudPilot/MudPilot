@@ -1590,6 +1590,15 @@ class GameState:
             self._emit_room()
             return
         if name is None:
+            # a bright-cyan line is the room's title even when the map doesn't know the name (gang houses on Omni:
+            # the description under the title was taken for the name)
+            for segs, text in reversed(joined):
+                t = text.strip()
+                if t and not ALSO_RE.match(text) and not NOTICE_RE.match(text) and len(t) < 60 \
+                        and any(st.fg == 6 and st.bold for s, st in segs if s.strip()):
+                    name = t
+                    break
+        if name is None:
             # unknown room: still record the view but can't place it
             for segs, text in reversed(joined):
                 if text.strip() and not ALSO_RE.match(text) and not NOTICE_RE.match(text):
@@ -1704,6 +1713,11 @@ class GameState:
             if not pred and entry[2]:
                 pred = [k for k in self._predict(entry[2], entry[1]) if w.match_room(k, name, shown)]
             if pred:
+                if len(pred) == 1:
+                    try:
+                        w.name_room(pred[0], name)        # (a nameless map room: it's called what the game says)
+                    except Exception:
+                        pass
                 self.candidates = self._narrow(pred, prev)
                 self.steps_walked += 1
                 if not prev or pred[0] not in prev:
