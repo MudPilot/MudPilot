@@ -59,6 +59,16 @@ g.view = RoomView("Dark Passageway", {"NW"}, [], [], ["Buddy", "Evolution"], tim
 b._bash_help = None; sent.clear()
 b._party_bash("N", ["Buddy"])
 check(f"only the strong one is asked ({sent})", len(sent) == 1 and sent[0].startswith("/Buddy @do bash north"))
+# 12-20: a helper that bashes along by itself (doorhelp) — fine when we bash, but a door only they can open (we
+# don't bash it) must get an '@do bash' or nothing happens
+s.partysync.peers["Buddy"]["doorhelp"] = True
+b._bash_help = None; sent.clear()
+b._party_bash("N", ["Buddy"])
+check(f"doorhelp peer, we're bashing too: no @do ({sent})", not sent)
+b._bash_help = None; sent.clear()
+b._party_bash("N", ["Buddy"], mine=False)
+check(f"doorhelp peer, only they can bash it: asked ({sent})", sent and sent[0].startswith("/Buddy @do bash north"))
+s.partysync.peers["Buddy"].pop("doorhelp", None)
 # Dan, 2026-11-01: a helper with the picklocks (not the strength) picks it instead of bashing
 s.partysync.command("Evolution", "me lvl=20 str=40 pick=90 cls=Druid")
 g.candidates = [(8, 433)]

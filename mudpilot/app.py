@@ -1391,8 +1391,8 @@ class App:
         self._check(dg, "danger_big_spells", "…and use the hardest-hitting spells").pack(side="left", padx=12)
         bb = ttk.Frame(f)
         bb.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
-        self._check(bb, "boss_big_spell", "Bosses with a respawn timer: always the hardest-hitting spell I know "
-                                          "(unless set per monster in Game Data → Monsters)").pack(side="left")
+        self._check(bb, "boss_big_spell", "Bosses with a respawn timer: always the hardest-hitting spell I know, "
+                                          "spending all my mana (unless set per monster in Game Data → Monsters)").pack(side="left")
         self._row(f, r, "Area spell", "multi_spell", kind="entry", width=12,
                   hint="blank = best area spell I know"); r += 1
         af = ttk.Frame(f)

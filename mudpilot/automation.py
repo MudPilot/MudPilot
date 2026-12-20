@@ -6048,7 +6048,9 @@ class Automation:
             # (or took for our own) — 'Max casts' starts over rather than opening on melee
             self.x._casts_this_fight = 0
         # Cast = single-target attack spells, Nuke = area spells (Dan, 2026-11-11: "nuke is aoe spells")
-        nuke = (self.cast_on() or cfg.auto_nuke) and self.x.may_cast_attack()
+        # (a boss with a respawn timer: Max casts is a scripting saver — no limit there; Dan 12-20)
+        nuke = (self.cast_on() or cfg.auto_nuke) and (self.x.may_cast_attack() or
+                                                    self.boss_spends(mobs[0][1] if mobs else None))
         if not nuke and self.x.last_cast_pending(float(cfg.spell_round_secs or 4.5) + 1.5):
             # 'Max casts' just used up: let that last cast's round go off before the attack replaces it (Grimor
             # 12-02, Max casts 1: "harm kobold thief" then "a kobold thief" at once — the spell never fired)
@@ -6747,7 +6749,8 @@ class Automation:
         usual = {(sb.find(x) or {}).get("Number") for x in (cfg.attack_spells or [])} if not cfg.auto_spells else set()
         hurt = [sp for sp in hurt if sp.get("Number") in usual] or hurt
         costs = [int(sp.get("ManaCost") or 0) for sp in hurt]
-        if not costs or st.ma - int(self._spell_reserve() or 0) >= min(costs):
+        res_ = 0 if self.monster_spell_all_mana(rec) else int(self._spell_reserve() or 0)
+        if not costs or st.ma - res_ >= min(costs):
             return False                             # a spell that hurts it is affordable: it casts
         to_ = self._backoff_room()
         if to_ is None or self._lair_room(to_):
@@ -6855,7 +6858,7 @@ class Automation:
         no setup — even with no attack spells set (Dan, 12-14: "for easy setup for any boss with a regen timer to just
         always use the hardest hitting spell" — a priest who melees everything swung at chimera and wraithlord when
         godstrike hurts them). Your own pick for it in Game Data → Monsters still wins (checked before this). Mana
-        kept back for heals (Min mana for combat spells) still is: what's over it picks the spell."""
+        kept back for heals (Min mana for combat spells) isn't, since 12-20 (boss_spends)."""
         cfg, st = self.cfg, self.st
         if not getattr(cfg, "boss_big_spell", True) or not float(rec.get("regen_h") or 0) > 0:
             return False
@@ -6866,7 +6869,7 @@ class Automation:
                  and not (aoe_no and spell_kind(sp) not in (None, "single"))]
         if not cands:
             return False
-        avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
+        avail = st.ma if st.max_ma else 10 ** 6       # (12-20: a boss gets all of it — not the healing reserve)
         # (rated as your attack list is: its resists and what casts have shown — not the raw numbers, which had
         #  magma blast over comet on the hanging tree)
         got = sb.choose([sp.get("Short") for sp in cands if sp.get("Short")], rec, st.level or cfg.char_level, avail,
@@ -6910,6 +6913,31 @@ class Automation:
             return e.get("spell", "")
         return None
 
+    def boss_spends(self, rec) -> bool:
+        """A boss with a respawn timer (MME's regen time): your mana-saving settings — Min mana for combat spells /
+        'only above N%' and Max casts — are for scripting, not for this. Dan, 12-20: "makes sense for a priest to cast
+        when he's got lots of mana but save a good portion for healing… for bosses that doesn't apply". Rides on
+        'Bosses with a respawn timer: always the hardest-hitting spell'."""
+        return bool(rec) and bool(getattr(self.cfg, "boss_big_spell", True)) and float(rec.get("regen_h") or 0) > 0
+
+    def monster_spell_all_mana(self, rec) -> bool:
+        """Your per-monster pick says 'cast it even below Min mana for combat spells' (Dan, 12-20: a priest with
+        'attack spells only above 80% mana' stopped godstriking the frost hydra at 80% — for a boss he wants it all)."""
+        from .gamerules import eff
+        ms = eff(self.cfg, "monster_spells") or {}
+        name = ((rec or {}).get("name") or "").lower()
+        if not name:
+            return False
+        if self.boss_spends(rec):
+            return True
+        e = ms.get(name)
+        if e is None:
+            from .spelltune import family
+            e = ms.get(family(name))
+            if not (e and e.get("variants")):
+                return False
+        return bool((e or {}).get("all_mana"))
+
     def _cast_override(self, short, mob, rec, tgt, n) -> bool:
         """Cast your chosen spell on this monster. False → melee instead (melee only, no mana, unknown spell)."""
         st, cfg = self.st, self.cfg
@@ -6938,6 +6966,7 @@ class Automation:
             return False
         cost = int(sp.get("ManaCost") or 0)
         need = cost
+        reserve = 0 if self.monster_spell_all_mana(rec) else self._spell_reserve()
         ac = getattr(self, "_attack_cmd", None)
         aw = (cfg.attack_cmd or "").split()
         if st.in_combat and ac and aw and (ac[0] or "").split()[:1] == aw[:1] and st.max_ma:
@@ -6945,11 +6974,11 @@ class Automation:
             # *Engaged*), so only for at least two rounds' worth (Grimor, 2026-12-03: MA 16 → 'aa', a regen tick to
             # 20 → 'turn', a round later MA 16 → 'aa' again — reserve 15, turn 2 mana × 2 casts a round)
             need = max(cost, 2 * self._round_mana(sp))
-        if st.max_ma and st.ma - self._spell_reserve() < need:
-            if need > cost and st.ma - self._spell_reserve() >= cost:
+        if st.max_ma and st.ma - reserve < need:
+            if need > cost and st.ma - reserve >= cost:
                 self.spell_info = (f"{rec['name']}: staying on melee this fight — {sp['Name']} needs "
                                    f"{need} mana over your reserve to be worth switching")
-            elif self._spell_reserve() >= st.max_ma:
+            elif reserve >= st.max_ma:
                 # (Grimor, 2026-12-03: "not enough mana for turn undead with max (34) mana" — he'd set 40 meaning 40%;
                 #  it's mana points kept back, and 40 of 34 means no attack spell ever) Say so, not "not enough mana"
                 self.spell_info = (f"{rec['name']}: Min mana for combat spells ({self._spell_reserve()}) is more "
@@ -11342,7 +11371,7 @@ class Automation:
             self._help_door = None                   # they got it open: the walk goes through
             return True
         word = DIR_WORDS.get(d, d)
-        self._party_bash(d, hands)
+        self._party_bash(d, hands, mine=False)    # (we don't bash this one ourselves)
         hb = getattr(self, "_bash_help", None)
         if hb and hb[0] == room and hb[1] == d and now - hb[2] < 25:
             hd["asked"] = True
@@ -11379,7 +11408,7 @@ class Automation:
         self._last_progress = now
         return True
 
-    def _party_bash(self, d, strong=None):
+    def _party_bash(self, d, strong=None, mine=True):
         """Leading and bashing a door: the party's MudPilots in the room bash it too (Dan, 2026-10-30) — every
         bash is a roll on that player's strength, so more hands get it open sooner. Asked again every 20 s."""
         cfg, st = self.cfg, self.st
@@ -11420,7 +11449,10 @@ class Automation:
             selfhelp = set()
         for n in helpers[:5]:
             i = info.get(n.lower(), {})
-            if n.lower() in selfhelp and not (dm and not dm.group(2)):
+            # (12-20, Dan: a door only Tommy could bash — 71 strength, the leader 60 — got "Asked Tommy (by itself)"
+            #  for a minute while the leader only typed 'open'; Tommy bashes along when it *sees* a bash, so nothing
+            #  happened and the party went off for the key through a boss fight. mine=False: we aren't bashing it)
+            if mine and n.lower() in selfhelp and not (dm and not dm.group(2)):
                 # (12-10) a MudPilot that bashes along by itself when it sees us bash: no '@do bash' (an extra bash
                 # on a door that's open by then costs them HP too)
                 how.append(f"{n} (by itself)")

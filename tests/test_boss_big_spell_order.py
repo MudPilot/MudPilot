@@ -54,6 +54,16 @@ s.combatlog = cl0
 st.monster_spells = {"chimera": {"spell": "disr", "variants": False}}
 check("your own pick for it wins (Game Data → Monsters)", b.monster_spell(rec) == "disr")
 st.monster_spells = {}
+# 12-20 (Dan: "save a good portion for healing while scripting… for bosses that doesn't apply"): the 80% reserve and
+# Max casts don't hold back a timer boss; they still do on an ordinary monster
+st.spell_mana_reserve_pct = 80; g.ma = 60; casts.clear()
+check(f"under the 80% line: the boss still gets its spell ({casts})",
+      b._boss_big_spell((rec["name"], rec), rec, "chimera", 1, False) and casts and casts[0][0].lower() == "gstk")
+check("a timer boss spends it all; an ordinary monster doesn't",
+      b.boss_spends(rec) and b.monster_spell_all_mana(rec) and not b.boss_spends(orc) and not b.monster_spell_all_mana(orc))
+st.boss_big_spell = False
+check("the setting off: the reserve holds for the boss too", not b.boss_spends(rec))
+st.boss_big_spell = True; st.spell_mana_reserve_pct = 0; g.ma = 131
 # --- small gibbering horrors first
 sm, rg = w.monsters[305], w.monsters[306]
 mobs = [("gibbering horror", rg), ("small gibbering horror", sm), ("gibbering horror", rg)]

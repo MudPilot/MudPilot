@@ -2,6 +2,18 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.299
+- **Doors only a party member can bash:** when the leader is too weak for a door, it now asks the strong member to
+  bash it, instead of waiting for them to join in and then going off for the key.
+- **Spend it all on a boss:** Game Data → Monsters → double-click a monster: a new box keeps casting your chosen spell
+  below 'Min mana for combat spells' / 'only above N% mana', for bosses you want everything thrown at.
+- **Bosses get everything:** a boss with a respawn timer now gets your hardest spell even below 'Min mana for combat
+  spells' / 'only above N% mana' and past Max casts. Those settings are for everyday hunting. Switch it off with
+  Settings → 'Bosses with a respawn timer: always the hardest-hitting spell'.
+- **Loops remember their step across a restart:** after an update restart the loop carried on from the copy of the
+  room nearest step 1, which on loops that pass a room twice skipped a stretch or went back. The step is now saved,
+  and a restart caught mid-move no longer trusts the room it was leaving.
+
 ## 0.8.298
 Party staying together:
 - **Gold for tolls and fares actually arrives:** party gold went out as `give 50 gold Name`, which the game rejects

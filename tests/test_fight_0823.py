@@ -5,7 +5,8 @@
    there hits us (m1018 #2b).
 6. a guard / an item dropper gets the 'can I win this?' check (m349 #5 the ancient willow, m149 N1 Sheriff Lionheart).
 7. a walk started after Stop rests again (m1315 R4); a level-50+ caster out of mana backs off a room and rests
-   (m1617c N1)."""
+   (m1617c N1) — since 0.8.241 only with Settings → Moving → Running "Out of mana mid-fight: back off a
+   room and rest" (cfg.mana_backoff, off by default)."""
 import os, sys, time
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, here)
@@ -169,8 +170,15 @@ def fight(ma, party=None):
     b.fight([("hanging tree", tree)])
     return [c for c in sent if c.strip()]
 
+# (0.8.241, CHANGELOG "Out of mana mid-fight no longer walks away by default": Dan 12-14, the monster usually followed
+#  and made a pile — now cfg.mana_backoff, off by default; off, it stays and waits for its next spell)
+st.mana_backoff = False
 c = fight(0)
-check(f"L55 mage, 0 mana, the tree here: backs off a room to rest ({c}; {[m for m in logs if 'mana' in m][:1]})",
+check(f"setting off (the default): out of mana, stays and waits ({c})",
+      not any(x in {d.lower() for d in shown} for x in c) and not b._fled and not any("backing off" in m for m in logs))
+st.mana_backoff = True
+c = fight(0)
+check(f"setting on: L55 mage, 0 mana, the tree here: backs off a room to rest ({c}; {[m for m in logs if 'mana' in m][:1]})",
       any(x in {d.lower() for d in shown} for x in c) and b._fled and any("backing off" in m for m in logs))
 check("…not counted as a run from something too strong", room not in b.too_strong_rooms())
 c = fight(514)

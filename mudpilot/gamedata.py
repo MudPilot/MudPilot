@@ -1393,6 +1393,10 @@ class MonsterSpellDialog:
                               for x in s.world.monsters.values()):
             ttk.Checkbutton(fr, text=f"Same for every \"{fam}\" (large, nasty, tall … versions too)",
                             variable=varis).pack(anchor="w")
+        ent_ = ms.get(name) if name in ms else ((ms.get(fam) or {}) if (ms.get(fam) or {}).get("variants") else {})
+        allma = tk.BooleanVar(value=bool((ent_ or {}).get("all_mana")))
+        ttk.Checkbutton(fr, text="Keep casting it below 'Min mana for combat spells' (for a boss: spend it all)",
+                        variable=allma).pack(anchor="w")
         if not rows:
             ttk.Label(fr, text="No attack spells known yet — MudPilot reads them from 'spells' when you're in the game.",
                       style="Muted.TLabel", wraplength=480).pack(anchor="w", pady=(6, 0))
@@ -1407,10 +1411,14 @@ class MonsterSpellDialog:
                     new[fam] = {"spell": pick, "variants": True}
             elif pick is not None:
                 new[name] = {"spell": pick, "variants": False}
+            for k_ in ((fam,) if varis.get() else (name,)):
+                if k_ in new and allma.get() and pick:
+                    new[k_]["all_mana"] = True
             cfg.monster_spells = new
             cfg.save()
             s.log(f"Monster spell: {m['name']} → " + ("automatic" if pick is None else (pick or "melee only"))
-                  + (f" (all {fam})" if pick is not None and varis.get() else ""))
+                  + (f" (all {fam})" if pick is not None and varis.get() else "")
+                  + (" — even below Min mana for combat spells" if pick and allma.get() else ""))
             d.destroy()
         b = ttk.Frame(fr)
         b.pack(anchor="e", pady=(12, 0))

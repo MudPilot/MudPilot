@@ -44,5 +44,21 @@ check("variants: 'nasty drooling geist' uses the family's spell", b.monster_spel
 st.monster_spells = {"drooling geist": {"spell": "dfir", "variants": False}}
 check("not ticked: only the exact monster", b.monster_spell({"name": "nasty drooling geist"}) is None
       and b.monster_spell({"name": "drooling geist"}) == "dfir")
+
+# 12-20 (Dan: a priest with 'attack spells only above 80% mana' stopped godstriking the frost hydra at 80%): a per-monster
+# pick ticked 'keep casting below Min mana for combat spells' spends it all
+st.monster_spells = {mon["name"].lower(): {"spell": other["Short"], "variants": False}}
+st.spell_mana_reserve_pct = 80
+s.state.max_ma = 5000; s.state.ma = 2000
+sent.clear(); b._last_spell = None; b._cool.clear(); b._cast_sent_at = 0; b._attack_cmd = None
+b.fight([(mon["name"], mon)])
+check(f"under the 80% line, not ticked: no cast ({sent})", not any(c.split()[0] == other["Short"] for c in sent if c.split()))
+st.monster_spells = {mon["name"].lower(): {"spell": other["Short"], "variants": False, "all_mana": True}}
+sent.clear(); b._last_spell = None; b._cool.clear(); b._cast_sent_at = 0; b._attack_cmd = None
+b.fight([(mon["name"], mon)])
+check(f"ticked: keeps casting it ({sent})", any(c.split()[0] == other["Short"] for c in sent if c.split()))
+check("ticked, by family", (st.__setattr__("monster_spells", {"drooling geist": {"spell": "dfir", "variants": True,
+      "all_mana": True}}) or True) and b.monster_spell_all_mana({"name": "nasty drooling geist"}))
+st.spell_mana_reserve_pct = 0
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

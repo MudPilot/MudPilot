@@ -81,6 +81,9 @@ class ControlBox:
         mp = next((p for p in s.paths if want and os.path.basename(p.filename or "").lower() == want), None)
         if mp is None and want:
             mp = self._path_from_disk(s, want)
+        stp_ = r.get("step")
+        if mp is not None and isinstance(stp_, int) and 0 <= stp_ <= len(mp.steps or []) and getattr(s, "bot", None):
+            s.bot._loop_spot = (mp, stp_)           # (hunt 12-20 loops: back on the loop at the step it was on)
         party = [str(n) for n in r.get("party") or [] if str(n).isalnum()][:6]
         fl = str(r.get("follow") or "")
         if fl.isalpha():
@@ -485,9 +488,23 @@ class ControlBox:
         #  back in to the same room, so the next start trusts it if the room it's shown matches)
         try:
             rm = getattr(getattr(s, "state", None), "room", None)
+            if rm and any(e and e[0] == "move" for e in (getattr(s.state, "pending", None) or ())):
+                # (hunt 12-20 loops: closed a second after a step went out, before the room came back — PVE 12-19
+                #  15:00, 'n' from 13/442 landed in 13/441, a look-alike, and the next start trusted 13/442)
+                rm = None
             r["room"] = [int(rm[0]), int(rm[1])] if rm else None
         except (TypeError, ValueError, IndexError):
             r["room"] = None
+        # the loop's step too (hunt 12-20 loops): start_path picks the copy of this room nearest it, as after a
+        # comeback / Stop / dropped line (loop_walker 12-06) — a restart at Tidepool's 13/420 (steps 64 and 75) took
+        # the copy nearest step 1 and skipped the 10-step spur in between
+        try:
+            ls_ = getattr(bot, "_loop_spot", None)
+            stp_ = bot.idx if (mp is not None and bot.walking and bot.path is mp) else \
+                (ls_[1] if (mp is not None and ls_ and ls_[0] is mp) else None)
+            r["step"] = int(stp_) if stp_ is not None else None
+        except (TypeError, ValueError, IndexError, AttributeError):
+            r["step"] = None
         self._write("resume.json", r)
 
     def write_status(self):
