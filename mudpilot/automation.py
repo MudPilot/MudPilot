@@ -258,6 +258,8 @@ class Automation:
                 self.s.combatlog.note_cast(sp_.get("Name") or "")
         if w:
             self._last_cmd = (cmd, bool(sp_) or w[0].lower() in COMBAT_WORDS)
+            if w[0].lower() in ("break", "brea", "bre", (self.cfg.break_cmd or "bre").lower()):
+                self._break_at = time.time()          # (broke off: no mid-fight cast puts the attack back — _broke_off)
             if w[0].lower() in ("eq", "wear", "remove", "rem", "wield"):
                 self._gear_cmd_at = time.time()          # its HP drop isn't a hit (tick: detect being hit)
             if w[0].lower() in ("st", "stat"):
@@ -3989,6 +3991,7 @@ class Automation:
         if mg is not None:
             mg.note_stop(why)                        # (your Stop ends a Multi Go to too)
         self._route_warn_until = 0
+        self._arrived_at = 0                         # (review 12-20 b: no fetching a member after the Go to — comeback._scattered)
         getattr(self, "holds", {}).pop("route warning", None)
         self._expect_dest = None                     # (a step in flight when stopped: not 'placed by the path' later)
         self._opening_dir = None
@@ -5971,10 +5974,8 @@ class Automation:
         d[nm] = int(time.time())
         try:
             import json
-            p = self._aggr_file()
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(d, f, indent=0, sort_keys=True)
+            from . import jsonfile             # (atomic: a crash mid-write lost the list — 12-20)
+            jsonfile.save(self._aggr_file(), d, indent=0, sort_keys=True)
         except Exception:
             pass
         self.log(f"{nm} attacks on sight — Eco won't walk past it")
@@ -6281,8 +6282,15 @@ class Automation:
             from .gamerules import eff as _eff
             ord_ = _eff(cfg, "monster_order") or {}
             mt_ = str(self._melee_target).lower()
-            if nm != mt_ and ord_.get(nm) == "first" and ord_.get(mt_) != "first" and self.ready("first_switch", 4):
-                self.log(f"{mob[0]} is set to go first — switching from {self._melee_target}")
+            # (Dan, 12-20: also one that spawns no more over one that does — "A small gibbering horror crawls out
+            #  of the gibbering horror's corpse!" mid-fight: switch to the small one, the room doesn't fill up)
+            spawn_ = nm != mt_ and self.x.target_rank((mob[0], rec)) < self.x.target_rank((mt_, None)) and \
+                any(((m[1] or {}).get("name") or m[0]).lower() == mt_ for m in mobs)
+            if nm != mt_ and ((ord_.get(nm) == "first" and ord_.get(mt_) != "first") or spawn_) and \
+                    self.ready("first_switch", 4):
+                self.log(f"{mob[0]} is set to go first — switching from {self._melee_target}" if not spawn_ or
+                         ord_.get(nm) == "first" else
+                         f"{mob[0]} before {self._melee_target} — killing that one only adds more")
                 atk = cfg.attack_cmd.format(target=tgt)
                 self.send(atk)
                 self._melee_target = (rec or {}).get("name") or mob[0]
@@ -6434,9 +6442,13 @@ class Automation:
                     d = json.load(f)
             except (OSError, ValueError):
                 d = {}
+            if not isinstance(d, dict):
+                d = {}                          # (wrong-shaped file — bug hunt 12-20)
             self._bs_stats_d = d
         me = (self.cfg.my_name or "me").lower()
-        return d.setdefault(me, {})
+        if not isinstance(d.get(me), dict):
+            d[me] = {}
+        return d[me]
 
     def _bs_save(self):
         import json
@@ -8599,11 +8611,12 @@ class Automation:
             if fighting:
                 self._cool["cast"] = 0            # re-arm the attack straight after (fight() sees *Combat Off*)
                 ac = getattr(self, "_attack_cmd", None)
-                if ac and now - ac[1] < 60:
+                if ac and now - ac[1] < 60 and not self._broke_off(now):
                     # the bless stopped the attack the game was repeating: put it straight back (Evolution,
                     # 2026-11-01: "no attack of ours for 8–15 s while being hit" 188 times a day, after skin / star)
                     self.send(ac[0])
                     self._cast_sent_at = now
+                    self._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending)
             # re-check ~2s after casting so a bad roll is rerolled quickly
             if (b.get("check_cmd") or "").strip():
                 pk = "probe:" + b["check_cmd"].strip().lower()
@@ -8982,7 +8995,7 @@ class Automation:
         self._st_line(text)
         if "{can't sneak:" in low:
             self._no_sneak_heard(text)
-        if " split" in low or "apart into" in low:
+        if " split" in low or "apart into" in low or " out of the " in low:
             # a monster that splits into more when killed: fought after the others from now on (splitters.py)
             from . import splitters
             v = st.view
@@ -10463,6 +10476,42 @@ class Automation:
             return f"mana {st.ma_pct():.0f}% is under 'Rest below MA' ({cfg.rest_below_ma}%)"
         return ""
 
+    HEAL_LAND_SECS = 2.0    # our own heal this recent and HP not moved since: its result is still on the way
+
+    def _heal_landing(self) -> bool:
+        """Our own heal (or an area heal) went out a moment ago and HP hasn't moved since: its result is still on the way.
+        (hunt 12-20 rest: stock Dimebag sent 'grhe', then '@wait (resting)' + 'rest' 60 ms later on the HP from before
+        the heal; it landed (69% → 88%) and '@ok' went out in the same second — the leader stopped for nothing, 36
+        times on 12-19/20.)"""
+        h = getattr(self, "_self_heal_sent", None)
+        if not h:
+            return False
+        if time.time() - h[0] > self.HEAL_LAND_SECS or self.st.hp != h[1]:
+            self._self_heal_sent = None
+            return False
+        return True
+
+    def _rest_why(self, low_hp, dh, full) -> str:
+        """Why a rest is starting, as the rest log shows it. (hunt 12-20 rest: a rest our own spell stood us up from
+        sits back down short of 'Rest until' — the log said "HP below 70% (90%)" / "mana below 60% (62%)": a reason the
+        numbers next to it contradicted. The % is rounded down, so 59.6% isn't shown as "below 60% (60%)".)"""
+        st, cfg = self.st, self.cfg
+        hp = st.hp_pct() if st.max_hp else 100.0
+        ma = st.ma_pct() if st.max_ma else 100.0
+        if full:
+            return "auto-tune: topping up before a trial"
+        if self._fled:
+            return "ran from a fight"
+        if low_hp and hp < cfg.rest_below_hp:
+            return f"HP below {cfg.rest_below_hp}% ({math.floor(hp)}%)"
+        if low_hp and dh:
+            return f"danger ahead: resting to {dh:.0f}% HP"
+        if cfg.rest_below_ma and st.max_ma and ma < cfg.rest_below_ma:
+            return f"mana below {cfg.rest_below_ma}% ({math.floor(ma)}%)"
+        if low_hp:
+            return f"HP short of 'Rest until' {cfg.rest_until_hp}% after our own spell ({math.floor(hp)}%)"
+        return f"mana short of 'Rest until' {cfg.rest_until_ma}% after our own spell ({math.floor(ma)}%)"
+
     def _under_kinds(self) -> frozenset:
         """Which rest lines we're under right now: {'hp', 'ma'} (Rest below HP / MA %)."""
         st, cfg = self.st, self.cfg
@@ -10697,6 +10746,9 @@ class Automation:
                     return False
                 self.status = "Being hit with Combat off — not resting here"
                 return True
+            if not st.resting and low_hp and not low_ma and not full and not self._fled and self._heal_landing():
+                self.status = "Healing — resting after it if HP is still low"
+                return True       # our own heal's on the way: sit (and @wait the leader) on the HP it leaves us
             wait = self._tick_wait(mobs) if (low_ma and not low_hp and not full and not self._fled) else None
             if wait is not None:
                 # (0.8.228, PVE traces: rests sat down ~10 s before the server's mana tick and got nothing for it)
@@ -10743,12 +10795,7 @@ class Automation:
                 self.status = "Meditating" if medi else "Resting"
                 self._topoff_used, self._topoff, self._rest_end = False, None, None
                 self._tick_rest = None
-                self._rest_reason = ("auto-tune: topping up before a trial" if full else
-                                     "ran from a fight" if self._fled else
-                                     f"danger ahead: resting to {dh:.0f}% HP" if (dh and st.hp_pct() >= cfg.rest_below_hp
-                                                                                    and low_hp) else
-                                     f"HP below {cfg.rest_below_hp}% ({st.hp_pct():.0f}%)" if low_hp else
-                                     f"mana below {cfg.rest_below_ma}% ({st.ma_pct():.0f}%)")
+                self._rest_reason = self._rest_why(low_hp, dh, full)
                 self._begin_swap("med" if medi else "rest")
                 # a real rest now: an old "idle rest" flag (a wait broken by a fight or a move) would end it at
                 # rest-below instead of rest-until (0.8.201, bug hunt: leftover idle-rest flag)
@@ -10913,6 +10960,7 @@ class Automation:
                     self.status = f"Area heal ({hurt} hurt)"
                     self.log(self.status)
                     self.send(cfg.party_area_cmd)
+                    self._self_heal_sent = (now, st.hp)    # it heals us too: see _heal_landing (hunt 12-20 rest)
                     for n in st.party:
                         self._pheal_at[n.lower()] = now
                     self._cool["par"] = now - float(cfg.party_check_secs or 5) + 2; self._par_soon_until = time.time() + 20
@@ -10954,6 +11002,7 @@ class Automation:
         if who is None:
             self.status = "Healing"
             self.send(cmd)
+            self._self_heal_sent = (now, st.hp)        # (hunt 12-20 rest: see _heal_landing)
         else:
             self._pheal_at[who.lower()] = now
             self.status = f"Healing {who} ({st.party[who]['hp']}%)"
@@ -10966,11 +11015,14 @@ class Automation:
             self.send(cfg.sneak_cmd)
             self._follow_sneak_room = (st.room, st.view_seq)
         ac = getattr(self, "_attack_cmd", None)
-        if st.in_combat and ac and now - ac[1] < 60 and self._bot_attack_ok():
+        if st.in_combat and ac and now - ac[1] < 60 and self._bot_attack_ok() and not self._broke_off(now):
             # the heal stopped the attack the game was repeating: put it straight back, so the next round
             # swings / casts ('gdhe buddy^Msrip dragon' — Dan)
             self.send(ac[0])
             self._cast_sent_at = now
+            # (bug hunt 12-20: stamped as a fresh attack, so the *Combat Off* the heal causes isn't read as the fight
+            #  ending — that marked melee off and fight() sent the attack again: Buddy 391 of 933 re-arms, 12-19)
+            self._attack_cmd = (ac[0], now)
         return True
 
     # ---------------------------------------------------------- after a death
@@ -11138,6 +11190,15 @@ class Automation:
         man = getattr(self, "manual", None)
         fighting = bool(self.cfg.auto_combat or getattr(self, "hunt_target", None))   # (an event's boss: Combat or not)
         return not self.paused and fighting and not (man is not None and getattr(man, "active", False))
+
+    def _broke_off(self, now) -> bool:
+        """We've just broken off this fight (a 'break', or safety's low-HP sys goto escape): a mid-fight heal / bless /
+        light must not put the attack back. (Bug hunt 12-20, omni 12-20 01:59: HP 32/303, 'break', 'sys goto sil' —
+        then 'mend' and the re-armed 'smash baby red dragon' in the same breath)"""
+        if now - getattr(self, "_break_at", 0) < 5:
+            return True
+        e = getattr(getattr(self.s, "safety", None), "_escape", None)
+        return bool(isinstance(e, dict) and now - (e.get("t") or 0) < 10)
 
     AL_OPENER_SECS = 1.5
     AL_ECHO_SECS = 0.1         # the same join printed twice in one burst; every real engage is answered, several a round too (Dan, 12-09)
@@ -12263,6 +12324,8 @@ class Automation:
                 self.after_goto = None
                 self.status = f"Arrived: {done}"
                 self.log(self.status)
+                self._arrived_at = time.time()       # (comeback._scattered: a member who didn't make it)
+                self._arrived_dest = mp.steps[-1].dest if (mp.steps and done.startswith("Go to ")) else None
                 self._check_arrival_meetup(mp.steps[-1].dest if mp.steps else None)
                 if done.startswith("Go to "):
                     self.switches_on("Arrived")
@@ -12762,9 +12825,10 @@ class Automation:
             # (a cast stops the attack the game was repeating: put it straight back, as mid-fight blesses do)
             self._cool["cast"] = 0
             ac = getattr(self, "_attack_cmd", None)
-            if ac and now - ac[1] < 60:
+            if ac and now - ac[1] < 60 and not self._broke_off(now):
                 self.send(ac[0])
                 self._cast_sent_at = now
+                self._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending)
 
     DARK_LOOK_SECS = 4.0
 
@@ -13383,7 +13447,7 @@ class Automation:
                        #  once everyone's here and invite back whoever isn't in it before the next step)
                        "check": bool(said or teleport or item)}
 
-    def _bring_to_comeback(self, missing) -> bool:
+    def _bring_to_comeback(self, missing, partied=False) -> bool:
         """Hand members who didn't make it to the comeback: it holds the walk, asks them @where, walks there,
         invites them again, then picks the walk back up."""
         self._bring = None
@@ -13398,6 +13462,8 @@ class Automation:
             cb.missing.setdefault(n, {"t": now, "why": "left behind"})
         if not cb.fetch:
             cb._ask_where(missing[0])
+            if partied and cb.fetch and any(x.lower() == missing[0].lower() for x in (self.st.party or {})):
+                cb.fetch["no_invite"] = True         # (the party didn't break: still in it — see 'didn't follow')
         return True
 
     def _waiting_for_party_through(self, now) -> bool:
@@ -13541,10 +13607,14 @@ class Automation:
             for n in missing[:1]:
                 cb.missing[n] = {"t": now, "why": "left behind"}
                 cb._ask_where(n)
+                if cb.fetch and any(x.lower() == n.lower() for x in (self.st.party or {})):
+                    # (hunt 12-20 party_sim_stock: the party didn't break, so they're still in it — the next 'par' listing
+                    #  them read as "back in the party — not going looking" and the walk went on without them)
+                    cb.fetch["no_invite"] = True
             return True
         if now - b["t"] > 30:
             self.log(f"{', '.join(missing)} didn't come through in 30 s — finding them (@where)")
-            return self._bring_to_comeback(missing)
+            return self._bring_to_comeback(missing, partied=not b.get("broke"))
         self.status = f"Waiting for {', '.join(missing)} to come through"
         if self.ready("bring_look", 4):
             self.send("")
@@ -13906,10 +13976,8 @@ class Automation:
         kd.add(k)
         try:
             import json
-            p = self._key_dud_file()
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(sorted(list(x) for x in kd), f)
+            from . import jsonfile             # (atomic — 12-20)
+            jsonfile.save(self._key_dud_file(), sorted(list(x) for x in kd))
         except Exception:
             pass
         self.log(f"The {self.s.world.item_name(num) or 'key'} doesn't work on the door "

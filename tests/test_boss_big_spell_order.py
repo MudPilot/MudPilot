@@ -71,5 +71,7 @@ out = b.x.leader_target(list(mobs))
 check(f"small gibbering horror attacked first ({[m[0] for m in out]})", out[0][0] == "small gibbering horror")
 st.monster_order = {"small gibbering horror": "normal"}
 out = b.x.leader_target(list(mobs))
-check("…'normal' on your own list takes the default away", out[0][0] == "gibbering horror")
+# (12-20: gibbering horrors split when killed, so the smallest of them goes first even without the shipped rule)
+check(f"…'normal' takes the rule away, but the smallest of a splitting family still goes first ({[m[0] for m in out]})",
+      out[0][0] == "small gibbering horror")
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

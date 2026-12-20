@@ -196,7 +196,8 @@ s.web.blocked.clear(); s.web.fails.clear()
 
 # (12-19) 'No pairing' ticked: the tailnet / this PC get in with no key; a plain LAN address still needs it
 st.web_no_pair = True
-check("no pairing: in without a key", req("/api/me")[0] == 200)
+check("no pairing: in without a key", creq("/api/me", "")[0] == 200)
+check("no pairing: never without the page's own header (a cross-site post can't add it)", req("/api/me")[0] == 403)
 check("no pairing: tailnet and loopback open, LAN not", s.web.open_to("100.70.1.2") and s.web.open_to("127.0.0.1")
       and not s.web.open_to("192.168.1.20"))
 st.web_no_pair = False

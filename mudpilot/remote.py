@@ -1572,7 +1572,7 @@ class RemoteControl:
             now = time.time()
             # the other side: back in their party (an @invite once we're in the same room), no @rego needed
             self.s._rejoin = {"leader": s, "t": now, "asked": now - 8, "tries": 0, "joined": False,
-                              "ask_first": True, "no_rego": True}
+                              "ask_first": True, "no_rego": True, "moved": now}   # (moved: see _rejoin_tick)
         return None
 
     def c_wait(self, s, a):

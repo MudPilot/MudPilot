@@ -39,6 +39,9 @@ class LoopStats:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
+        if not isinstance(self.data, dict):
+            self.data = {}                      # (wrong-shaped file — bug hunt 12-20)
+        self.data = {k: v for k, v in self.data.items() if isinstance(v, dict) and isinstance(v.get("by"), dict)}
 
     def save(self):
         try:

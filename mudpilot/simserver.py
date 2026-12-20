@@ -273,7 +273,9 @@ class Sim:
                         and "(Teleport)" not in (e.etype or "")), None)
         back = {"N": "south", "S": "north", "E": "west", "W": "east", "NE": "southwest", "NW": "southeast",
                 "SE": "northwest", "SW": "northeast", "U": "below", "D": "above"}
-        self.tell_room(was, f"{p.name} just left to the {DIR_WORDS[d]}." if d else f"{p.name} just vanished!",
+        # (the realm's words, Stock traces 12-20: "Miserable just left to the south." / "…just left downwards.")
+        self.tell_room(was, (f"{p.name} just left {DIR_WORDS[d]}wards." if d in ("U", "D") else
+                             f"{p.name} just left to the {DIR_WORDS[d]}.") if d else f"{p.name} just vanished!",
                        but=(p,))
         frm = (f"the {back[d]}" if d in back and d not in ("U", "D") else back.get(d, "nowhere")) if d else "nowhere"
         self.tell_room(p.room, f"{p.name} walks into the room from {frm}.", but=(p,))

@@ -462,9 +462,12 @@ def _skipped(root=None) -> set:
 
 
 def _skip(v, root=None):
-    os.makedirs(CONTROL, exist_ok=True)
-    with open(os.path.join(CONTROL, "skip-versions.txt"), "a", encoding="utf-8") as f:
-        f.write(v + "\n")
+    try:        # (bug hunt 12-20: a full disk raised here after a crash roll-back — MudPilot was never reopened)
+        os.makedirs(CONTROL, exist_ok=True)
+        with open(os.path.join(CONTROL, "skip-versions.txt"), "a", encoding="utf-8") as f:
+            f.write(v + "\n")
+    except OSError:
+        pass
     try:
         with open(os.path.join(root or ROOT, SKIP_FILE), "a", encoding="utf-8") as f:
             f.write(v + "\n")

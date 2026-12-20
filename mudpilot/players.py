@@ -61,12 +61,8 @@ class PlayerDB:
         return players_file(self.s.settings.board)
 
     def load(self):
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            self.data = d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            self.data = {}
+        from . import jsonfile                 # (damaged: kept aside, last good copy — bug hunt 12-20)
+        self.data = {k: p for k, p in jsonfile.load(self.path, note=self.s.log).items() if isinstance(p, dict)}
         days = int(getattr(self.s.settings, "delete_players_days", 0) or 0)
         if days > 0:
             cut = time.time() - days * 86400
@@ -77,8 +73,8 @@ class PlayerDB:
                     del self.data[k]
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        config._write_safely(self.path, json.dumps(self.data, indent=1))   # (flushed: a power cut can't empty it)
+        from . import jsonfile                 # (flushed: a power cut can't empty it; hourly .bak — 12-20)
+        jsonfile.save(self.path, self.data, backup=True, indent=1)
         self._dirty = False
         self._saved_at = time.time()
 

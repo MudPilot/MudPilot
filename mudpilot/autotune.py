@@ -283,15 +283,16 @@ class AutoTune:
                 hist = json.load(f)
         except (OSError, ValueError):
             hist = []
+        if not isinstance(hist, list):
+            hist = []                            # (wrong-shaped file — bug hunt 12-20)
         hist.append({"t": round(time.time()), "loop": self.loop_title, "who": self.s.settings.my_name,
                      "best": best, "variants": [{**v, "exp_hr": round(self.rate(i)),
                                                  "mins": round(self.results[i]["secs"] / 60, 1),
                                                  "rests": self.results[i]["rests"]}
                                                 for i, v in enumerate(self.variants)]})
         try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(hist[-50:], f, indent=1)
+            from . import jsonfile               # (atomic — 12-20)
+            jsonfile.save(p, hist[-50:], indent=1)
         except OSError:
             pass
 

@@ -23,9 +23,10 @@ def _recent_path(s):
 def recent_load(s) -> list:
     """Where you've gone and what you've looped lately, newest first: [["room", [m, r]] | ["loop", title], …]."""
     try:
-        data = json.load(open(_recent_path(s), encoding="utf-8"))
+        with open(_recent_path(s), encoding="utf-8") as f:
+            data = json.load(f)
         return [x for x in data if isinstance(x, list) and len(x) == 2][:RECENT_N]
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):     # (null / a number in the file: bug hunt 12-20)
         return []
 
 
@@ -35,8 +36,8 @@ def recent_add(s, kind, val):
     ent = [kind, list(val) if kind == "room" else str(val)]
     items = [ent] + [x for x in recent_load(s) if x != ent]
     try:
-        os.makedirs(os.path.dirname(_recent_path(s)), exist_ok=True)
-        json.dump(items[:RECENT_N], open(_recent_path(s), "w", encoding="utf-8"))
+        from . import jsonfile                  # (atomic; the file was left open — 12-20)
+        jsonfile.save(_recent_path(s), items[:RECENT_N])
     except OSError:
         pass
 

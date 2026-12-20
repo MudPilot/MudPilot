@@ -98,8 +98,8 @@ def set_folder(mp, folder: str) -> bool:
         if i == 2 and grp != old and grp.lower() not in GENERIC:
             continue                          # a path ending somewhere else keeps its own end folder
         lines[i] = f"[{code}:{folder}:{rest}]" + ("\r" if lines[i].endswith("\r") else "")
-    with open(fn, "w", encoding="latin-1", newline="") as f:
-        f.write("\n".join(lines))
+    from .jsonfile import write_bytes
+    write_bytes(fn, "\n".join(lines).encode("latin-1", "replace"))   # (atomic — bug hunt 12-20)
     if (mp.end_group or "") == (old or "") or (mp.end_group or "").lower() in GENERIC:
         mp.end_group = folder
     mp.start_group = folder

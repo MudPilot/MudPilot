@@ -148,7 +148,7 @@ class TokenRouter:
             try:
                 with open(self._sys_file(), encoding="utf-8") as f:
                     self._sys_loaded = {k: tuple(v) for k, v in (json.load(f) or {}).items()}
-            except (OSError, ValueError, TypeError):
+            except (OSError, ValueError, TypeError, AttributeError):    # (a list in the file — 12-20)
                 self._sys_loaded = {}
         w = a.s.world
         if not getattr(self, "_sys_healed", False):
@@ -187,8 +187,8 @@ class TokenRouter:
     def _sys_save(self):
         import json
         try:
-            with open(self._sys_file(), "w", encoding="utf-8") as f:
-                json.dump({k: list(v) for k, v in self._sys_loaded.items()}, f)
+            from . import jsonfile                # (atomic — bug hunt 12-20)
+            jsonfile.save(self._sys_file(), {k: list(v) for k, v in self._sys_loaded.items()})
         except OSError:
             pass
 

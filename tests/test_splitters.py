@@ -42,5 +42,25 @@ check(f"split line learned by family ({fam})", fam == "ooze blob")
 check("now fought after the rat", pick(cfg, r2) == ["rat", "blob"])
 other = Settings(); other.board = "Paradigm"
 check("another character on the board knows too", splitters.is_splitter(other, "small ooze blob"))
+# 12-20 (Dan, a gibbering horror fight): large → 2 gibbering horrors → 2 small each. Smallest of a splitting family
+# first; the crawl-out line teaches a new one; the leader's target doesn't beat that
+cfg.monster_order = {"small gibbering horror": "normal"}     # (without the shipped 'first' rule: the ranking alone)
+gh = [("large", {"name": "large gibbering horror", "exp": 9000}), ("mid", {"name": "gibbering horror", "exp": 4000}),
+      ("small", {"name": "small gibbering horror", "exp": 1500}), ("orc", {"name": "orc", "exp": 100})]
+got = pick(cfg, gh)
+check(f"orc, then small, gibbering, large ({got})", got == ["orc", "small", "mid", "large"])
+cfg.monster_order = {}
+fam = splitters.note(cfg, "A baby spider crawls out of the giant brood mother's corpse!", [])
+check(f"crawl-out line learned for the parent ({fam})", fam == "brood mother" or splitters.is_splitter(cfg, "giant brood mother"))
+x = Extras.__new__(Extras)
+x.b = types.SimpleNamespace(cfg=cfg, st=types.SimpleNamespace(party={}))
+import time as _t
+x._leader_target = ("mid", _t.time())
+two = [("mid", {"name": "gibbering horror", "exp": 4000}), ("small", {"name": "small gibbering horror", "exp": 1500})]
+got = [m[0] for m in x.leader_target(two)]
+check(f"the leader's gibbering horror doesn't beat the small one ({got})", got[0] == "small")
+x._leader_target = ("leg2", _t.time())
+got = [m[0] for m in x.leader_target(room)]
+check(f"…but picks between equals ({got})", got[0] == "leg2")
 print("ALL PASS" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

@@ -36,7 +36,8 @@ MERGE = {"lairs.json", "history.json", "bosses.json", "loop_stats.json"}
 def load_state() -> dict:
     try:
         with open(LOCAL_STATE, encoding="utf-8") as f:
-            return json.load(f)
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}         # (wrong-shaped file — bug hunt 12-20)
     except (OSError, ValueError):
         return {}
 

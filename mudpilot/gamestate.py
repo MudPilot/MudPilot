@@ -128,7 +128,7 @@ ARRIVE_RE = re.compile(r"into the room|just arrived|arrives? from|enters? the ro
                        r"(?:leaves|moves|runs|wanders) (?:to the )?(?:north|south|east|west|up|down)|"
                        r"\b(?:thunders|storms|bursts|rushes|stumbles|shambles|ambles|creeps|scuttles|slithers|crawls|"
                        r"flies|hops|lopes|strides|glides|charges|walks|wanders|sneaks|limps|steps)\s+(?:in(?:to)?\b)"
-                       r"(?:\s+the\s+room)?\s+from|out of the room to the|just left to the|"
+                       r"(?:\s+the\s+room)?\s+from|out of the room to the|just left to the|just left (?:up|down)wards|"
                        r"\b[a-z]+s (?:itself |you |their way )?in from\b|"     # 0.8.202: any 'runs / stalks / stomps / floats … in from the west'
                        r"\b(?:materializes|appears|forms beside you)\b|"
                        r"\brises (?:up )?(?:from|out of) the (?:ground|earth|floor|water|grave)|\bmoves into the\b", re.I)
@@ -341,6 +341,9 @@ class GameState:
         self.view_seq = 0                   # increments on each room display
         self.history: deque = deque(maxlen=200)
         self.pending: deque = deque()       # queued ("move", dir|cmd, room_before) / ("look",) / ("peek",)
+        # (hunt 12-20 roomid_twins) moves the board hasn't echoed back yet, and how many echoes we've seen
+        self._unechoed: deque = deque()     # [command lower-case, when sent, its pending move entry or None]
+        self.echoes_seen = 0
         self.door_closed_dir: str | None = None
         self.door_closed_at = None          # (room, when) of that bump — it's only good there, and for a while
         self.need_refresh = False
@@ -483,6 +486,8 @@ class GameState:
             self.gear_at = self._sent_at
         self.lag_pending_done = False
         before = list(self.candidates)
+        if low:
+            self._note_unechoed(low, None)
         if low == "" or low in ("l", "lo", "loo", "look"):
             self.pending.append(("look", None, before, time.time()))
             return
@@ -493,6 +498,7 @@ class GameState:
         m = re.match(r"^(?:go\s+)?(\w+)$", low)
         if m and norm_dir(m.group(1)):
             self.pending.append(("move", norm_dir(m.group(1)), before))
+            self._note_unechoed(low, self.pending[-1])
             self.move_sent_at = self._sent_at       # (a bless waits for this step's room while sneaking)
             self.move_seq = self.view_seq           # the room display we left from (stale_view)
             self._sneak_banner = False
@@ -507,11 +513,44 @@ class GameState:
                 for ex in r.exits.values():
                     if ex.accepts(low):
                         self.pending.append(("move", c, before))
+                        self._note_unechoed(low, self.pending[-1])
                         self.move_sent_at = self._sent_at
                         self.move_seq = self.view_seq
                         return
         if low in ("rest", "sit"):
             pass
+
+    ECHO_SECS = 3.0
+
+    def _note_unechoed(self, low, entry):
+        """Every command sent, until the board echoes it back; a move's pending entry is tied to its own."""
+        now = time.time()
+        if entry is not None and self._unechoed and self._unechoed[-1][0] == low and self._unechoed[-1][2] is None:
+            self._unechoed[-1][2] = entry
+            return
+        while self._unechoed and now - self._unechoed[0][1] > self.ECHO_SECS:
+            self._unechoed.popleft()
+        self._unechoed.append([low, now, entry])
+
+    def _take_echo(self, stripped):
+        """The board's echo of a move we sent ('se' on a line of its own, or after the prompt)."""
+        if not self._unechoed or not stripped or len(stripped) > 40:
+            return
+        low = stripped.lower()
+        for i, u in enumerate(self._unechoed):
+            if u[0] == low:
+                for _ in range(i + 1):
+                    self._unechoed.popleft()      # (older ones the echo skipped won't come now)
+                self.echoes_seen += 1
+                return
+
+    def _before_echo(self, entry) -> bool:
+        """This move went out but the board (one that echoes what we type) hasn't echoed it yet: a room shown now
+        was printed before the board even read the move — it can't be the move's answer."""
+        if self.echoes_seen < 3 or not entry or entry[0] != "move":
+            return False
+        now = time.time()
+        return any(u[2] is entry and now - u[1] < self.ECHO_SECS for u in self._unechoed)
 
     # ------------------------------------------------------------ incoming
     @staticmethod
@@ -556,6 +595,8 @@ class GameState:
         segs = self.strip_prompt(segs)
         text = plain(segs)
         stripped = text.strip()
+        if self._unechoed:
+            self._take_echo(stripped)
         if not stripped and getattr(self, "_exits_hold", None) is None:
             self._block.append((segs, text))
             return
@@ -1737,6 +1778,13 @@ class GameState:
                 return
         # look / unexpected display / failed prediction: did we stay put?
         stay = [k for k in prev if w.match_room(k, name, shown)]
+        if stay and entry and entry[0] == "move" and self._before_echo(entry):
+            # (hunt 12-20 roomid_twins: Omniverse shows the room again by itself now and then — omniv1 12-20 00:00:44,
+            #  Dragon Nest 7/1371 shown just after step 14's 'se' went out, before the board echoed 'se'. Read as the
+            #  move's answer it 'stayed', the loop "Resynced to step 14/19" and sent 'se' twice. Still waiting for it)
+            self.pending.appendleft(entry)
+            self.candidates = stay
+            return
         if stay and not entry:
             # (0.8.201, bug hunt: a room shown with nothing asked for — a summon, a teleport trap, being dragged —
             # into a look-alike next door (the Rocky Trail chains) read as "never moved". Keep both: here, and the

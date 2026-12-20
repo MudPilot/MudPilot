@@ -69,19 +69,13 @@ class BossTracker:
         return os.path.join(config.board_dir(self.s.settings.board), "bosses.json")
 
     def load(self):
-        try:
-            with open(self.file, "r", encoding="utf-8") as f:
-                self.data = json.load(f)
-        except (OSError, ValueError):
-            self.data = {}
+        from . import jsonfile                 # (damaged: kept aside, last good copy — bug hunt 12-20)
+        self.data = {k: v for k, v in jsonfile.load(self.file, note=self.s.log).items()
+                     if isinstance(v, dict) and str(k).isdigit()}
 
     def save(self):
-        os.makedirs(config.DATA_DIR, exist_ok=True)
-        os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        tmp = self.file + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=1)
-        os.replace(tmp, self.file)
+        from . import jsonfile                 # (flushed: a power cut can't empty your Stop boxes; hourly .bak)
+        jsonfile.save(self.file, self.data, backup=True, indent=1)
 
     # ------------------------------------------------------------ which bosses count
     def _drop_nums(self) -> set:

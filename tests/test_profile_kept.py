@@ -60,5 +60,6 @@ check(f"no status file: app.json ({s.profile})", s.profile == "PVEREV")
 # Game Data's players file goes through the safe writer
 import inspect
 from mudpilot import players
-check("players.json is written with the flushed safe writer", "_write_safely" in inspect.getsource(players.PlayerDB.save))
+_src = inspect.getsource(players.PlayerDB.save)          # (12-20: jsonfile.save -- fsync + atomic swap + .bak)
+check("players.json is written with the flushed safe writer", "_write_safely" in _src or "jsonfile.save" in _src)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

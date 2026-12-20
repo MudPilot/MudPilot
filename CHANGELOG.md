@@ -2,6 +2,48 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.300
+- **Spawned monsters first:** when a monster splits or something crawls out of its corpse (gibbering horrors,
+  stitched zombies), the party kills the smallest ones first instead of the big ones that add more. A leader's target
+  no longer overrides that.
+
+Security:
+- **Phone page "No pairing" can't be used from another web site:** a hostile page opened on a phone on your
+  Tailscale network could post commands to MudPilot. The page's own key header is now required too.
+- **Pairing codes can't be guessed in parallel:** wrong tries sent at the same moment didn't count against the 5-try
+  limit. They now do, one at a time.
+- **Chat can't make MudPilot type logon answers:** a line like `Bob gossips: Please select a realm:` typed the realm
+  number in the game. Once you're in, a logon prompt must start the line.
+- **A password typed by hand at the login** no longer shows in Help → Copy diagnostics.
+
+Party staying together (stock boards):
+- A follower that missed one step now notices the leader has walked out, instead of thinking it's still there.
+- After a Go to arrives without a member, the leader goes back for them (for 5 minutes after arriving, not after
+  Stop or a move by hand), then carries on.
+- A "didn't follow — fetching them" trip is no longer called off by the next 'par'.
+- Nameless gang-house rooms no longer match any room name in a member's @where answer (that sent the leader through
+  a locked door).
+- Holds from Messages rules (tendrils, bola, entangle and so on) now tell the party @held and @ok, so the leader waits.
+- Going back for a member found and then left behind again isn't delayed 2 minutes; the leader doesn't ask @where for
+  a follower standing next to it.
+- A follower whose own `@party sys goto` failed no longer asks a leader a map away for an invite every 30 s forever;
+  it looks, then asks the leader to come for it.
+
+Fights and resting:
+- **A heal, bless or light spell mid-fight** was taken as the end of the fight, so the attack went out twice. Same for
+  the attack put back after a combat gear swap.
+- **During a low-HP escape** a heal no longer puts the attack back after `break`.
+- **A follower waits for its own heal to land** (up to 2 s) before sitting down and holding the party with @wait.
+- The rest reason in the log matches the numbers ("short of 'Rest until' 70% after our own spell").
+
+Files and room tracking:
+- **Damaged data files heal themselves:** a damaged or wrong-shaped file (Enemy list, Bosses, Goto places, paths and
+  others) is set aside as `.damaged` and the last good hourly copy is put back, instead of crashing MudPilot or being
+  wiped by the next save. Saves are atomic (no half-written files after a crash or a full disk). A full disk during a
+  crash roll-back no longer stops MudPilot reopening.
+- **Boards that echo your commands** (Omniverse): a room reprinted before your move's echo is no longer taken as the
+  move's answer (it made the walker resync and send the step twice).
+
 ## 0.8.299
 - **Doors only a party member can bash:** when the leader is too weak for a door, it now asks the strong member to
   bash it, instead of waiting for them to join in and then going off for the key.

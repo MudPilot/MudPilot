@@ -83,6 +83,8 @@ class CombatLog:
                 self.drops = json.load(f)
         except (OSError, ValueError):
             self.drops = {}
+        if not isinstance(self.drops, dict):
+            self.drops = {}                      # (wrong-shaped file — bug hunt 12-20)
 
     def _save(self):
         if os.environ.get("MUDPILOT_NO_RECORD") and not os.environ.get("MUDPILOT_DROPS_SAVE"):

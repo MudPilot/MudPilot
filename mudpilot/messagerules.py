@@ -243,6 +243,13 @@ class MessageRules:
                 ail = AILMENT.get(cond)
                 if ail and not tentative:
                     b.x.ailments.setdefault(ail, now)
+                    try:
+                        # (hunt 12-20 party_sim_stock: 'thin tendrils' — "You are bound by sticky threads" — held two
+                        #  followers and neither said @held: the leader walked on and the party broke, Stock 12-18 09:14.
+                        #  The wear-off already says @ok through _clear)
+                        b.x.care.report_mine(ail, True)
+                    except Exception:
+                        pass
         if r["mask"] & F_ENDS_COMBAT:
             s.state.in_combat = False
             s.state.need_refresh = True
@@ -296,6 +303,10 @@ class MessageRules:
             c["confirmed"] = time.time()
             self.s.bot.x.ailments.setdefault("held", time.time())
             self.s.log(f"Messages: really can't move ({c['rule']}) — waiting")
+            try:
+                self.s.bot.x.care.report_mine("held", True)
+            except Exception:
+                pass
 
     def _clear(self, cond, why):
         c = self.conditions.pop(cond, None)

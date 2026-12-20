@@ -189,9 +189,10 @@ class GearModes:
             bot = s.bot
             bot._cool["cast"] = 0
             ac = getattr(bot, "_attack_cmd", None)
-            if ac and now - ac[1] < 60 and bot._bot_attack_ok():
+            if ac and now - ac[1] < 60 and bot._bot_attack_ok() and not bot._broke_off(now):
                 bot.send(ac[0])
                 bot._cast_sent_at = now
+                bot._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending — review 12-20 b)
 
 
 def _items(v) -> list:

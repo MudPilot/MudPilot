@@ -556,9 +556,12 @@ class WebRemote:
             return False
         return a in TAILNET or a.is_loopback
 
-    def auth_ok(self, ip: str, key: str) -> bool:
+    def auth_ok(self, ip: str, key: str, header: bool = True) -> bool:
         now = time.time()
-        if self.open_to(ip):
+        if self.open_to(ip) and header:
+            # (security hunt 12-20) only with the page's own X-MudPilot-Key header, even an empty one: another web site
+            # open on a tailnet phone can't add that header without the browser asking first (nothing here answers),
+            # but it could post a plain form to http://mudpilot/api/do — 'type drop all' with no key at all
             return True
         if self.blocked.get(ip, 0) > now:
             return False
@@ -576,7 +579,16 @@ class WebRemote:
             self.fails[ip] = []
             self.s._bg.put(lambda: self.s.log(f"Phone page: {ip} kept failing — shut out for 10 minutes"))
 
+    _pair_lock = threading.Lock()
+
     def pair(self, ip: str, code: str) -> str:
+        # (security hunt 12-20) one try at a time: the server answers on many threads, and 400 wrong codes sent at once
+        # all read 'tries: 0' before any was written back — the code never burnt after 5, so a 6-digit code fell to
+        # brute force. Now each try reads the count the last one wrote.
+        with self._pair_lock:
+            return self._pair(ip, code)
+
+    def _pair(self, ip: str, code: str) -> str:
         now = time.time()
         if self.blocked.get(ip, 0) > now:
             return ""
@@ -1135,7 +1147,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not u.path.startswith("/api/"):
             return self._send(404, b"not found", "text/plain")
         k = self._key()
-        if not self.remote.auth_ok(ip, k):
+        if not self.remote.auth_ok(ip, k, "X-MudPilot-Key" in self.headers):
             return self._json(403, {"error": "not paired"})
         self._set_key = k                         # (renew the cookie: a year+ from the last time you looked)
         if u.path != "/api/peers" and self._relay():
@@ -1177,7 +1189,7 @@ class _Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         if u.path == "/api/do":
             k = self._key()
-            if not self.remote.auth_ok(ip, k):
+            if not self.remote.auth_ok(ip, k, "X-MudPilot-Key" in self.headers):
                 return self._json(403, {"error": "not paired"})
             self._set_key = k
             if self._relay(raw):

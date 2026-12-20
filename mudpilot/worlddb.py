@@ -806,6 +806,12 @@ class WorldDB:
         r = self.rooms.get(key)
         if not r or (r.name.lower() != name.lower() and r.name.strip()):
             return False                          # (a room with no name in the map — gang houses: any name fits)
+        if not r.name.strip() and name.strip() and any(k not in (self.__dict__.get("named_rooms") or {})
+                                      for k in self.by_name.get(name.strip().lower(), ())):
+            # …but not a name MME gives another room (hunt 12-20 party_sim_stock: a follower that set off from a
+            #  look-alike 'Park Plaza' put itself in nameless gang house 15/852 — its @where sent the leader there,
+            #  through a white-key door; the same rule name_room keeps)
+            return False
         if shown_exits is None:
             return True
         visible = {d for d, e in r.exits.items() if e.visible}

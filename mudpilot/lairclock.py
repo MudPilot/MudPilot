@@ -39,6 +39,9 @@ class LairClock:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
+        if not isinstance(self.data, dict):
+            self.data = {}                      # (wrong-shaped file — bug hunt 12-20)
+        self.data = {k: v for k, v in self.data.items() if isinstance(v, dict)}
 
     def save(self, force=False):
         if not self._dirty or (not force and time.time() - self._dirty < 60):

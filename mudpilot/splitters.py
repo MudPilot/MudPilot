@@ -18,7 +18,11 @@ from .spelltune import family
 # what it splits into isn't "falls to pieces on the ground" (that's a death)
 SPLIT_RE = re.compile(r"^the ([a-z][a-z' -]*?) (?:splits into|falls apart into|breaks apart into|"
                       r"is sliced in half, splitting)\b", re.I)
-KNOWN = {"stitched zombie", "severed waist", "severed torso"}
+KNOWN = {"stitched zombie", "severed waist", "severed torso", "gibbering horror"}
+# (Dan, 12-20: "A gibbering horror crawls out of the large gibbering horror's corpse!" — large → two gibbering horrors
+#  → two small ones each. Killing the big ones first had 15 in the room instead of 5)
+CRAWL_RE = re.compile(r"^an? [a-z][a-z' -]*? (?:crawls|climbs|bursts|springs|slithers) out of the ([a-z][a-z' -]*?)'s "
+                      r"(?:corpse|body|remains)\b", re.I)
 
 
 def _path(cfg) -> str:
@@ -39,8 +43,8 @@ def learned(cfg) -> set:
         return c[1]
     try:
         with open(p, encoding="utf-8") as f:
-            names = set(json.load(f).get("splitters") or [])
-    except (OSError, ValueError):
+            names = set(str(x) for x in json.load(f).get("splitters") or [])
+    except (OSError, ValueError, AttributeError, TypeError):    # (wrong-shaped file: bug hunt 12-20)
         names = set()
     out = names | KNOWN
     _cache[p] = (mt, out)
@@ -55,10 +59,14 @@ def note(cfg, line: str, room_names) -> str:
     """A split line: the monster in the room it was (by its last word: 'the waist' → 'severed waist'), learned.
     Returns the family learned, or ""."""
     m = SPLIT_RE.match((line or "").strip())
-    if not m:
+    mc = None if m else CRAWL_RE.match((line or "").strip())
+    if not m and not mc:
         return ""
-    word = m.group(1).strip().lower().split()[-1]
-    fams = [family(n) for n in (room_names or []) if (n or "").lower().split()[-1:] == [word]]
+    if mc:
+        fams = [family(mc.group(1).strip().lower())]   # (the parent's dead: it isn't in the room any more)
+    else:
+        word = m.group(1).strip().lower().split()[-1]
+        fams = [family(n) for n in (room_names or []) if (n or "").lower().split()[-1:] == [word]]
     if not fams:
         return ""
     fam = fams[0]
@@ -70,8 +78,8 @@ def note(cfg, line: str, room_names) -> str:
         os.makedirs(os.path.dirname(p), exist_ok=True)
         try:
             with open(p, encoding="utf-8") as f:
-                cur = set(json.load(f).get("splitters") or [])
-        except (OSError, ValueError):
+                cur = set(str(x) for x in json.load(f).get("splitters") or [])
+        except (OSError, ValueError, AttributeError, TypeError):
             cur = set()
         cur.add(fam)
         tmp = f"{p}.{os.getpid()}.tmp"

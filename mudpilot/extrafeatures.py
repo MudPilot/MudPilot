@@ -248,14 +248,19 @@ class Leaderboard:
                 self.samples = json.load(f)
         except (OSError, ValueError):
             self.samples = {}
+        if not isinstance(self.samples, dict):
+            self.samples = {}                    # (wrong-shaped file — bug hunt 12-20)
 
     def save(self):
         os.makedirs(config.DATA_DIR, exist_ok=True)
         cut = time.time() - 48 * 3600
         self.samples = {n: [x for x in v if x[0] >= cut] for n, v in self.samples.items()}
         self.samples = {n: v for n, v in self.samples.items() if v}
-        with open(self.file, "w", encoding="utf-8") as f:
-            json.dump(self.samples, f)
+        from . import jsonfile                   # (atomic; a full disk doesn't raise into the line feed — 12-20)
+        try:
+            jsonfile.save(self.file, self.samples)
+        except OSError:
+            pass
 
     def feed_line(self, text):
         t = text.rstrip()
@@ -376,11 +381,15 @@ class Quests:
                 self.pages = json.load(f)
         except (OSError, ValueError):
             self.pages = {}
+        if not isinstance(self.pages, dict):
+            self.pages = {}                      # (wrong-shaped file — bug hunt 12-20)
 
     def save(self):
-        os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        with open(self.file, "w", encoding="utf-8") as f:
-            json.dump(self.pages, f, indent=1)
+        from . import jsonfile                   # (atomic; a full disk doesn't raise into the line feed — 12-20)
+        try:
+            jsonfile.save(self.file, self.pages, indent=1)
+        except OSError:
+            pass
 
     def note_sent(self, cmd):
         c = (cmd or "").strip().lower()

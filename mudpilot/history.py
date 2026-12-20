@@ -48,6 +48,8 @@ class History:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
+        if not isinstance(self.data, dict):
+            self.data = {}                      # (wrong-shaped file — bug hunt 12-20)
 
     def save(self):
         if self._for is None:

@@ -59,7 +59,7 @@ class MultiGoto:
             self.repeat = bool(d.get("repeat"))
             self.back_loop = bool(d.get("back_loop"))
             self.name = str(d.get("name") or "")
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError, TypeError):   # (wrong-shaped file — bug hunt 12-20)
             self.stops = []
         return self.stops
 
@@ -124,6 +124,8 @@ class MultiGoto:
                 d = json.load(f)
         except (OSError, ValueError):
             return False
+        if not isinstance(d, dict) or not isinstance(d.get("stops", []), list):
+            return False                          # (wrong-shaped file — bug hunt 12-20)
         self.stops = [self._clean(x) for x in d.get("stops", []) if isinstance(x, dict) and x.get("room")]
         self.repeat = bool(d.get("repeat"))
         self.back_loop = bool(d.get("back_loop"))

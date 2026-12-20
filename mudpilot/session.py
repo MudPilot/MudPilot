@@ -873,6 +873,7 @@ class Session:
                         f["back"] = None
                         self.log("Comeback: you're driving — won't carry on with the trip afterwards")
                     self.bot._regoto_at = 0
+                    self.bot._arrived_at = 0     # (review 12-20 b: nor fetching a member left at the Go to's end)
                     self.bot.drop_parked()
                     self.bot._watchdog_rego_at = 0
         if re.match(r"^\s*train\s+stat", cmd or "", re.I):
@@ -896,6 +897,7 @@ class Session:
                 self.log(f"Comeback: teleport check failed ({ex})")
         self.telnet.send_line(cmd)
         self.recorder.tx(cmd, from_bot)
+        shown = "(password)" if not from_bot and self._typed_password(cmd) else cmd
         self.routerec.note_sent(cmd)
         if hasattr(self, "comeback"):
             self.comeback.note_sent(cmd)
@@ -908,11 +910,11 @@ class Session:
         if not from_bot and hasattr(self, "comeback"):
             self.comeback.note_typed(cmd)            # you invited someone you'd uninvited: wanted again
         if hasattr(self, "timeline"):
-            self.timeline.note_sent(cmd)
+            self.timeline.note_sent(shown)
         if getattr(self, "_await_reply_since", None) is None:
             self._await_reply_since = time.time()      # cleared by the next thing the board sends
         self._recent_sent = (getattr(self, "_recent_sent", []) + [(time.time(), (cmd or "").strip())])[-8:]
-        self.on_sent(cmd, from_bot)
+        self.on_sent(shown, from_bot)
         m = re.match(r"^\s*inv(?:ite)?\s+([A-Za-z][\w'-]*)\s*$", cmd or "", re.I)
         if m and (self.settings.invite_join_cmd or "").strip():
             # typed or automatic: once the game says who it really was ("invite re" → Revolution),
@@ -1848,6 +1850,15 @@ class Session:
             return
         v = self.state.view
         here = {p.split()[0].lower() for p in (v.players if v else []) if p}
+        if rj.get("moved") and v is not None and (v.t or 0) < rj["moved"] and now - rj["moved"] > 8 and \
+                not rj.get("looked") and not (cb is not None and cb._came_in(ld)):
+            # (hunt 12-20 party_sim_stock: our own '@party sys goto kha' failed — "You may not do that while in
+            #  combat!" — and the room we hadn't left still listed the leader: '@invite' every 30 s to a leader a map
+            #  away, never '@comeback', and their "come to me" read as 'already there'. A sys goto shows no room
+            #  either (Stock trace 12-19), so the room from before the move is no guide: look once)
+            rj["looked"] = now
+            self.send("l", from_bot=True)
+            return
         if now - rj["t"] > 300 and not rj.get("said"):
             # (12-14: it gave up here and sat alone 35 minutes — the leader had gone on without it. Say so once, keep
             #  asking; the leader's @where / @comeback or an invite gets us back)
@@ -2131,6 +2142,27 @@ class Session:
         except Exception:
             pass
 
+    def _typed_password(self, cmd) -> bool:
+        """(security hunt 12-20) A password you typed yourself at the login (the board's prompt didn't match, or none is
+        saved): shown as (password) on the screen and kept out of the Sent list that Help → Copy diagnostics pastes —
+        the trace already hid it, the diagnostics didn't."""
+        c = (cmd or "").strip()
+        if self._entered or "_was_in" in self._fired_once or not c:
+            return False
+        st = self.settings
+        pws = {self.password or ""}
+        if st.username and st.host:
+            try:
+                pws.add(config.get_password(st.username, st.host) or "")
+            except Exception:
+                pass
+        if c in pws - {""}:
+            return True
+        last = getattr(self, "_menu_last", None)
+        line = (last[0].splitlines() or [""])[-1].strip() if last and last[0] else ""
+        pp = (st.pass_prompt or "").strip().lower()
+        return bool(line and (re.search(self.LOGIN_PASS + r"|password\s*:?\s*$", line, re.I) or pp and pp in line.lower()))
+
     LOGIN_USER = r'type it in and press ENTER|Enter your User-?ID|^\s*User-?ID:|enter your user ?name|username or "new"|^\s*login:'
     LOGIN_PASS = r"Enter your password|^\s*Password:"
 
@@ -2232,8 +2264,14 @@ class Session:
                     continue
             elif partial and not t.get("once"):
                 continue  # repeating triggers only on complete lines
+            pat = t["match"]
+            if self._entered and str(i).startswith("logon-"):
+                # (security hunt 12-20) in the realm a BBS logon step needs its prompt at the start of a line: learned
+                # steps are 'every time', so 'Bob gossips: Please select a realm:' typed the realm digit, and a
+                # menu's 'q' / 'x' answer, as game commands. A menu shown after leaving the realm still matches.
+                pat = r"^\s*(?:" + pat + ")"
             try:
-                if not re.search(t["match"], text, re.I | re.M):
+                if not re.search(pat, text, re.I | re.M):
                     continue
             except re.error:
                 continue
@@ -2820,21 +2858,16 @@ class Session:
 
     def places(self) -> dict:
         import json
-        try:
-            with open(self.places_file, encoding="utf-8") as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            d = {}
-        return {"renamed": dict(d.get("renamed") or {}), "removed": list(d.get("removed") or []),
-                "added": list(d.get("added") or [])}
+        from . import jsonfile
+        d = jsonfile.load(self.places_file, note=self.log)      # (damaged: kept aside, last good copy — 12-20)
+        rn, rm, ad = d.get("renamed"), d.get("removed"), d.get("added")
+        return {"renamed": dict(rn) if isinstance(rn, dict) else {}, "removed": list(rm) if isinstance(rm, list) else [],
+                "added": list(ad) if isinstance(ad, list) else []}
 
     def save_places(self, d):
         import json
-        os.makedirs(os.path.dirname(self.places_file), exist_ok=True)
-        tmp = f"{self.places_file}.{os.getpid()}.tmp"        # (other characters write this file too)
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, indent=1)
-        os.replace(tmp, self.places_file)
+        from . import jsonfile                                  # (other characters write this file too)
+        jsonfile.save(self.places_file, d, backup=True, indent=1)
 
     def _apply_places(self, out, pl):
         rm, rn = set(pl["removed"]), pl["renamed"]
@@ -3131,6 +3164,8 @@ class Session:
                 rows = json.load(f)
         except (OSError, ValueError):
             rows = []
+        if not isinstance(rows, list):
+            rows = []                                   # (null / a number: start-up crashed — bug hunt 12-20)
         from .worlddb import clean_move, norm_dir
         from .megamud_files import _room_action
         good = []
@@ -3223,30 +3258,28 @@ class Session:
         the next Go to don't send you back up to it)."""
         import json
         self.world.wall(room, d, mins=self.UNFINDABLE_HOURS * 60)
-        try:
-            data = json.load(open(self._unfindable_path(), encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+        from . import jsonfile
+        data = jsonfile.load(self._unfindable_path())
         now = time.time()
-        data = {k: v for k, v in data.items() if v > now}
+        data = {k: v for k, v in data.items() if isinstance(v, (int, float)) and v > now}
         data[f"{room[0]}/{room[1]}/{d}"] = now + self.UNFINDABLE_HOURS * 3600
         try:
-            os.makedirs(os.path.dirname(self._unfindable_path()), exist_ok=True)
-            json.dump(data, open(self._unfindable_path(), "w", encoding="utf-8"))
+            jsonfile.save(self._unfindable_path(), data)      # (bug hunt 12-20: was left open, never flushed)
         except OSError:
             pass
 
     def _load_unfindable(self):
         import json
-        try:
-            data = json.load(open(self._unfindable_path(), encoding="utf-8"))
-        except (OSError, ValueError):
-            return
+        from . import jsonfile
+        data = jsonfile.load(self._unfindable_path())
         now = time.time()
         for k, until in data.items():
-            m, r, d = k.split("/")
-            if until > now:
-                self.world.wall((int(m), int(r)), d, mins=(until - now) / 60)
+            try:                # (bug hunt 12-20: a wrong-shaped file stopped MudPilot opening — this runs in Session())
+                m, r, d = k.split("/")
+                if until > now:
+                    self.world.wall((int(m), int(r)), d, mins=(until - now) / 60)
+            except (TypeError, ValueError):
+                continue
 
     def reload_world(self):
         self.world = WorldDB(self.world_path)

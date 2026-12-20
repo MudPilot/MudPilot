@@ -176,8 +176,8 @@ def write_mp(mp: MPath, path: str):
     # (bug hunt 2026-12-06, path_import_sweep: a name with a character latin-1 hasn't got — 'Tidepool – full', a pasted
     #  dash — raised after the file was opened, leaving it empty. Encoded first; such a character becomes '?')
     data = ("\r\n".join(out) + "\r\n").encode("latin-1", "replace")
-    with open(path, "wb") as f:
-        f.write(data)
+    from .jsonfile import write_bytes
+    write_bytes(path, data)       # (bug hunt 12-20: a crash / full disk mid-write left the path or loop cut short)
 
 
 def read_rooms_md(path: str) -> list[dict]:

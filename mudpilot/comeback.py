@@ -791,7 +791,18 @@ class Comeback:
     # ------------------------------------------------------------ helpers
     def _here(self, name):
         v = self.s.state.view
-        return bool(v and any(p.split()[0].strip(".,").lower() == name.lower() for p in (v.players or []) if p.split()))
+        return bool(v and any(p.split()[0].strip(".,").lower() == name.lower() for p in (v.players or []) if p.split())) \
+            or self._came_in(name)
+
+    def _came_in(self, name) -> bool:
+        """"Tommy walks into the room from the east." since our room was shown: here, though the room's list hasn't
+        got them (a leader's room shows before its followers arrive; no look is sent for them). Hunt 12-20
+        party_sim_stock: a leader whose Go to had arrived asked @where for a member standing right there."""
+        st = self.s.state
+        v = st.view
+        mv = (getattr(st, "member_moves", None) or {}).get((name or "").split()[0].lower()) if (name or "").split() \
+            else None
+        return bool(v and mv and mv[1] == "in" and mv[0] >= (v.t or 0))
 
     def _ask_where(self, name, ask=True):
         b = self.s.bot
@@ -869,12 +880,15 @@ class Comeback:
         """Where each party member was last in the room with us (their 'Also here')."""
         st = self.s.state
         v = st.view
-        if not v or not st.room or not v.players:
+        if not v or not st.room:
             return
         seen = getattr(self, "last_seen", None)
         if seen is None:
             seen = self.last_seen = {}
-        for p in v.players:
+        for n in (getattr(self, "_last_members", None) or []):
+            if self._came_in(n):
+                seen[n.split()[0].lower()] = (st.room, time.time())   # (walked in after us: see _came_in)
+        for p in (v.players or []):
             n = p.split()[0].strip(".,") if p.split() else ""
             if n and any(n.lower() == m.lower() for m in (getattr(self, "_last_members", None) or [])):
                 seen[n.lower()] = (st.room, time.time())
@@ -907,13 +921,21 @@ class Comeback:
         trail = self._trail_back(self.s.state.room) if self.s.state.room else []
         return trail[0] if trail else None
 
+    ARRIVED_SECS = 300
+
     def _scattered(self) -> str | None:
         """Leading and walking, a member still in the party but not with us for a while (Dan, 2026-10-28: the
         Caves of Chaos scatter the party on the phoenix feather quest — find them before heading up to Morukai).
         Their name, once, or None."""
         s, st, b, cfg = self.s, self.s.state, self.s.bot, self.cfg
         secs = int(getattr(cfg, "party_missing_secs", 30) or 0)
-        if not secs or not cfg.party_comeback or not self.leading() or not b.walking or st.in_combat or self.fetch:
+        # (hunt 12-20 party_sim_stock: …or a Go to that has just arrived without them — a member held / blocked at the
+        #  first step stayed behind, the leader arrived ~20 s later and stood there for good: nothing asked once the
+        #  walk was over, and a member still in the party doesn't ask @comeback itself)
+        arrived = not b.walking and time.time() - (getattr(b, "_arrived_at", 0) or 0) < self.ARRIVED_SECS and \
+            not getattr(cfg, "hands_off", False)
+        if not secs or not cfg.party_comeback or not self.leading() or not (b.walking or arrived) or st.in_combat or \
+                self.fetch:
             return None
         if self._training():
             return None                              # a training trip regroups everyone itself
@@ -935,8 +957,9 @@ class Comeback:
             if moved < 3 and now - ls[1] < 2 * secs:
                 continue                             # only a step or two ahead: they're catching up
             done = self.__dict__.setdefault("_scatter_asked", {})
-            if now - done.get(n.lower(), 0) < 120:
-                continue
+            if now - done.get(n.lower(), 0) < 120 and ls[1] <= done.get(n.lower(), 0):
+                continue                             # (asked lately and not seen since — but found and left behind
+                                                     #  again, it's a new ask: hunt 12-20 party_sim_stock, a 2-min split)
             done[n.lower()] = now
             return n
         return None
@@ -1010,6 +1033,9 @@ class Comeback:
                        f"(still in the party) — asking @where and going to get them before carrying on")
             self._ask_where(n)
             self.fetch["no_invite"] = True           # still in the party: walk to them, no invite
+            ad_ = getattr(self.s.bot, "_arrived_dest", None)
+            if self.fetch.get("back") is None and not self.s.bot.walking and ad_:
+                self.fetch["back"] = ("goto", tuple(ad_), None)   # (a Go to that arrived without them: back there after)
         f = self.fetch
         if not f:
             return

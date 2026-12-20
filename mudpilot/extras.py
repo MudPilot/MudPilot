@@ -291,7 +291,10 @@ class Extras:
         # the leader walked in since this room was shown (a party member's arrival asks for no look - party sim 12-12)
         mv = (getattr(st, "member_moves", None) or {}).get(fl.split()[0].lower())
         came = bool(mv and mv[1] == "in" and mv[0] >= (st.view.t or 0))
-        if dark or came or fl.lower() in here or any(fl.lower() in p for p in here):
+        # …and walked out since (hunt 12-20 party_sim_stock: we couldn't follow a step — held, blocked — and stood
+        #  where we were; the room's list from before still had the leader on it, so we never said 'left behind')
+        went = bool(mv and mv[1] == "out" and mv[0] >= (st.view.t or 0))
+        if dark or came or (not went and (fl.lower() in here or any(fl.lower() in p for p in here))):
             self._behind_since = 0
             if self._left_behind:
                 self.b.log(f"Back with {fl}")
@@ -487,7 +490,8 @@ class Extras:
         # attack what the leader attacks
         ld = self.leader()
         if ld and t.startswith(ld + " ") and st.view:
-            for shown, _rec in st.view.monsters:
+            # (longest name first: "small gibbering horror" contains "gibbering horror" — 12-20)
+            for shown, _rec in sorted(st.view.monsters, key=lambda mr: -len(mr[0] or "")):
                 if shown.lower() in low:
                     self._leader_target = (shown, now)
                     break
@@ -1095,21 +1099,8 @@ class Extras:
             # the biggest threat first (Dan, 2026-10-30: in the prismatic dragon's arena MudPilot killed every
             # serpent before the dragon) — by MME exp, the room's order between equals
             mobs = sorted(mobs, key=lambda m: -float((m[1] or {}).get("exp") or 0))
-        from .gamerules import eff
-        order = eff(cfg, "monster_order")
+        rk = self.target_rank
         if len(mobs) > 1:
-            # your per-monster order (Game Data → Monsters): non-hostile bosses like the storm giant king last, so
-            # the small ones are cleared first (Dan, 2026-11-24). Monsters that split into more when killed (stitched
-            # zombies → torso and waist → legs, arms, head) after the ones that don't (a player's report, 12-13)
-            from .splitters import is_splitter
-            rank = {"first": 0, "last": 2}
-
-            def rk(m):
-                nm = ((m[1] or {}).get("name") or (m[0] if isinstance(m[0], str) else "") or "").lower()
-                o = order.get(nm)
-                if o in rank:
-                    return rank[o]
-                return 1.5 if is_splitter(cfg, nm) else 1
             mobs = sorted(mobs, key=rk)
         # pMUD's target priority: two bots can split a room (one takes the first monster, one the second)
         pr = (getattr(cfg, "target_priority", "first") or "first").lower()
@@ -1120,8 +1111,37 @@ class Extras:
         lt = self._leader_target
         if cfg.attack_leaders_target and lt and time.time() - lt[1] < 20:
             first = [m for m in mobs if m[0] == lt[0]]
-            mobs = first + [m for m in mobs if m[0] != lt[0]]
+            # (Dan, 12-20: the leader went for a gibbering horror a moment before the small ones crawled out; its
+            #  target then beat 'small ones first' for 20 s and the room filled up. The leader's target only picks
+            #  between monsters of the same standing — never over one that goes first / spawns no more)
+            # (a leader on a 'Last' monster — the storm giant king — is still followed: focus fire)
+            if first and (rk(first[0]) <= rk(mobs[0]) or not (rk(mobs[0])[0] == 0 or rk(first[0])[0] == 1.5)):
+                mobs = first + [m for m in mobs if m[0] != lt[0]]
         return mobs
+
+    def target_rank(self, m):
+        """Sort key for who to hit first: your per-monster order (Game Data → Monsters) — non-hostile bosses like
+        the storm giant king last, so the small ones are cleared first (Dan, 2026-11-24) — then monsters that split
+        into more when killed after the ones that don't (stitched zombies → torso and waist → legs, arms, head: a
+        player's report, 12-13), and among those the smallest first (Dan, 12-20: small gibbering horror, then
+        gibbering horror, then the large one — each one killed adds two)."""
+        from .gamerules import eff
+        from .splitters import is_splitter
+        cfg = self.cfg
+        rec = m[1] if isinstance(m, tuple) and len(m) > 1 else None
+        nm = ((rec or {}).get("name") or (m[0] if isinstance(m, tuple) and isinstance(m[0], str) else
+                                          (m if isinstance(m, str) else "")) or "").lower()
+        o = (eff(cfg, "monster_order") or {}).get(nm)
+        if o in ("first", "last"):
+            return ({"first": 0, "last": 2}[o], 0.0)
+        if is_splitter(cfg, nm):
+            if rec is None:
+                try:
+                    rec = self.b.s.world.identify_monster(nm)
+                except Exception:
+                    rec = None
+            return (1.5, float((rec or {}).get("exp") or 0))
+        return (1, 0.0)
 
     def party_limits(self, mobs) -> list:
         cfg, st = self.cfg, self.st
