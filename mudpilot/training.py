@@ -293,7 +293,7 @@ class Training:
         n = 1
         chart = self._chart()
         if chart:
-            gm = (getattr(self.cfg, "exp_formula", "") or "") == "greatermud"
+            gm = X.greatermud_for(self.cfg, int(st.level), int(st.exp_total or 0), chart)   # (Paradigm: 1220_simulate)
             n = max(1, X.level_for_exp(int(st.exp_total or 0) + since, chart, gm) - int(st.level))
         return n
 
@@ -1113,7 +1113,7 @@ class Training:
                 # the last 'exp' line was for the old level: what's still to earn now is to the level after. With the
                 # exp chart we know it; without, nothing more counts as due until the next 'exp' line comes in
                 chart = self._chart()
-                gm = (getattr(self.cfg, "exp_formula", "") or "") == "greatermud"
+                gm = X.greatermud_for(self.cfg, int(new), int(st.exp_total or 0), chart)
                 st.exp_needed = (max(X.exp_needed(new + 1, chart, gm) - int(st.exp_total or 0), 0) if chart
                                  else 10 ** 12)
                 if st.wealth is not None:

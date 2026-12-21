@@ -14,7 +14,7 @@ import random
 import re
 import time
 
-from .megamud_files import DIRS, MPath, Step
+from .megamud_files import DIRS, MPath, Step, _own_move
 
 LINE = 76                   # the game wraps a telepath at ~80 characters — a wrapped piece would be cut in two
 #                             (Revolution's '@mpsync me …' broke after 'ma=369'), so each one fits on a line
@@ -29,6 +29,13 @@ def encode(mp) -> str:
     toks = []
     for s in mp.steps:
         toks += ["!" + c.replace(";", ",") for c in (s.pre or [])]
+        if s.move not in DIRS and s.room and s.dest and tuple(s.room) == tuple(s.dest):
+            # (bug hunt 12-20, megamud_import: a step done where you stand — the Tomb Loop's 'pull lever', 'hide 500
+            #  gold', 'st', a dig loop's commands — went as a move the other side's map hasn't got, "my map has no
+            #  ''": 288 of 4,463 library paths couldn't be sent. Sent as commands before the next move)
+            if s.move:
+                toks.append("!" + s.move.replace(";", ","))
+            continue
         mv = s.move.lower() if s.move in DIRS else "~" + s.move.replace(";", ",")
         toks.append(mv + (f"#{s.flags:X}" if s.flags else ""))
     return head + ";".join(toks)
@@ -53,7 +60,9 @@ def decode(world, payload: str):
         r = world.room(cur)
         if mv.startswith("~"):
             move = mv[1:]
-            ex = next((e for e in r.exits.values() if hasattr(e, "accepts") and e.accepts(move)), None) if r else None
+            own = _own_move(move)              # '@party go portal': the exit is 'go portal' (the walker sends both)
+            ex = next((e for e in r.exits.values() if hasattr(e, "accepts") and (e.accepts(move) or e.accepts(own))),
+                      None) if r else None
         else:
             move = mv.upper()
             ex = r.exits.get(move) if r else None

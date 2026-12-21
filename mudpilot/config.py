@@ -352,6 +352,7 @@ KEYRING_SERVICE = "MudPilot"
 class Settings:
     profile: str = "Default"
     board: str = DEFAULT_BOARD           # which BBS this character plays on (its own MME data, paths, boss timers)
+    bbs_name: str = ""                   # follows this saved BBS (bbslist.py: address, port, menus; 12-20) — "" = own copy
     # connection
     host: str = ""
     port: int = 23
@@ -663,6 +664,7 @@ class Settings:
     bs_cmd: str = "bs {target}"
     bs_max_mobs: int = 0                 # …only with this many monsters in the room or fewer (0 = any number)
     bs_remove_shield: bool = False       # take the off-hand item off for the backstab, back on after
+    bs_shield: str = ""                  # (Dan 12-20) wear this shield with a 1-handed backstab weapon, off again after
     bs_run_on_fail: bool = False         # a backstab that started the fight but didn't land: run
     bs_smart: bool = False               # (Dan, 12-15) skip the backstab on monsters it hardly ever lands on (learned)
     bs_weapon_for_spells: bool = True    # still holding the backstab blade when an attack spell goes out: normal weapon first
@@ -960,7 +962,7 @@ class Settings:
     # Each character has four sets of options (MegaMUD's Config Profile 1-4, Alt+1..4),
     # e.g. 1 = solo with PvP hang-ups on, 2 = grouped with hang-ups off.
     # Who the character is, where it connects, learned data and macros are shared.
-    CONFIG_SHARED = {"profile", "board", "host", "port", "username", "save_password", "triggers", "my_name",
+    CONFIG_SHARED = {"profile", "board", "bbs_name", "host", "port", "username", "save_password", "triggers", "my_name",
                      "known_spells", "known_spells_at", "known_spell_rows", "char_level", "char_class",
                      "megamud_extra", "config_profiles", "active_config", "macros", "dock_chat", "events",
                      "remote_players", "pvp_friends", "last_path", "spellcasting", "window_geom", "open_windows",

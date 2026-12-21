@@ -68,7 +68,8 @@ class Safety:
     def friends(self) -> set:
         names = {n.lower() for n in (self.cfg.pvp_friends or [])}
         names |= {n.lower() for n in self.s.state.party}
-        names |= {n.lower() for n in (self.cfg.remote_players or {})}
+        from . import remoteperms
+        names |= {n.lower() for n, v in remoteperms.eff(self.cfg).items() if v}
         names |= {k for k, p in self.s.players.data.items() if p.get("relationship") == "Friend"}
         if self.cfg.my_name:
             names.add(self.cfg.my_name.lower())

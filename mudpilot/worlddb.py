@@ -259,7 +259,8 @@ def megamud_exits_code(exits: dict) -> str:
 NOT_MOVES = {"pro", "look", "l", "par", "party", "i", "inv", "inventory", "st", "stat", "stats", "exp", "abil",
              "spells", "who", "rest", "medi", "meditate", "sn", "sneak", "hide", "search", "get", "drop", "eq",
              "equip", "rem", "remove", "wear", "cast", "invite", "join", "help", "time", "top", "score", "health",
-             "bless", "blur", "mshi", "armr", "chao", "flux", "magm", "esto", "simp", "mist", "slep"}
+             "bless", "blur", "mshi", "armr", "chao", "flux", "magm", "esto", "simp", "mist", "slep",
+             "suicide", "reroll"}                # (12-20: a PVE board had learned 'suicide' 16/12 → the temple)
 
 
 def clean_move(move: str) -> str:
@@ -272,8 +273,8 @@ def clean_move(move: str) -> str:
         if low.startswith(pre):
             # (bug hunt 2026-11-29, coverage: the inner command gets the same checks — '@do pro' came back 'pro')
             return clean_move(mv[len(pre):])
-    if mv[:1] in ("@", "/", "'", '"', "."):
-        return ""
+    if mv[:1] in ("@", "/", "'", '"', ".", ">"):
+        return ""                                # ('>Miserable {ok}' — a reply, learned once: pathing_stock 12-20)
     if low.split()[:1] and low.split()[0] in NOT_MOVES:
         return ""                                # 'pro', 'look', 'par'… — the tracker relocating isn't a way
     return mv

@@ -443,8 +443,10 @@ def search(session, text: str, limit: int = 40) -> list:
         places = session.known_rooms()
     except Exception:
         places = []
+    from .gotodlg import flat_name
+    fq = flat_name(q)                                    # (punctuation doesn't count, as in Goto — 12-20)
     for _g, n, k in places:
-        if q in n.lower():
+        if q in n.lower() or fq and fq in flat_name(n):
             add(f"{n} — {k[0]}/{k[1]}", k)
     for mon in w.monsters.values():
         if q in (mon.get("name") or "").lower():

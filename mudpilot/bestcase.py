@@ -72,7 +72,8 @@ class BestCase:
             pass
         for g in list(self.worn.values()):
             for k, d in self._delta(g).items():
-                base[k] -= d
+                if k not in ("acc", "crit"):        # (these two start at 0 = your gear's own, not a game total)
+                    base[k] -= d
         self.base = base
 
     # ------------------------------------------------------------ model
@@ -89,7 +90,9 @@ class BestCase:
 
     def stats(self, kit: dict, weapon) -> dict:
         st = dict(self.base)
-        for g in kit.values():
+        # (bug hunt 1220_simulate: + the weapon's own — base takes everything you wear off, the weapon too, but only the
+        #  kit went back on: a staff's Spellcasting / AC / MR never counted, not even for the staff you hold)
+        for g in list(kit.values()) + ([weapon] if weapon else []):
             for k, d in self._delta(g).items():
                 st[k] = st.get(k, 0) + d
         st["weapon"] = weapon
@@ -134,10 +137,16 @@ class BestCase:
     def _melee(self, mon, st) -> float:
         g = st["weapon"] or {"name": "fists", "abils": {}, "Speed": 1000, "Min": 1, "Max": 4, "StrReq": 0, "Accy": 0}
         st_ = self.s.state
+        # (bug hunt 1220_simulate: accuracy was only the gear's — the worn kit's taken off a base of 0 — so the kit you
+        #  wear swung at 100%, one more point of Accuracy put weapon_round on the target's AC with accuracy 3 (hits at
+        #  the 8% floor: Buddy's maul 172 -> 7 a round), and taking off a Crits item gave negative crits = more
+        #  damage. Your base accuracy isn't known, so hits stay at 100% for every kit; crits are the kit's own. The
+        #  attack is the one you use — a smash is one swing a round whatever the weapon's speed.)
         f = G.Fighter(level=self.level, combat=self.combat, agility=st_.agility or 50, strength=st_.strength or 50,
-                      encum_pct=int(st_.enc[3]) if st_.enc else 33, accuracy=int(st["acc"]), crit=int(st["crit"]))
+                      encum_pct=int(st_.enc[3]) if st_.enc else 33, accuracy=0,
+                      crit=max(0, int(st["crit"] - _ab(st["weapon"], 58))))      # (weapon_round adds its own)
         try:
-            return G.weapon_round(g, f, mon).round_dmg
+            return G.weapon_round(g, f, mon, G.attack_kind(self.s.settings.attack_cmd)).round_dmg
         except Exception:
             return 0
 

@@ -142,6 +142,10 @@ def read_mp(path: str) -> MPath:
         idx += 1
     if idx >= len(lines):
         raise ValueError("missing path header line")
+    if not name and not author and labels and "][" in labels[0] and ":" not in labels[0]:
+        # (bug hunt 12-20, megamud_import: the stock Dhelloop.mp is '[][]' then '[Dhelvanen, Trade Loop][Kitty &
+        #  Wulfman]' — read as its start room, the loop was 'Loop @ Dhelvanen, Trade Loop][Kitty & Wulfman')
+        name, author = (re.findall(r"\[([^\]]*)\]", "[" + labels.pop(0) + "]") + ["", ""])[:2]
     hdr = lines[idx].split(":")
     idx += 1
     mp = MPath(name, author, hdr[0].upper(), (hdr[1] if len(hdr) > 1 else hdr[0]).upper(),
@@ -230,6 +234,14 @@ def _advance(world: WorldDB, room, step: Step):
 _MAX_SLIPS = 2      # steps whose recorded hash is another room's, but MME's exit for the move is there
 
 
+def _renamed(world, cur, h, step) -> bool:
+    """The room was renamed since the path was recorded: the hash's exits part (its last 5 digits) is the same and MME
+    has the step's move. (bug hunt 12-20, megamud_import: Paradigm renamed whole stretches — 'Misty Swamp Path' →
+    'Misty Bog', 'Marshland' → 'Overgrown Path', the Dragon's Fang tunnels — and every step there counted as a slip:
+    20 library paths — SMLGLOOP, STONLOO2, BLMOLOOP, DTE3LOOP… — never matched: no walking to them, no re-anchor)"""
+    return bool(h and len(h) == 8 and h[3:] == step.hash[3:] and _advance(world, cur, step) is not None)
+
+
 def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     """Walk the path through the MME exit graph from every room whose hash matches the
     start; keep the start that stays consistent with every step's hash. Fills step.room
@@ -255,7 +267,7 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
                 score += 1
             elif not s.flag("DARK"):
                 # tolerate hidden-exit differences: name part must still match
-                if not h or h[:3] != s.hash[:3]:
+                if not h or h[:3] != s.hash[:3] and not _renamed(world, cur, h, s):
                     # (0.8.227.23, Grimor's Graveyard small loop: MegaMUD wrote the Tomb Entrance's hash on the step
                     #  out of the room east of it — one slip, every other of the 44 steps lines up — and the whole
                     #  loop was unmatched, so Rego stopped the moment it was knocked off. A slip or two is a recording
@@ -509,7 +521,8 @@ def anchor_path(world: WorldDB, mp: MPath, j: int, room) -> bool:
         any_room = s.hash.upper() == ANY_ROOM        # (bug hunt 2026-11-29, coverage: as resolve_path — a 'hide gold'
         if not r:                                    #  step broke every re-anchor of its loop)
             return False
-        if not any_room and r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK"):
+        if not any_room and r.mega_hash != s.hash and r.mega_hash[:3] != s.hash[:3] and not s.flag("DARK") \
+                and not _renamed(world, cur, r.mega_hash, s):
             # (bug hunt 2026-12-06: as resolve_path — a recording slip or two where MME's exit is there)
             if i == j or slips >= min(_MAX_SLIPS, n // 10) or _advance(world, cur, s) is None:
                 return False

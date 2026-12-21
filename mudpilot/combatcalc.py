@@ -136,7 +136,7 @@ class CombatCalc(ttk.Frame):
                   ("strength", "Strength", st.strength or 60), ("agility", "Agility", st.agility or 60),
                   ("encum", "Encumbrance %", self._enc_pct()), ("accuracy", "Accuracy", 0), ("crit", "Crit %", 0),
                   ("ac", "Armour class", getattr(st, "ac", 0)), ("dr", "Damage resist", getattr(st, "dr", 0)),
-                  ("dodge", "Dodge", 0), ("mr", "Magic resist", getattr(st, "magic_res", 0) or 50),
+                  ("dodge", "Dodge", self._dodge()), ("mr", "Magic resist", getattr(st, "magic_res", 0) or 50),
                   ("rfir", "Resist fire %", 0), ("rcol", "Resist cold %", 0), ("rlit", "Resist lightning %", 0),
                   ("rsto", "Resist stone %", 0), ("rwat", "Resist water %", 0))
         for i, (k, lbl, val) in enumerate(fields, start=1):
@@ -182,6 +182,15 @@ class CombatCalc(ttk.Frame):
         self._search()
 
     # ------------------------------------------------------------ inputs
+    def _dodge(self):
+        """Your dodge as quick() / Simulate count it (1220_simulate: this box started at 0, so the window's "damage a
+        round to you" ran 2-3x what the room panel and Best spots said for a high-dodge mage)."""
+        try:
+            from .simulate import your_dodge
+            return your_dodge(self.s)
+        except Exception:
+            return 0
+
     def _enc_pct(self):
         enc = self.s.state.enc
         return int(enc[3]) if enc else 33

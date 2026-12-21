@@ -36,6 +36,12 @@ class Step:
     def __init__(self, dest): self.dest = dest; self.dir = "N"; self.pre = []
 g.carrying = "2 torches, lantern, leather armour (Worn)"
 check("setting off: no light readied", not A.before_step(Step(dark200)) and not sent)
+# (Dan, 12-20: Tank — the toolbar's Light switch on, no light command, a torch carried: that means the torch)
+st.auto_light, st.light_cmd = True, ""
+check("Light switch on with no command: carried lights count", A.on and A.can_light() == "item")
+st.light_cmd = "cast light"
+check("…with a light command: the command, not the items", not A.on and A.can_light() == "cmd")
+st.auto_light, st.light_cmd = False, ""
 st.auto_light_items = True
 
 # --- what we know

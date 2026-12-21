@@ -504,8 +504,20 @@ class GameState:
             self._sneak_banner = False
             self._sneak_move = True
             return
+        if low.startswith("sys "):
+            self._sys_sent = time.time()          # 'sys goto sil': the board teleports us a few seconds later
         if low and not low.startswith(("/", "@", "gos ", "tel ", "say ", ".", "par", "i", "st", "stat", "exp")):
-            self._last_raw = (c, time.time(), list(self.candidates))   # maybe a way MME doesn't know ('enter pyramid')
+            lr = getattr(self, "_last_raw", None)
+            learn = c
+            if lr and lr[0] != c and time.time() - lr[1] < 5 and getattr(self, "_raw_seq", None) == self.view_seq:
+                # (pathing_stock 12-20: Stock 'sys goto sil', then 'rest' and 'grhe' before the teleport landed — 'grhe'
+                #  was learned as a way from 3/564 to the temple) two commands before any room came back: which one
+                #  took us there is a guess — learn neither
+                # (review 12-20: only the learning — a known text exit after a bless was queued as a move of '' and
+                #  the tracker lost the pyramid's 'jump pit')
+                learn = ""
+            self._raw_seq = self.view_seq
+            self._last_raw = (learn, time.time(), list(self.candidates))   # maybe a way MME doesn't know ('enter pyramid')
         # text exits ("go path", "climb rope") — only queue if MME knows one here
         for key in self.candidates[:50]:                  # any room we might be in (not just the first guess)
             r = self.world.room(key)
@@ -571,12 +583,19 @@ class GameState:
         return out
 
     WRAP_AT = 72          # a chat line this long has likely been wrapped by the game (80 columns, word wrap)
+    WRAP_SECS = 1.0       # …and its wrapped piece comes with it, not seconds later
 
     def feed_line(self, segs):
         # A long chat line the game wraps: the second piece is their words, not game text. Padded on purpose it can
         # read 'Evolution telepaths: @do …', 'Zed hits you for 5 damage!' or '[HP=99999]:'. Paradigm tidies the line
         # (ESC[79D ESC[K) before every new message; a wrapped piece has none (ansi.Line.fresh).
         fresh = getattr(segs, "fresh", None)
+        if self._chat_open and fresh is False and plain(segs).strip() and \
+                time.time() - getattr(self, "_chat_open_at", 0) > self.WRAP_SECS:
+            # (sim_regress 12-20: a wrapped piece comes in the same burst as its chat line. A long @where answer
+            #  ('Miserable telepaths: {Silver Street, …; exits: …}') ate the dark look answer 3 s later on a board
+            #  that sent it without ESC[K — read as a nameless room on another map, the Go to went off from there)
+            self._chat_open = False
         if self._chat_open and fresh is False and plain(segs).strip():
             self.continuation = True
             if getattr(self, "_chat_by_len", False) and len(plain(segs).rstrip()) < self.WRAP_AT:
@@ -591,6 +610,8 @@ class GameState:
                            bool(CHAT_QUOTE_OPEN_RE.match(said))) and bool(CHAT_LINE_RE.match(said))
         # (0.8.202: or a quote left open — 'Bob says "…' with no closing quote goes on on the next line)
         self._chat_by_len = self._chat_open and not fresh
+        if self._chat_open:
+            self._chat_open_at = time.time()
         self._check_prompt(plain(segs))
         segs = self.strip_prompt(segs)
         text = plain(segs)
@@ -1813,7 +1834,8 @@ class GameState:
         if len(self.candidates) == 1:
             self.history.append(self.candidates[0])
             lr = getattr(self, "_last_raw", None)
-            if not entry and lr and time.time() - lr[1] < 5 and len(lr[2]) == 1 and lr[2][0] != self.candidates[0] \
+            if not entry and lr and lr[0] and time.time() - lr[1] < 5 and len(lr[2]) == 1 \
+                    and time.time() - (getattr(self, "_sys_sent", 0) or 0) > 20 and lr[2][0] != self.candidates[0] \
                     and len(prev) == 1 and prev[0] == lr[2][0] and unique \
                     and not self.world.look_alike(lr[2][0]):
                 # (only when both ends are rooms nothing else looks like — in the pyramid a guess between

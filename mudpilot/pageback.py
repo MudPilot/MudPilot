@@ -82,7 +82,8 @@ class PageBack:
         cfg = self.s.settings
         if not getattr(cfg, "page_back", True):
             return False
-        return any("hangup" in [str(x).lower() for x in (v or [])] for v in (cfg.remote_players or {}).values())
+        from . import remoteperms
+        return any("hangup" in [str(x).lower() for x in (v or [])] for v in remoteperms.eff(cfg).values())
 
     def my_bits(self) -> list:
         """For party sync's 'me' line: uid=<BBS user ID> rk=<realm> — only when someone may bring us back."""

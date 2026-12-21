@@ -137,7 +137,11 @@ class AutoLight:
 
     @property
     def on(self) -> bool:
-        return bool(getattr(self.s.settings, "auto_light_items", False))
+        # (Dan, 12-20: Tank had the toolbar's Light switch on, no light command and a torch in the pack — nothing lit.
+        #  The Light switch with no command means: use a light you carry)
+        cfg = self.s.settings
+        return bool(getattr(cfg, "auto_light_items", False) or
+                    (getattr(cfg, "auto_light", False) and not (getattr(cfg, "light_cmd", "") or "").strip()))
 
     # ------------------------------------------------------------ what we know
     def cat(self) -> dict:

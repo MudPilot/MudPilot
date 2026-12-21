@@ -49,7 +49,7 @@ check("in the view already: invited straight away", r.c_invite("Miserable", "") 
 replies.clear(); sent.clear()
 view([])
 r.c_invite("Miserable", "")
-r._invite_wait["t"] -= 5                      # the look never came back
+r._invite_waits[-1]["t"] -= 5                     # the look never came back
 r._invite_tick()
 check(f"no answer to the look in 4 s: says no anyway ({replies})", replies and "not in my room" in replies[-1][2])
 print("ALL PASS" if ok else "SOME FAILED")

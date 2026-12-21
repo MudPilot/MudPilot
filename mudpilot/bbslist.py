@@ -8,6 +8,13 @@ realm prompt. User-ID and password stay per character (the password in Credentia
 The first time it's read, the list fills itself from the characters already on this PC (every data*\\profiles\\*.json
 with a host), so nothing needs typing. Picking a BBS adds its menu answers to a character's logon steps without
 removing that character's own (realm / character picks differ between characters).
+
+(Dan, 12-20: "when i make a new character and select the bbs it should have the omniverse bbs login details … have 1
+bbs saved for omniverse instead of 3 or 4, the game data/players should match up".) An entry also says which board
+(MME data: Game Data rules, Players, paths) the BBS plays, so picking it points the character there too. A character
+can follow a saved BBS (Settings.bbs_name): then its address, port, prompts and menu answers come from the list every
+time it starts or connects — change the BBS once and every character on it follows. Only its own realm / character
+picks stay in its settings. Characters made before this keep their own copy until you pick "Use the saved BBS".
 """
 from __future__ import annotations
 
@@ -49,14 +56,13 @@ def _guess_name(h: str) -> str:
 
 
 def load() -> list:
-    try:
-        with open(path(), encoding="utf-8") as f:
-            d = json.load(f)
+    from . import jsonfile                 # (a damaged list: kept aside, last good copy — like every shared file)
+    p = path()
+    if os.path.exists(p):
+        d = jsonfile.load(p)
         lst = d.get("bbs") if isinstance(d, dict) else None
         if isinstance(lst, list):
             return [e for e in lst if isinstance(e, dict) and e.get("name") and e.get("host")]
-    except (OSError, ValueError):
-        pass
     lst = seed()
     if lst:
         save(lst)
@@ -64,14 +70,18 @@ def load() -> list:
 
 
 def save(lst: list) -> bool:
-    p = path()
+    """Atomic (several characters share this file; 12-20: a fixed '.tmp' name let two saves trip over each other)."""
+    from . import jsonfile
     try:
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"bbs": lst}, f, indent=1)
-        os.replace(p + ".tmp", p)
+        jsonfile.save(path(), {"bbs": lst}, backup=True, indent=1)
         return True
     except OSError:
         return False
+
+
+def _locked():
+    from .remoteperms import _Lock
+    return _Lock(path())
 
 
 def _profiles():
@@ -110,6 +120,9 @@ def seed() -> list:
                 if k in ("host", "port") or n * 2 > len(profs):     # a prompt only one character uses stays its own
                     e[k] = json.loads(v)
         e["host"] = profs[0]["host"].strip()
+        b = _common_board(profs)
+        if b:
+            e["board"] = b
         with_steps = [p.get("logon_steps") or [] for p in profs if p.get("logon_steps")]
         if with_steps:
             # the menu answers most of this board's characters use (Omniverse here: two answer 'Please make your
@@ -129,28 +142,128 @@ def seed() -> list:
     return out
 
 
+def _common_board(profs) -> str:
+    """The board most of these characters play (Omniverse here: three on Stock)."""
+    boards = Counter((p.get("board") or "").strip() for p in profs if (p.get("board") or "").strip())
+    return boards.most_common(1)[0][0] if boards else ""
+
+
+def board_for(e: dict) -> str:
+    """Which board (MME data, Game Data rules, Players) this BBS plays: the entry's own, else what this PC's
+    characters on that address use."""
+    if not e:
+        return ""
+    if (e.get("board") or "").strip():
+        return e["board"].strip()
+    h = (e.get("host") or "").strip().lower()
+    return _common_board([p for p in _profiles() if (p.get("host") or "").strip().lower() == h]) if h else ""
+
+
 def find(name: str):
     n = (name or "").strip().lower()
     return next((e for e in load() if e["name"].lower() == n), None)
 
 
-def apply(cfg, e: dict) -> list:
+def apply(cfg, e: dict, link: bool = False, board: bool = True) -> list:
     """Set this character up for BBS e: address, port, prompts, and its menu answers added to the character's own
-    logon steps (a step already there for the same prompt is kept). Returns what changed, for the log."""
-    changed = []
+    logon steps (a step already there for the same prompt is kept). Returns what changed, for the log.
+    board: also point it at the BBS's board ("board" in the result: the caller loads that board's data).
+    link: from now on follow this saved BBS (its menu answers replace the character's, bar realm/character picks)."""
+    if link:
+        return _link(cfg, e, board)
+    changed = _board_to(cfg, e) if board else []
+    old_host = (getattr(cfg, "host", "") or "").strip().lower()
     for k in FIELDS:
         if k in e and getattr(cfg, k, None) != e[k]:
             setattr(cfg, k, int(e[k]) if k == "port" else e[k])
             changed.append(k)
     own = list(getattr(cfg, "logon_steps", None) or [])
+    wiped = False
+    if own and old_host and old_host != (e.get("host") or "").strip().lower():
+        # another BBS: the old one's menu answers mean nothing here (12-20: the host was compared after it had
+        # already been set, so switching BBS kept every old step and added the new ones after them)
+        own, wiped = [], True
     have = {(s.get("match") or "").strip().lower() for s in own}
-    if (getattr(cfg, "host", "") or "").strip().lower() != (e.get("host") or "").strip().lower():
-        have = set()
     added = [dict(s) for s in e.get("logon_steps") or [] if (s.get("match") or "").strip().lower() not in have]
-    if added:
+    if added or wiped:
         cfg.logon_steps = own + added
         changed.append("logon_steps")
     return changed
+
+
+def _board_to(cfg, e) -> list:
+    from . import config
+    b = board_for(e)
+    if b and b != getattr(cfg, "board", "") and os.path.exists(config.world_path(b)):
+        cfg.board = b
+        return ["board"]
+    return []
+
+
+def own_steps(cfg) -> list:
+    """The logon steps that are this character's own: its realm / character picks."""
+    return [dict(s) for s in (getattr(cfg, "logon_steps", None) or []) if _PER_CHAR.search(s.get("match") or "")]
+
+
+def merged_steps(e: dict, cfg) -> list:
+    """A following character's logon steps: the BBS's menu answers, then its own realm / character picks."""
+    shared = [dict(s) for s in (e.get("logon_steps") or []) if not _PER_CHAR.search(s.get("match") or "")]
+    have = {(s.get("match") or "").strip().lower() for s in shared}
+    return shared + [s for s in own_steps(cfg) if (s.get("match") or "").strip().lower() not in have]
+
+
+def _link(cfg, e, board=True) -> list:
+    changed = _board_to(cfg, e) if board else []
+    old_host = (getattr(cfg, "host", "") or "").strip().lower()
+    if old_host and old_host != (e.get("host") or "").strip().lower():
+        cfg.logon_steps = []                       # another BBS's realm / character picks don't belong here
+    for k in FIELDS:
+        if k in e and getattr(cfg, k, None) != e[k]:
+            setattr(cfg, k, int(e[k]) if k == "port" else e[k])
+            changed.append(k)
+    steps = merged_steps(e, cfg)
+    if steps != list(getattr(cfg, "logon_steps", None) or []):
+        cfg.logon_steps = steps
+        changed.append("logon_steps")
+    if getattr(cfg, "bbs_name", "") != e["name"]:
+        cfg.bbs_name = e["name"]
+        changed.append("bbs_name")
+    return changed
+
+
+def linked(cfg):
+    """The saved BBS this character follows, or None."""
+    n = (getattr(cfg, "bbs_name", "") or "").strip()
+    return find(n) if n else None
+
+
+def sync(cfg, board: bool = False) -> list:
+    """A following character picks up its saved BBS as it is now (start-up, switching character, connecting).
+    Nothing for a character that keeps its own copy. Returns what changed."""
+    try:
+        e = linked(cfg)
+    except Exception:
+        return []
+    return _link(cfg, e, board) if e else []
+
+
+def unlink(cfg) -> None:
+    """Keep this character's own copy from now on (what it has now stays)."""
+    cfg.bbs_name = ""
+
+
+def save_from(cfg, name: str) -> dict | None:
+    """Settings → BBS edits on a following character: the BBS entry (for every character on it) takes this
+    character's address, port, prompts and menu answers (not its realm / character picks)."""
+    if not (getattr(cfg, "host", "") or "").strip() or not (name or "").strip():
+        return None
+    e = entry_from(cfg, name)
+    e["logon_steps"] = [s for s in e["logon_steps"] if not _PER_CHAR.search(s.get("match") or "")]
+    old = find(name)
+    b = (old or {}).get("board", "") or (getattr(cfg, "board", "") or "").strip()     # (the BBS's board stays put)
+    if b:
+        e["board"] = b
+    return e if put(e) else None
 
 
 def entry_from(cfg, name: str) -> dict:
@@ -165,13 +278,19 @@ def entry_from(cfg, name: str) -> dict:
 
 
 def put(e: dict) -> bool:
-    """Add or replace (same name) an entry."""
-    lst = [x for x in load() if x["name"].lower() != e["name"].lower()]
-    lst.append(e)
-    lst.sort(key=lambda x: x["name"].lower())
-    return save(lst)
+    """Add or replace (same name) an entry. Its board is kept when the new one doesn't say."""
+    with _locked():
+        cur = load()
+        old = next((x for x in cur if x["name"].lower() == e["name"].lower()), None)
+        if old and old.get("board") and not e.get("board"):
+            e = dict(e, board=old["board"])
+        lst = [x for x in cur if x["name"].lower() != e["name"].lower()]
+        lst.append(e)
+        lst.sort(key=lambda x: x["name"].lower())
+        return save(lst)
 
 
 def remove(name: str) -> bool:
-    lst = [x for x in load() if x["name"].lower() != (name or "").strip().lower()]
-    return save(lst)
+    with _locked():
+        lst = [x for x in load() if x["name"].lower() != (name or "").strip().lower()]
+        return save(lst)

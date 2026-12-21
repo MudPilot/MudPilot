@@ -123,6 +123,26 @@ def chart_for(world, cls_name, race_name):
     return int(c.get("ExpTable", 0)) + 100 + int(r.get("ExpTable", 0))
 
 
+def greatermud_for(cfg, level: int = 0, exp: int = 0, chart: int | None = None) -> bool:
+    """Which exp table this character's game uses: GreaterMUD's or stock MajorMUD's.
+    The setting (Game Data's GreaterMUD box), except that Paradigm plays GreaterMUD's table while the setting says stock
+    (bug hunt 1220_simulate: Buddy's 'exp' said 1,705,823,599 for L51 - GreaterMUD's number to the exp, stock says
+    1,814,957,900; MiserablePVE never types 'exp', so her L68 at 9.95G showed 2.6G still to earn, really 0.51G) -
+    and a table the game's own level and exp don't fit (that level not reached on it) loses to the other."""
+    gm = (getattr(cfg, "exp_formula", "") or "") == "greatermud"
+    if not gm:
+        txt = f"{getattr(cfg, 'board', '') or ''} {getattr(cfg, 'host', '') or ''}".lower()
+        gm = "paradigm" in txt or "paramud" in txt
+    try:
+        if chart and level and level > 1 and exp:
+            fits = lambda g: exp_needed(level, chart, g) <= exp
+            if not fits(gm) and fits(not gm):
+                return not gm
+    except Exception:
+        pass
+    return gm
+
+
 def level_for_exp(exp: int, chart: int, greatermud=False) -> int:
     lvl = 1
     while lvl < 500 and exp_needed(lvl + 1, chart, greatermud) <= exp:

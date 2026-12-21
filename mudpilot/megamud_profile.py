@@ -55,7 +55,21 @@ SECTION_RULES = [
     ("megamud", r"^autohide$", "auto_hide", "bool"),
     ("combat", r"^bsweapon$", "backstab_weapon", "str"),
     ("combat", r"^nrmweapon$", "main_weapon", "str"),
+    # (bug hunt 12-20, megamud_import: five real character files — [Combat] AttackCmd is the melee command ('a',
+    #  'smash') and was taken as the first attack spell, so the bot cast 'a'; the real spell keys AttackSpl /
+    #  MultAttack / PreAttack, [Spells] BlessCmd1-10 and [Health] HpLogoff% matched nothing and weren't imported)
+    ("combat", r"^attackcmd$", "attack_cmd", "atkcmd"),
+    ("combat", r"^attackspl$", "attack_spells", "spell1"),
+    ("combat", r"^multattack$", "multi_spell", "str"),
+    ("combat", r"^preattack$", "pre_attack_spell", "str"),
+    ("combat", r"^multmstrcnt$", "multi_min_mobs", "int"),
+    ("combat", r"^maxmstrs$", "max_mobs", "int"),
+    ("spells", r"^blesscmd\d+$", "buffs", "bless"),
+    ("health", r"^hplogoff%$", "hangup_hp_pct", "pct"),
 ]
+# sections whose keys are never settings: [Toolbar] AutoCombat / AutoGet say whether the button shows (12-20: with
+# [Toolbar] after [MegaMud] in the file, the button's 1 overwrote MegaMud/AutoCombat=0)
+SKIP_SECTIONS = {"toolbar"}
 
 
 def norm(key: str) -> str:
@@ -115,7 +129,7 @@ def plan_import(rows: list) -> tuple[list, dict]:
             if (sec or "").strip().lower() == sec_ and re.search(pat, nk):
                 hit = (setting, kind)
                 break
-        for pat, setting, kind in ([] if hit else RULES):
+        for pat, setting, kind in ([] if hit or (sec or "").strip().lower() in SKIP_SECTIONS else RULES):
             if re.search(pat, nk):
                 hit = (setting, kind)
                 break
@@ -136,6 +150,9 @@ def plan_import(rows: list) -> tuple[list, dict]:
                 continue
         elif kind == "bool":
             nv = _bool(val)
+        elif kind == "atkcmd":
+            nv = val.strip() if "{target}" in val else f"{val.strip()} {{target}}"   # MegaMUD adds the monster
+            note = "melee attack command"
         elif kind in ("spell1", "spell2"):
             nv = val.split()[0] if val.split() else val
             note = "primary attack spell" if kind == "spell1" else "secondary attack spell"

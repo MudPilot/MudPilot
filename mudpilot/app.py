@@ -43,7 +43,7 @@ QUICK_BUTTONS = (
                               "everything). Alt+S flips Sneak by ↔ Run"), ("auto_preattack", "PreAttack", "Cast the pre-attack spell first"),
     ("auto_nuke", "Nuke", "Area attack spells (from the 'at least N monsters' on Settings → Combat)"), ("auto_heal", "Heal", "Heal spell below the heal %"),
     ("auto_rest", "Rest", "Rest / meditate below the rest %"), ("auto_bless", "Bless", "Keep bless spells up"),
-    ("auto_light", "Light", "Light up dark rooms (Moving tab: light command)"),
+    ("auto_light", "Light", "Light up dark rooms (Moving tab: light command — blank = a torch/lantern I carry)"),
     ("loot_cash", "Cash", "Pick up coins"), ("auto_loot", "Get", "Pick up the items on the Loot tab"),
     ("eco_travel", "Eco", "Travelling somewhere (Go to / a path that isn't a loop): walk past small fry that can't "
                           "hurt you; still fight anything worth the exp or that hits hard"),
@@ -769,6 +769,9 @@ class App:
         if isinstance(cur, list):
             raw = [x.strip() for x in str(raw).split(",") if x.strip()]
         setattr(self.s.settings, key, raw)
+        if key in ("host", "port", "user_prompt", "pass_prompt", "enter_realm_prompt", "enter_realm_cmd",
+                   "answer_pagers") and getattr(self.s.settings, "bbs_name", ""):
+            self._bbs_push_later()
         pend = self.__dict__.setdefault("_ui_changed", {})
         if key not in pend:
             pend[key] = cur                      # what it was before you started changing it
@@ -1324,6 +1327,9 @@ class App:
                   hint="wielded for the backstab, then back (blank = keep what I have)"); r += 1
         self._row(f, r, "Normal weapon", "main_weapon", kind="entry", width=20,
                   hint="wielded again after the backstab (blank = what I had)"); r += 1
+        self._row(f, r, "Shield with the backstab weapon", "bs_shield", kind="entry", width=20,
+                  hint="worn with a 1-handed backstab weapon, taken off for the normal weapon after the backstab "
+                       "(landed or not) — blank = none"); r += 1
         self._check(f, "bs_remove_shield", "Take my shield (off-hand item) off for the backstab, back on after "
                     "(always done for a two-handed backstab weapon)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
@@ -2158,7 +2164,8 @@ class App:
         ttk.Label(f, text="BBS").grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
         bf = ttk.Frame(f)
         bf.grid(row=r, column=1, columnspan=2, sticky="w"); r += 1
-        self.bbs_pick = tk.StringVar(value=bbslist.name_for_host(self.s.settings.host))
+        self.bbs_pick = tk.StringVar(value=getattr(self.s.settings, "bbs_name", "") or
+                                     bbslist.name_for_host(self.s.settings.host))
         self.bbs_combo = ttk.Combobox(bf, textvariable=self.bbs_pick, width=18, state="readonly",
                                       values=[e["name"] for e in bbslist.load()],
                                       postcommand=lambda: self.bbs_combo.configure(
@@ -2166,8 +2173,16 @@ class App:
         self.bbs_combo.pack(side="left")
         ttk.Button(bf, text="Use this BBS", command=self._bbs_use).pack(side="left", padx=6)
         ttk.Button(bf, text="Save this one to the list…", command=self._bbs_save).pack(side="left")
-        Tip(self.bbs_combo, "Every MudPilot on this PC shares this list. Picking one fills in the address, port and "
-                            "that board's menu answers; your user-ID and password stay this character's own.")
+        Tip(self.bbs_combo, "Every MudPilot on this PC shares this list. Picking one fills in the address, port, "
+                            "that board's menu answers and its map / Game Data; your user-ID and password stay this "
+                            "character's own.")
+        # (Dan, 12-20: "have 1 bbs saved for omniverse instead of 3 or 4") — follow the saved BBS: one copy of the
+        # address, port and menus for every character on it; a change here goes to all of them
+        self.bbs_follow = tk.BooleanVar(value=bool(getattr(self.s.settings, "bbs_name", "")))
+        fol = ttk.Checkbutton(f, text="Use the saved BBS — one copy for all my characters on it (changes below go "
+                                      "to every one of them; realm / character picks stay this character's)",
+                              variable=self.bbs_follow, command=self._bbs_follow_toggle)
+        fol.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._row(f, r, "BBS host", "host", kind="entry", width=28, hint="name or IP, no telnet://"); r += 1
         self._row(f, r, "Port", "port", to=65535, hint="usually 23"); r += 1
         self._row(f, r, "User-ID", "username", kind="entry", width=20); r += 1
@@ -2252,22 +2267,85 @@ class App:
                 self._logon_loading = False
         self.s.settings.logon_steps = cur
 
-    def _bbs_use(self):
+    def _bbs_use(self, link=None):
         from . import bbslist
         e = bbslist.find(self.bbs_pick.get())
         if not e:
             return
-        changed = bbslist.apply(self.s.settings, e)
-        for k in bbslist.FIELDS:
-            if k in self._vars:
-                try:
-                    self._vars[k].set(getattr(self.s.settings, k))
-                except tk.TclError:
-                    pass
-        self._logon_refresh()
+        if link is None:
+            link = bool(getattr(self, "bbs_follow", None) and self.bbs_follow.get())
+        old_board = self.s.settings.board
+        self._bbs_pushing = True                     # (filling the boxes below isn't an edit to send back)
+        try:
+            changed = bbslist.apply(self.s.settings, e, link=link)
+            for k in bbslist.FIELDS:
+                if k in self._vars:
+                    try:
+                        self._vars[k].set(getattr(self.s.settings, k))
+                    except tk.TclError:
+                        pass
+            self._logon_refresh()
+        finally:
+            self._bbs_pushing = False
         self.s.settings.save()
+        self._bbs_board_changed(old_board)
         self.s.log(f"BBS: {e['name']} — " + (", ".join(changed) + " set" if changed else "already set up") +
+                   (" — following the saved BBS" if link else "") +
                    " (user-ID and password are this character's own)")
+
+    def _bbs_board_changed(self, old_board):
+        """The BBS pointed the character at another board: load its map, paths, Game Data and Players."""
+        st = self.s.settings
+        if st.board == old_board:
+            return
+        if self.s.bot.walking:
+            self.s.bot.stop("Stopped: switched BBS")
+        self.s.switch_board()
+        try:
+            self.board_var.set(st.board)
+        except (AttributeError, tk.TclError):
+            pass
+        self._after_board_change()
+        try:
+            self.refresh_remote()
+        except Exception:
+            pass
+
+    def _bbs_follow_toggle(self):
+        from . import bbslist
+        st = self.s.settings
+        if not self.bbs_follow.get():
+            bbslist.unlink(st)
+            st.save()
+            self.s.log("BBS: this character keeps its own copy of the BBS settings from now on")
+            return
+        e = bbslist.find(self.bbs_pick.get()) or (bbslist.find(bbslist.name_for_host(st.host)) if st.host else None)
+        if not e:
+            messagebox.showinfo("BBS", "Pick a BBS from the list first (or save this one to the list).",
+                                parent=getattr(self, "settings_win", None) or self.root)
+            self.bbs_follow.set(False)
+            return
+        self.bbs_pick.set(e["name"])
+        self._bbs_use(link=True)
+
+    def _bbs_push_later(self):
+        """A following character's BBS edits go to the saved BBS (every character on it), a moment after typing."""
+        if getattr(self, "_bbs_pushing", False):
+            return
+        if getattr(self, "_bbs_push_after", None):
+            try:
+                self.root.after_cancel(self._bbs_push_after)
+            except tk.TclError:
+                pass
+        self._bbs_push_after = self.root.after(1500, self._bbs_push)
+
+    def _bbs_push(self):
+        self._bbs_push_after = None
+        from . import bbslist
+        st = self.s.settings
+        name = getattr(st, "bbs_name", "")
+        if name and (st.host or "").strip() and bbslist.save_from(st, name):
+            self.s.log(f"BBS list: {name} updated for every character on it")
 
     def _bbs_save(self):
         from tkinter import simpledialog
@@ -2280,6 +2358,8 @@ class App:
         e = bbslist.entry_from(self.s.settings, name)
         e["logon_steps"] = [s for s in e["logon_steps"]
                             if not self.s.LEARN_PER_CHAR.search(s.get("match") or "")]   # realm/character picks stay yours
+        if not bbslist.find(name):
+            e["board"] = self.s.settings.board                  # (a new BBS plays the board this character's on)
         if bbslist.put(e):
             self.bbs_pick.set(e["name"])
             self.s.log(f"BBS list: saved {e['name']} ({e['host']}:{e.get('port', 23)})")
@@ -2295,6 +2375,8 @@ class App:
         if self._save_after:
             self.root.after_cancel(self._save_after)
         self._save_after = self.root.after(600, self.s.settings.save)
+        if getattr(self.s.settings, "bbs_name", ""):
+            self._bbs_push_later()
 
     def _logon_paradigm(self):
         for mv, sv, ev in self.logon_vars:
@@ -4144,6 +4226,11 @@ Good to know
             self.s.bot.stop("Stopped: switched character")
         new = config.Settings.load(name)
         new.profile = name
+        try:
+            from . import bbslist
+            bbslist.sync(new, board=True)       # following a saved BBS: as it is now (12-20)
+        except Exception:
+            pass
         old_board = self.s.settings.board
         self.s.settings = new
         self.s.macros.settings = new
@@ -4234,11 +4321,65 @@ Good to know
             f"{len(w.rooms):,} rooms from {getattr(w, 'source', 'MME')}, {len(self.s.paths)} path(s)"
             if w.loaded else "no MME data yet — File → Import MME database"))
 
+    def _ask_new_character(self, copy=False):
+        """(Dan, 12-20: "when i make a new character and select the bbs it should have the omniverse bbs login
+        details, bbs host address, port number etc.") Name + which saved BBS. Returns (name, bbs entry or None) or
+        None when cancelled. A copy keeps the current character's BBS: no list then."""
+        from . import bbslist
+        if copy:
+            name = simpledialog.askstring("New profile", "Character name:", parent=self.root)
+            return (name, None) if name else None
+        d = tk.Toplevel(self.root)
+        d.title("New character")
+        d.configure(background=PANEL)
+        d.resizable(False, False)
+        d.transient(self.root)
+        fr = ttk.Frame(d, padding=14)
+        fr.pack(fill="both", expand=True)
+        nv = tk.StringVar()
+        ttk.Label(fr, text="Character name").grid(row=0, column=0, sticky="w", pady=4)
+        ne = ttk.Entry(fr, textvariable=nv, width=24)
+        ne.grid(row=0, column=1, sticky="w", pady=4)
+        try:
+            names = [e["name"] for e in bbslist.load()]
+        except Exception:
+            names = []
+        st = self.s.settings
+        cur = getattr(st, "bbs_name", "") or (bbslist.name_for_host(st.host) if st.host else "")
+        bv = tk.StringVar(value=cur if cur in names else (names[0] if names else ""))
+        none = "(none — I'll type the address)"
+        ttk.Label(fr, text="BBS").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Combobox(fr, textvariable=bv, values=names + [none], state="readonly", width=22).grid(
+            row=1, column=1, sticky="w", pady=4)
+        ttk.Label(fr, text="Address, port, BBS menus and its map / Game Data come from the saved BBS.\n"
+                           "User-ID and password are typed once in Connect (password → Credential Manager).",
+                  style="Muted.TLabel", justify="left").grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 8))
+        out = {}
+
+        def ok(_e=None):
+            if not nv.get().strip():
+                return
+            out["r"] = (nv.get().strip(), bbslist.find(bv.get()) if bv.get() != none else None)
+            d.destroy()
+        b = ttk.Frame(fr)
+        b.grid(row=3, column=0, columnspan=2, sticky="e")
+        ttk.Button(b, text="Create", style="Accent.TButton", command=ok).pack(side="left", padx=4)
+        ttk.Button(b, text="Cancel", command=d.destroy).pack(side="left")
+        d.bind("<Return>", ok)
+        d.bind("<Escape>", lambda e: d.destroy())
+        ne.focus_set()
+        try:
+            d.grab_set()
+        except tk.TclError:
+            pass
+        d.wait_window()
+        return out.get("r")
+
     def new_profile(self, copy=False):
-        name = simpledialog.askstring("New profile", "Character name:", parent=self.root)
-        if not name or not name.strip():
+        got = self._ask_new_character(copy)
+        if not got or not (got[0] or "").strip():
             return
-        name = name.strip()
+        name, bbs = got[0].strip(), got[1]
         # (UI bug hunt 2026-11-30: a name that's taken — or one with no letters, which is saved as Default.json —
         #  wrote fresh settings over that character's file)
         if not any(c.isalnum() for c in name):
@@ -4253,8 +4394,14 @@ Good to know
         else:
             keep = self.s.settings
             fresh = config.Settings()
-            fresh.host, fresh.port, fresh.triggers = keep.host, keep.port, keep.triggers
+            fresh.triggers = keep.triggers
             fresh.board = keep.board
+            if bbs:
+                # the saved BBS: address, port, prompts, menus and its board — and keep following it (one copy)
+                from . import bbslist
+                bbslist.apply(fresh, bbs, link=True)
+            # (no BBS picked: address left blank for Connect — 12-20: copying the current character's address and
+            #  port is how a new character came out with one BBS's address and another's port)
             fresh.profile = name
             self.s.settings = fresh
         self.s.settings.save()
@@ -5238,6 +5385,15 @@ Good to know
         ttk.Button(a, text="Add player", command=lambda: self._rp_add("query")).pack(side="left", padx=4)
         ttk.Button(a, text="Add as trusted (all)", command=lambda: self._rp_add("all")).pack(side="left")
         ttk.Button(a, text="Remove", command=self._rp_remove).pack(side="right")
+        # (Dan, 12-20: "@'s for all my characters across the board with the option to select just this character")
+        a2 = ttk.Frame(f)
+        a2.pack(fill="x")
+        self.rp_this_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(a2, text="Just this character (else: all my characters on this BBS)",
+                        variable=self.rp_this_only).pack(side="left")
+        self._rp_share_btn = ttk.Button(a2, text="Share this character's list with all my characters",
+                                        command=self._rp_share)
+        self._rp_share_btn.pack(side="right")
         self._row_divert = ttk.Label(f, text="", style="Muted.TLabel")
         self._row_divert.pack(anchor="w")
         ob = ttk.LabelFrame(f, text="Options", padding=6)
@@ -5307,10 +5463,18 @@ Good to know
         from .remote import CATEGORIES
         if not hasattr(self, "rp_tree"):
             return
+        from . import remoteperms
         self.rp_tree.delete(*self.rp_tree.get_children())
-        for name, perms in sorted((self.s.settings.remote_players or {}).items()):
-            self.rp_tree.insert("", "end", iid=name, text=name,
+        st = self.s.settings
+        mine = remoteperms.own(st)
+        for name, perms in sorted(remoteperms.eff(st).items(), key=lambda kv: kv[0].lower()):
+            here = name in mine
+            self.rp_tree.insert("", "end", iid=name, text=name + ("  (this char)" if here else ""),
                                 values=tuple("✓" if c in perms else "·" for c in CATEGORIES))
+        try:
+            self._rp_share_btn.configure(state="normal" if any(mine.values()) else "disabled")
+        except (AttributeError, tk.TclError):
+            pass
         d = self.s.settings.divert_to
         self._row_divert.configure(text=f"Diverting telepaths to {d}" if d else "")
 
@@ -5319,16 +5483,25 @@ Good to know
         row, col = self.rp_tree.identify_row(e.y), self.rp_tree.identify_column(e.x)
         if not row or col in ("#0", ""):
             return
+        from . import remoteperms
         cat = list(CATEGORIES)[int(col[1:]) - 1]
-        perms = self.s.settings.remote_players.setdefault(row, [])
+        st = self.s.settings
+        perms = remoteperms.perms(st, row)
+        # a click changes the row where it lives: this character's own entry, else all my characters' one
+        only = remoteperms.source(st, row) == "char"
         if cat in perms:
             perms.remove(cat)
         else:
             if cat in ("execute", "hangup") and not messagebox.askyesno(
-                    "Remote control", f"Let {row} {'run any command as you (@do)' if cat == 'execute' else 'disconnect you'}?"):
+                    "Remote control", f"Let {row} {'run any command as you (@do)' if cat == 'execute' else 'disconnect you'}"
+                    f"{' (this character)' if only else ' (all my characters on this BBS)'}?"):
                 return
             perms.append(cat)
-        self.s.settings.save()
+        if only:
+            remoteperms.set_own(st, row, perms)
+            st.save()
+        else:
+            remoteperms.grant(st, row, perms, False)
         self.refresh_remote()
 
     def _rp_add(self, level):
@@ -5337,24 +5510,41 @@ Good to know
         if not name:
             return
         name = name[:1].upper() + name[1:]
+        from . import remoteperms
+        only = bool(getattr(self, "rp_this_only", None) and self.rp_this_only.get())
+        where = "this character" if only else "all my characters on this BBS"
         if level == "all":
-            if not messagebox.askyesno("Remote control", f"Give {name} full control, including @do (run any "
+            if not messagebox.askyesno("Remote control", f"Give {name} full control of {where}, including @do (run any "
                                                          "command as you) and @hangup?"):
                 return
             perms = list(CATEGORIES)
         else:
             perms = ["query", "location"]
-        self.s.settings.remote_players[name] = perms
-        self.s.settings.save()
+        remoteperms.grant(self.s.settings, name, perms, only)
+        self.add_log(f"Remote control: {name} — {'all @ commands' if level == 'all' else 'status / where'} ({where})")
         self.rp_name.set("")
         self.refresh_remote()
 
     def _rp_remove(self):
         sel = self.rp_tree.selection()
         if sel:
-            self.s.settings.remote_players.pop(sel[0], None)
-            self.s.settings.save()
+            from . import remoteperms
+            only = bool(getattr(self, "rp_this_only", None) and self.rp_this_only.get())
+            remoteperms.grant(self.s.settings, sel[0], [], only)
+            self.add_log(f"Remote control: {sel[0]} — none ({'this character' if only else 'all my characters on this BBS'})")
             self.refresh_remote()
+
+    def _rp_share(self):
+        from . import remoteperms
+        st = self.s.settings
+        names = [k for k, v in remoteperms.own(st).items() if v]
+        if not names or not messagebox.askyesno(
+                "Remote control", "Give these players the same @ commands on all my characters on this BBS?\n\n"
+                + ", ".join(names)):
+            return
+        moved = remoteperms.share_own(st)
+        self.add_log(f"Remote control: shared with all my characters — {', '.join(moved) or 'nothing'}")
+        self.refresh_remote()
 
     def check_buffs_now(self):
         self.s.bot._abil_checked_at = 0

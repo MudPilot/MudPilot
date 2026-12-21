@@ -27,7 +27,7 @@ UNLOCK_CMD_RE = re.compile(r"^\s*(?:use\s+\S.*?|pick(?:lock)?|unlock)\s+(\w+)\s*
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 6       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates)
+RESOLVER_VERSION = 7       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates; 7: rooms renamed since the path was recorded)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -49,6 +49,8 @@ class Session:
         config.migrate_single_board()
         progress(8, "Reading your settings…")
         self.settings = settings or config.Settings.load()
+        if settings is None and world_path is None:
+            self._bbs_sync(board=True)          # a character that follows a saved BBS: as the BBS is now (12-20)
         world_path = world_path or config.world_path(self.settings.board)
         progress(15, f"Unrolling the map of {self.settings.board or 'the Realm'}…")
         self.world = self._open_world(world_path)
@@ -319,6 +321,7 @@ class Session:
         self._enter_pending = None
         if host is None:
             self.practice = False
+            self._bbs_sync()
         host = host or self.settings.host
         port = int(port or self.settings.port)
         if not host:
@@ -473,6 +476,18 @@ class Session:
         if cmd and self.telnet.connected:
             self.bot.send_macro(cmd)
 
+    def _bbs_sync(self, board=False) -> list:
+        """(12-20) A character that follows a saved BBS (Settings → BBS) takes its address, port, prompts and menu
+        answers as they are in the shared list now. Nothing for one that keeps its own copy."""
+        try:
+            from . import bbslist
+            changed = bbslist.sync(self.settings, board=board)
+            if changed:
+                self.settings.save()
+            return changed
+        except Exception:
+            return []
+
     def connect_bg(self, why="Connect", last=True):
         """Back on to the server we were last on (last=False, or never connected: the one in Settings), the socket
         opened on a thread like Connect and auto-reconnect (Dan, 12-10: a game that's down froze the window 15 s).
@@ -482,6 +497,7 @@ class Session:
         addr = getattr(self, "_last_addr", None) if last else None
         if not addr:
             self.practice = False                    # (Settings' server: the real game, as connect() does)
+            self._bbs_sync()
         host, port = addr or (self.settings.host, self.settings.port)
         if not host:
             self.log(f"{why}: no host set — type your BBS host in Connect")
@@ -2768,11 +2784,11 @@ class Session:
                 return
             if getattr(st, "exp_line_at", 0) and getattr(st, "_exp_line_level", None) == st.level:
                 return                                 # a real 'exp' line at this level already counts kills on
-            from .expcalc import chart_for, exp_needed
+            from .expcalc import chart_for, exp_needed, greatermud_for
             chart = chart_for(self.world, st.char_class or cfg.char_class, st.race or cfg.char_race)
             if not chart:
                 return
-            gm = (getattr(cfg, "exp_formula", "") or "") == "greatermud"
+            gm = greatermud_for(cfg, st.level, int(st.st_exp), chart)     # (Paradigm: GreaterMUD's table, 1220_simulate)
             st.exp_total = int(st.st_exp)
             st.exp_needed = max(exp_needed(st.level + 1, chart, gm) - st.exp_total, 0)
             st._exp_since_line = 0
@@ -2861,8 +2877,19 @@ class Session:
         from . import jsonfile
         d = jsonfile.load(self.places_file, note=self.log)      # (damaged: kept aside, last good copy — 12-20)
         rn, rm, ad = d.get("renamed"), d.get("removed"), d.get("added")
-        return {"renamed": dict(rn) if isinstance(rn, dict) else {}, "removed": list(rm) if isinstance(rm, list) else [],
-                "added": list(ad) if isinstance(ad, list) else []}
+        ok = []
+        for a in (ad if isinstance(ad, list) else []):
+            # (bug hunt 12-20: one 'added' row that isn't [folder, name, map, room] with numbers — a hand edit, an
+            #  older build — raised in known_rooms / Remove, so the whole Goto list wouldn't open)
+            try:
+                g_, n_, m_, r_ = a
+                if isinstance(n_, str) and n_.strip():
+                    ok.append([g_ if isinstance(g_, str) else "My places", n_, int(m_), int(r_)])
+            except (TypeError, ValueError):
+                pass
+        rn = {k: v for k, v in rn.items() if isinstance(v, str) and v.strip()} if isinstance(rn, dict) else {}
+        return {"renamed": rn, "removed": list(rm) if isinstance(rm, list) else [],
+                "added": ok}
 
     def save_places(self, d):
         import json
@@ -2897,6 +2924,17 @@ class Session:
         return res
 
     def place_rename(self, key, name):
+        key = tuple(key)
+        try:
+            listed = {tuple(k) for _g, _n, k in self.known_rooms()}
+            if getattr(self.world, "loaded", False):
+                listed |= {tuple(k) for _g, _n, k in self.world.places()}
+        except Exception:
+            listed = {key}
+        if key not in listed or f"{key[0]}/{key[1]}" in self.places()["removed"]:
+            # (bug hunt 12-20: Rename… on a search hit — 'All MME rooms matching', a monster's room, a room number —
+            #  saved a name nothing showed, so the rename did nothing. Renaming it puts it on your list, by that name)
+            return self.place_add(key, name)
         d = self.places()
         d["renamed"][f"{key[0]}/{key[1]}"] = name
         self.save_places(d)
@@ -3266,6 +3304,40 @@ class Session:
         try:
             jsonfile.save(self._unfindable_path(), data)      # (bug hunt 12-20: was left open, never flushed)
         except OSError:
+            pass
+
+    def unfindable_walls(self) -> set:
+        """The (room, dir) walls note_unfindable put on disk that are still in force."""
+        from . import jsonfile
+        out = set()
+        now = time.time()
+        try:
+            data = jsonfile.load(self._unfindable_path())
+        except Exception:
+            return out
+        for k, until in (data or {}).items():
+            try:
+                m, r, d = k.split("/")
+                if until > now:
+                    out.add(((int(m), int(r)), d))
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def forget_unfindable(self, room, d):
+        """Take a searched-for-nothing wall back off (memory and disk): it turned out to be the only way somewhere.
+        (Report 12-20: the necromancer's hidden west exit at 9/1030 — the in-memory wall was dropped, the file kept
+        it, and after every restart for a day each Go to into the catacombs said 'no way into that area at all'.)"""
+        from . import jsonfile
+        room = (int(room[0]), int(room[1]))
+        (getattr(self.world, "walls", None) or {}).pop((room, d), None)
+        (getattr(self.world, "failed_edges", None) or {}).pop((room, d), None)
+        self.world.forget_routes()
+        try:
+            data = jsonfile.load(self._unfindable_path())
+            if data.pop(f"{room[0]}/{room[1]}/{d}", None) is not None:
+                jsonfile.save(self._unfindable_path(), data)
+        except Exception:
             pass
 
     def _load_unfindable(self):

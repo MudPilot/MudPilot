@@ -231,6 +231,9 @@ class RemoteControl:
             if (channel == "telepath" or sender in self.s.state.party) and msg.startswith("{") and \
                     self.s.bosses.ingest_spawn_reply(sender, msg):
                 return True
+            if channel == "say" and not self._said_to_me(text):
+                return False     # 'Bob says (to Tom) "@stop"' is for Tom - the whole room sees it (a boss timer
+                                 # in it still counted, above)
             if channel == "telepath" and msg.startswith("{") and (self.summon_asked(sender, msg) or
                                                                   self.s.partysync.answer(sender, msg) or
                                                                   self.s.comeback.answer(sender, msg) or
@@ -257,6 +260,19 @@ class RemoteControl:
             self.handle(channel, sender, msg)
             return True
         return False
+
+    SAID_TO_RE = re.compile(r"^\w+ says \(to ([^)]+)\)")
+
+    def _said_to_me(self, text) -> bool:
+        """(remote hunt 12-20) A say aimed at someone else — '>Tommy @do rain' shows as 'Miserable says (to Tommy)
+        "@do rain"' to the whole room (Tommy's MudPilot sees 'to you'; Omni traces 12-19/20 show the others' answers
+        '(to Miserable)' in every follower's room) — isn't for us: no command run, no answer taken as ours. A plain
+        room say is for everyone, as before."""
+        m = self.SAID_TO_RE.match(text)
+        if not m:
+            return True
+        to = m.group(1).strip().lower()
+        return to == "you" or bool(self.cfg.my_name) and to == self.cfg.my_name.strip().lower()
 
     def handle(self, channel: str, sender: str, msg: str):
         cfg = self.cfg
@@ -373,7 +389,8 @@ class RemoteControl:
     def allowed(self, sender: str, need: str, cmd: str | None = None) -> bool:
         if self.my_character(sender):
             return True
-        perms = {k.lower(): v for k, v in (self.cfg.remote_players or {}).items()}.get(sender.lower(), [])
+        from . import remoteperms              # (12-20: all my characters' list, then this character's own)
+        perms = remoteperms.perms(self.cfg, sender)
         if need == "party":
             # (0.8.201, bug hunt F2/F3 — Dan's call: 'or bool(perms)' gave every party command, '@stash' rewriting
             #  settings among them, to anyone ticked for anything, and any member could send them. Now: the
@@ -430,7 +447,11 @@ class RemoteControl:
 
     def _pieces(self, channel: str, sender: str, text: str, cap=4) -> list:
         """The game lines an answer takes (the game cuts a line at 127 characters)."""
-        text = "".join(ch for ch in text if 32 <= ord(ch) < 127)
+        # (remote hunt 12-20: the game takes plain ASCII only — '·' and '—' were dropped, leaving "3.7 hours  made
+        #  32.1k" in @exp and "following Miserable  nothing of my own" in @rego answers)
+        for k_, v_ in (("—", " - "), ("–", "-"), ("·", " - "), ("…", "..."), ("→", "->")):
+            text = text.replace(k_, v_)
+        text = re.sub(r" {2,}", " ", "".join(ch for ch in text if 32 <= ord(ch) < 127))
         if cap:
             text = text[:460]
         if channel == "say" and self.s.state.sneaking:
@@ -723,13 +744,14 @@ class RemoteControl:
         need = (st.exp_needed or 0) - since
         if need > 0:
             return f"Level {st.level}, {self._short(need)} to {st.level + 1}{eta(need)}"
-        from .expcalc import chart_for, exp_needed, level_for_exp
+        from .expcalc import chart_for, exp_needed, level_for_exp, greatermud_for
         cfg = self.s.settings
         chart = chart_for(self.s.world, st.char_class or cfg.char_class, st.race or cfg.char_race)
         if chart is None:
             return f"Level {st.level}, can train to {st.level + 1}"
-        can = max(st.level + 1, level_for_exp(have, chart))      # banked exp can cover more than one level
-        nxt = exp_needed(can + 1, chart) - have
+        gm = greatermud_for(cfg, st.level, have, chart)         # (it was always the stock table: 1220_simulate)
+        can = max(st.level + 1, level_for_exp(have, chart, gm))  # banked exp can cover more than one level
+        nxt = exp_needed(can + 1, chart, gm) - have
         return f"Level {st.level}, can train to {can}" + (f", {self._short(nxt)} to {can + 1}{eta(nxt)}"
                                                            if nxt > 0 else "")
 
@@ -788,7 +810,11 @@ class RemoteControl:
         #  he said the room he'd 'pro'd a moment before — Miserable went to 3/719, he was in 3/712; party 12-05 22:29)
         shown = float(getattr(st.view, "t", 0) or 0) if st.view else 0.0
         unsure = not st.room and len(st.candidates or []) > 1    # (not sure which of them: it said the first one)
-        if not checked and (unsure or st.room and self.s.world.look_alike(st.room) and not (
+        # (hunt 12-20 party_sim_paradigm: blind through 'jump plank', which drops you anywhere on Crystal Lake — the
+        #  tracker took the map's landing room, and every @where for two minutes said 17/1124, 'exits: unknown'; the
+        #  leader went there four times and gave up. A room we can't see is checked like a look-alike one)
+        cant_see = bool(st.view and st.view.name in ("(dark)", "(blind)"))
+        if not checked and (unsure or st.room and (cant_see or self.s.world.look_alike(st.room)) and not (
                 lc and lc[0] == st.room and time.time() - lc[1] < 20 and lc[1] >= shown)):
             # a room that looks like others: the board's room number first, then answer (Evolution, 2026-10-30,
             # said 8/847 from 8/16 and Revolution went to the wrong courtyard, then walked off without him)
@@ -1364,8 +1390,12 @@ class RemoteControl:
         """Inventory not read yet: type 'i', and answer when it comes back — don't tell them to type i (Dan)."""
         now = time.time()
         self._inv_ask = [q for q in getattr(self, "_inv_ask", []) if now - q[3] < 15]
+        # (remote hunt 12-20, Dimebag 12-19 15:07:53: the leader's three '@have' boat asks in one second sent 'i'
+        #  three times — one listing answers them all)
+        pending = any(now - q[3] < 3 for q in self._inv_ask)
         self._inv_ask.append((s, self._channel, builder, now))
-        self.s.send("i", from_bot=True)
+        if not pending:
+            self.s.send("i", from_bot=True)
         return None
 
     def inv_answer(self):
@@ -1396,23 +1426,27 @@ class RemoteControl:
 
     def _invite_tick(self):
         """An @invite from someone our last room view didn't show: we looked — answer once the room's been seen again
-        (Dan, 12-09: Miserable had just walked in; 'not in my room' came back off the old view)."""
-        w = getattr(self, "_invite_wait", None)
-        if not w:
+        (Dan, 12-09: Miserable had just walked in; 'not in my room' came back off the old view).
+        (remote hunt 12-20: one waiting ask per member — omniv1 12-19 15:36:58, both followers fell through 'go hole'
+        and sent @invite in the same second; the second ask took the first one's place and Tommy got no invite and
+        no answer)"""
+        ws = getattr(self, "_invite_waits", None)
+        if not ws:
             return
         st = self.s.state
-        seen = st.view_seq != w["seq"]
-        if not seen and time.time() - w["t"] < self.INVITE_LOOK_SECS:
-            return
-        self._invite_wait = None
-        prev = self._channel
-        self._channel = w["channel"]
-        try:
-            out = self.c_invite(w["who"], "", looked=True)
-        finally:
-            self._channel = prev
-        if out:
-            self.reply(w["channel"], w["who"], out)
+        for w in list(ws):
+            seen = st.view_seq != w["seq"]
+            if not seen and time.time() - w["t"] < self.INVITE_LOOK_SECS:
+                continue
+            ws.remove(w)
+            prev = self._channel
+            self._channel = w["channel"]
+            try:
+                out = self.c_invite(w["who"], "", looked=True)
+            finally:
+                self._channel = prev
+            if out:
+                self.reply(w["channel"], w["who"], out)
 
     def c_invite(self, s, a, looked=False):
         fl = getattr(getattr(self.s.bot, "x", None), "_following", None)
@@ -1424,9 +1458,11 @@ class RemoteControl:
         if self._here(s) is False:
             if not looked and self.s.telnet.connected:
                 # our view may be old (they've just walked in): look before saying no
-                self._invite_wait = {"who": s, "channel": self._channel, "seq": self.s.state.view_seq,
-                                     "t": time.time()}
-                self.s.send("", from_bot=True)
+                ws = [w for w in getattr(self, "_invite_waits", None) or [] if w["who"].lower() != s.lower()]
+                self._invite_waits = ws + [{"who": s, "channel": self._channel, "seq": self.s.state.view_seq,
+                                            "t": time.time()}]
+                if not ws:
+                    self.s.send("", from_bot=True)     # (one look answers every waiting ask)
                 return None
             # 'invite' only works in the same room (Dan, 2026-10-30: Revolution invited Buddy over and over
             # from rooms away)
@@ -1464,7 +1500,8 @@ class RemoteControl:
         if not m or self.cfg.disallow_remote:
             return
         who = m.group(1)
-        perms = {k.lower(): v for k, v in (self.cfg.remote_players or {}).items()}.get(who.lower())
+        from . import remoteperms
+        perms = remoteperms.perms(self.cfg, who)
         if not perms:
             return
         if self.keep_my_loop(who):
@@ -1589,6 +1626,19 @@ class RemoteControl:
                     return None          # going back for them — not a hold dropped 20 s later as "not in the party"
             except Exception:
                 pass
+        cb = getattr(self.s, "comeback", None)
+        ps_ = getattr(self.s, "partysync", None)
+        if not (a or "").strip() and cb is not None and any(n.lower() == s.lower() for n in (st_.party or {})) and \
+                any(n.lower() == s.lower() for n in (getattr(ps_, "peers", None) or {})) and not cb._here(s):
+            # (hunt 12-20 party_sim_paradigm: Buddy, held a room back, missed 'jump east'; 30 s on its MudPilot said
+            #  it was left behind — a bare '@wait' — and the leader stood holding for it at the landing 45 s ("never
+            #  sent @ok") while Buddy waited for the leader. A MudPilot member's bare @wait from another room is its
+            #  'left behind': go back for it instead of holding. A reason ('@wait (resting)') is still a hold)
+            try:
+                if cb.left_behind(s, "is left behind (sent @wait from another room)", in_party=True):
+                    return None
+            except Exception:
+                pass
         again = s in self.holds
         self.holds[s] = time.time()
         why = (a or "").strip().strip("()").strip()
@@ -1688,8 +1738,15 @@ class RemoteControl:
             if not in_party:
                 f0["no_invite"] = False
             return f"on my way to {key[0]}/{key[1]}"
+        # (remote hunt 12-20, omniv1 12-20 09:15:49: Tommy and Dimebag both sent '@comeback 1/2189' in the same second;
+        #  Dimebag's got "busy working out another route - try again" though that route was to his room too. The
+        #  trip there fetches him as well: Tommy is queued behind him, as for any second member)
+        same_trip = bool(f0) and f0.get("phase") == "going" and tuple(f0.get("room") or ()) == key and \
+            (getattr(b0, "_planning", False) or (b0.walking and getattr(b0, "_goto_target", None) == key))
         cb._ask_where(s, ask=False)
         cb.fetch.update(phase="going", room=key, no_invite=in_party)   # there: invite them (unless still partied)
+        if same_trip:
+            return f"on my way to {key[0]}/{key[1]}"
         if cb.meet_outside_toll(cb.fetch, key):
             # (Dan, 2026-11-17: 4 × 8 runic into the Training Hall) — not ignored: met outside the toll instead
             st_ = cb.fetch.get("room") if cb.fetch else None
@@ -1765,7 +1822,8 @@ class RemoteControl:
             return "@goto requires a destination"
         self.s.bot._called_off = None                     # asked for by name: a called-off comeback doesn't block it
         w = self.s.world
-        m = re.fullmatch(r"\s*(?:map\s*)?(\d{1,3})\s*(?:/|,|\s|\s*room\s*)\s*(\d{1,5})\s*", a, re.I)
+        # ('12-2085' too, as the Goto window takes it — the list shows rooms as 'Name-12 2085': bug hunt 12-20)
+        m = re.fullmatch(r"\s*(?:map\s*)?(\d{1,3})\s*(?:/|,|-|\s|\s*room\s*)\s*(\d{1,5})\s*", a, re.I)
         if m:
             # a map and room number: '@goto 17 1626', '17,1626', 'map 17 room 1626' (Dan, 2026-10-30) — not only 17/1626
             key = (int(m.group(1)), int(m.group(2)))
@@ -1783,10 +1841,22 @@ class RemoteControl:
             named = [(n, tuple(k)) for _g, n, k in self.s.known_rooms()]
         except Exception:
             pass
-        named += [(n, tuple(k)) for _g, n, k in (w.places() if hasattr(w, "places") else [])]
-        clean = lambda n: re.sub(r"[\s\-+]*\d{1,3}[ /]\d{1,5}\s*$", "", re.sub(r"\s+", " ", (n or "").lower())).strip()
-        exact = [(n, k) for n, k in named if clean(n) == q and w.room(k)]
-        part = exact or [(n, k) for n, k in named if q in clean(n) and w.room(k)]
+        try:
+            rn = self.s.places()["renamed"]               # a shop / NPC you renamed in Goto goes by your name here too
+        except Exception:
+            rn = {}
+        named += [(rn.get(f"{k[0]}/{k[1]}", n), tuple(k)) for _g, n, k in (w.places() if hasattr(w, "places") else [])]
+        # punctuation doesn't count: '@goto alba river confluence' is 'Alba River, Confluence', 'tree house aldreth'
+        # 'Tree House (Aldreth)' (bug hunt 12-20: 1,063 of the 1,658 Rooms.md names had a comma / brackets / dash
+        # nobody types in a tell, and each said "no match")
+        flat = lambda n: re.sub(r"\s+", " ", re.sub(r"[^\w\s]+", " ", n)).strip()
+        fq = flat(q)
+        raw = lambda n: re.sub(r"[\s\-+]*\d{1,3}[ /]\d{1,5}\s*$", "", re.sub(r"\s+", " ", (n or "").lower())).strip()
+        clean = lambda n: flat(raw(n))
+        # (typed with its punctuation, it's that one: 'Lagoon, Reef, Pool' 16/2633 isn't 'Lagoon, Reef - Pool' 16/2635)
+        exact = [(n, k) for n, k in named if raw(n) == q and w.room(k)] or \
+            ([(n, k) for n, k in named if clean(n) == fq and w.room(k)] if fq else [])
+        part = exact or ([(n, k) for n, k in named if fq in clean(n) and w.room(k)] if fq else [])
         mon = self._monster_hits(w, q) if len(q) >= 3 else []
         if mon:
             # a monster's exact name goes to the monster, not to a place named after it (Dan, 12-13: '@goto
@@ -2063,6 +2133,15 @@ class RemoteControl:
             b.drop_parked()                       # a Go to still being worked out / waiting on 'i' never sets off
             if parked:
                 return "stopped (the trip hadn't set off yet)"
+            other = (getattr(b, "stop_note", "") or "").lower() != f"{s}'s @stop".lower()
+            member = any(n.split()[0].lower() == s.lower() for n in (self.s.state.party or {}) if n.split())
+            if getattr(b, "resume", None) and other and member:
+                # (remote hunt 12-20: a follower restarting for an update sends '@stop' by itself. Two followers
+                #  updating together (omniv1 12-18 12:02:58 Tommy, 12:03:04 Dimebag), or one after you'd pressed Stop
+                #  (12-19 12:43:24), wiped Rego: back from the update, their @rego walked 1 room and the loop was
+                #  gone. Another party member's @stop is them stepping away, not "forget the trip")
+                self.s.log(f"{s} sent @stop — already stopped; Rego kept")
+                return "already @stopped"
             if getattr(b, "resume", None):
                 # 0.8.185: already stopped — a second @stop wipes what Rego would carry on with (Dan, 2026-11-12:
                 # PVEREV kept an old 'Rego carries on to 13/825' on the Pirate Galleon through two restarts)

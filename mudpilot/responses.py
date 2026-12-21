@@ -91,7 +91,8 @@ class Responses:
     def team(self) -> set:
         names = {n.lower() for n in self.s.state.party}
         names |= {k for k, p in self.s.players.data.items() if p.get("relationship") == "Friend"}
-        names |= {n.lower() for n in (self.cfg.remote_players or {})}
+        from . import remoteperms
+        names |= {n.lower() for n, v in remoteperms.eff(self.cfg).items() if v}
         names |= {n.lower() for n in (self.cfg.pvp_friends or [])}
         return names
 

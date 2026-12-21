@@ -312,6 +312,9 @@ class GameData(ttk.Frame):
         for txt, fn in (("New…", lambda: self.p_edit(new=True)), ("Modify…", self.p_edit), ("Remove", self.p_remove),
                         ("Look now", self.p_look), ("@ all on/off", self.p_all_remote)):
             ttk.Button(side, text=txt, command=fn, width=12).pack(pady=2)
+        # (Dan, 12-20) @ commands go to all my characters on this BBS unless this is ticked
+        self.p_this_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(side, text="@ just this\ncharacter", variable=self.p_this_only).pack(anchor="w", pady=(6, 0))
         ttk.Label(f, text="Friends never trigger a hang-up. Enemies cause a hang-up when seen (PvP tab). "
                           "Players in shadow form show no gear; MudPilot still waits the full interval before looking again.",
                   style="Muted.TLabel", wraplength=760).pack(anchor="w")
@@ -351,22 +354,27 @@ class GameData(ttk.Frame):
         if not p:
             return
         from .remote import CATEGORIES
+        from . import remoteperms
         st = self.s.settings
-        rp = dict(st.remote_players or {})
-        key = next((k for k in rp if k.lower() == p["name"].lower()), p["name"])
-        if set(rp.get(key) or []) >= set(CATEGORIES):
-            if not messagebox.askyesno("Remote control", f"Take away all of {p['name']}'s @ commands?", parent=self):
+        only = bool(getattr(self, "p_this_only", None) and self.p_this_only.get())
+        where = "this character" if only else "all my characters on this BBS"
+        if set(remoteperms.perms(st, p["name"])) >= set(CATEGORIES):
+            if not messagebox.askyesno("Remote control", f"Take away all of {p['name']}'s @ commands ({where})?",
+                                       parent=self):
                 return
-            rp.pop(key, None)
+            remoteperms.grant(st, p["name"], [], only)
         else:
             if not messagebox.askyesno(
-                    "Remote control", f"Give {p['name']} every @ command — including @do (type anything as you), "
-                    "hang up / relog and divert telepaths?", parent=self):
+                    "Remote control", f"Give {p['name']} every @ command for {where} — including @do (type anything "
+                    "as you), hang up / relog and divert telepaths?", parent=self):
                 return
-            rp[key] = list(CATEGORIES)
-        st.remote_players = rp
-        st.save()
-        self.app.add_log(f"Remote control: {p['name']} — " + ("all @ commands" if rp.get(key) else "none"))
+            remoteperms.grant(st, p["name"], list(CATEGORIES), only)
+        got = remoteperms.perms(st, p["name"])
+        self.app.add_log(f"Remote control: {p['name']} — " + ("all @ commands" if got else "none") + f" ({where})")
+        try:
+            self.app.refresh_remote()
+        except Exception:
+            pass
         self.p_fill()
 
     def p_look(self):
@@ -1430,7 +1438,8 @@ class MonsterSpellDialog:
 def remote_label(settings, name) -> str:
     """The Players list's @ column: 'all', '3/9', or blank."""
     from .remote import CATEGORIES
-    perms = next((v for k, v in (settings.remote_players or {}).items() if k.lower() == name.lower()), None) or []
+    from . import remoteperms
+    perms = remoteperms.perms(settings, name)
     have = len(set(perms) & set(CATEGORIES))
     return "all" if have == len(CATEGORIES) else (f"{have}/{len(CATEGORIES)}" if have else "")
 
@@ -1500,7 +1509,9 @@ class PlayerDialog:
         if not p.get("wearing"):
             lb.insert("end", "(nothing seen yet — or shadow form)")
         from .remote import CATEGORIES
-        perms = set((app.s.settings.remote_players or {}).get(p["name"], []))
+        from . import remoteperms
+        perms = set(remoteperms.perms(app.s.settings, p["name"]))
+        p_only = tk.BooleanVar(value=remoteperms.source(app.s.settings, p["name"]) == "char")
         pv = {}
         for j, (cat, label) in enumerate(CATEGORIES.items() if isinstance(CATEGORIES, dict) else [(c, c) for c in CATEGORIES]):
             pv[cat] = tk.BooleanVar(value=cat in perms)
@@ -1512,6 +1523,8 @@ class PlayerDialog:
             for b in pv.values():
                 b.set(on)
         ttk.Button(mid, text="All / None", command=all_none).grid(row=len(pv) // 2 + 1, column=0, sticky="w", pady=(4, 0))
+        ttk.Checkbutton(mid, text="Just this character (else all my characters on this BBS)", variable=p_only).grid(
+            row=len(pv) // 2 + 2, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         def ok():
             for k in ("surname", "class", "race", "gang", "notes"):
@@ -1523,12 +1536,12 @@ class PlayerDialog:
             p["invite_if_seen"], p["join_if_invited"], p["dont_heal"] = inv.get(), joi.get(), nheal.get()
             st = app.s.settings
             chosen = [c for c, b in pv.items() if b.get()]
-            rp = dict(st.remote_players or {})
-            if chosen:
-                rp[p["name"]] = chosen
-            else:
-                rp.pop(p["name"], None)
-            st.remote_players = rp
+            if set(chosen) != perms or p_only.get() != (remoteperms.source(st, p["name"]) == "char"):
+                remoteperms.grant(st, p["name"], chosen, p_only.get())
+                try:
+                    app.refresh_remote()
+                except Exception:
+                    pass
             st.save()
             d.destroy()
         b = ttk.Frame(fr)

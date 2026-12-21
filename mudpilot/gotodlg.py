@@ -52,6 +52,12 @@ def loop_entries(s):
     yield "Golden Spire", "Peruse books (Secret Library, 12/2248)", ("routine", "peruse")
 
 
+def flat_name(s) -> str:
+    """A name without its punctuation, for searching: 'alba river confluence' finds 'Alba River, Confluence',
+    'tree house aldreth' 'Tree House (Aldreth)' (bug hunt 12-20)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]+", " ", (s or "").lower())).strip()
+
+
 def loop_matches(q, grp, label, item) -> bool:
     if not q:
         return True
@@ -290,6 +296,9 @@ class Picker(tk.Toplevel):
     def _rename(self, iid, key):
         from tkinter import simpledialog
         cur = self.tree.item(iid, "text").strip()
+        # (bug hunt 12-20: a Distances row offered '12 steps · Bank-1 297', a Room number row '1/297  Bank')
+        cur = re.sub(r"^(?:\d+ steps|no way) · ", "", cur)
+        cur = re.sub(rf"^{key[0]}/{key[1]}\s+", "", cur)
         cur = cur.rsplit(f"-{key[0]} {key[1]}", 1)[0]
         nm = simpledialog.askstring("Rename", f"Name for {key[0]}/{key[1]}:", initialvalue=cur, parent=self)
         if nm and nm.strip():
@@ -336,8 +345,11 @@ class Picker(tk.Toplevel):
         self._items = {}
         groups = {}
         n = 0
+        fq = flat_name(q)
         for grp, label, item in sorted(self._entries(), key=lambda x: (x[0].lower(), x[1].lower())):
-            if self.mode == "goto" and q and q not in label.lower() and q not in grp.lower() or                     self.mode != "goto" and not loop_matches(q, grp, label, item):
+            if self.mode == "goto" and q and q not in label.lower() and q not in grp.lower() and \
+                    not (fq and fq in flat_name(label)) or \
+                    self.mode != "goto" and not loop_matches(q, grp, label, item):
                 continue
             gid = groups.get(grp)
             if gid is None:

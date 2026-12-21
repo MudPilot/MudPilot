@@ -146,7 +146,7 @@ class Comeback:
         if not (b.walking or b.path or f):
             return False
         if f:
-            self.missing.setdefault(name, {"t": time.time(), "why": "left behind"})
+            self.missing.setdefault(name, {"t": time.time(), "why": "left behind", "in_party": partied})
             q = self.__dict__.setdefault("queued", [])
             if name not in q:
                 q.append(name)
@@ -410,7 +410,12 @@ class Comeback:
         m = DISC_RE.match(t)
         if m and self._training(m.group(1)):
             return                                   # gone to train (auto-train's trip invites them back)
-        if m and self.leading() and m.group(1) in self.s.state.party and m.group(1).lower() != me:
+        pu_ = (getattr(self, "_portal_unfollow", None) or {}).get((m.group(1) if m else "").lower(), 0)
+        if m and (self.leading() and m.group(1) in self.s.state.party or time.time() - pu_ < 15) and \
+                m.group(1).lower() != me:
+            # (hunt 12-20 party_sim_paradigm: Buddy's line dropped a second after 'go hole'. His "is no longer
+            #  following you" was taken for the portal's, so he wasn't in the party by his "just disconnected!!!" —
+            #  never noted, never invited back when he came in; he asked @comeback for 4 minutes one room away)
             self.missing[m.group(1)] = {"t": time.time(), "why": "dropped"}
             self.s.log(f"Comeback: {m.group(1)} dropped — waiting here for them "
                        f"(up to {self.cfg.comeback_wait_mins} min)")
@@ -449,6 +454,9 @@ class Comeback:
                 time.time() - self.missing[m.group(1)]["t"] < 5:
             return                                   # (their line dropped a moment ago: waiting for them, not searching)
         if m and self.s.bot.portal_cmd_just_sent():
+            # through a portal: the bot is getting them through (@do). Noted, so a "just disconnected!!!" right after
+            # still counts as a member dropping (hunt 12-20 party_sim_paradigm, below)
+            self.__dict__.setdefault("_portal_unfollow", {})[m.group(1).lower()] = time.time()
             return                                   # through a portal: the bot is getting them through (@do)
         if m and self._training(m.group(1)):
             return                                   # training dropped them from the party: the trip re-invites
@@ -645,7 +653,9 @@ class Comeback:
             # after our room shows). Left 'going', the walk carried on, and the first time we saw them it stopped
             # the loop 'Found Revolution on the way' and started it again (bug hunt 12-06: party 12-05 08:35, 18 of
             # 37 'hasn't been with us' in Sneak by)
-            self.__dict__.setdefault("last_seen", {})[f["name"].lower()] = (room, time.time())
+            t_ = time.time()
+            self.__dict__.setdefault("last_seen", {})[f["name"].lower()] = (room, t_)
+            self.__dict__.setdefault("_where_here", {})[f["name"].lower()] = t_   # (see _scattered)
             self.s.log(f"Comeback: {f['name']} is here with us ({room[0]}/{room[1]}) — carrying on")
             self._finish()
             return True
@@ -957,9 +967,13 @@ class Comeback:
             if moved < 3 and now - ls[1] < 2 * secs:
                 continue                             # only a step or two ahead: they're catching up
             done = self.__dict__.setdefault("_scatter_asked", {})
-            if now - done.get(n.lower(), 0) < 120 and ls[1] <= done.get(n.lower(), 0):
+            wh = (getattr(self, "_where_here", None) or {}).get(n.lower())
+            if now - done.get(n.lower(), 0) < 120 and (ls[1] <= done.get(n.lower(), 0) or ls[1] == wh):
                 continue                             # (asked lately and not seen since — but found and left behind
-                                                     #  again, it's a new ask: hunt 12-20 party_sim_stock, a 2-min split)
+                                                     #  again, it's a new ask: hunt 12-20 party_sim_stock, a 2-min split.
+                                                     #  Their own @where answer "here with us" isn't seeing them: in the
+                                                     #  dark / with a sneaking member that re-asked every 30 s and the
+                                                     #  fetch stopped the Go to — sim_regress 12-20)
             done[n.lower()] = now
             return n
         return None
@@ -1217,8 +1231,12 @@ class Comeback:
         q = self.__dict__.setdefault("queued", [])
         while q:
             n = q.pop(0)
-            if n in self.missing and not any(p.lower() == n.lower() and (rec or {}).get("t", 0) > self.missing[n]["t"]
-                                             for p, rec in (self.s.state.party or {}).items()):
+            # (review 12-20: a member who never left the party — didn't follow a walk-through exit, left behind with a
+            #  bare @wait — is listed by every 'par'; that isn't them coming back. Queued behind another fetch, the
+            #  first 'par' dropped them from the queue and nobody went for them)
+            if n in self.missing and (self.missing[n].get("in_party") or not any(
+                    p.lower() == n.lower() and (rec or {}).get("t", 0) > self.missing[n]["t"]
+                    for p, rec in (self.s.state.party or {}).items())):
                 return n
         return None
 
@@ -1236,8 +1254,11 @@ class Comeback:
             nxt = self._next_queued()
             if nxt:
                 self.s.log(f"Comeback: {f['name']} is back — now fetching {nxt}")
+                in_p = (self.missing.get(nxt) or {}).get("in_party")
                 self._ask_where(nxt)
                 self.fetch["back"] = f.get("back")       # (and afterwards, on to where we were going)
+                if in_p and any(p.lower() == nxt.lower() for p in (self.s.state.party or {})):
+                    self.fetch["no_invite"] = True       # still in the party: walk to them, no invite
                 return
             back = f.get("back")
             if back and back[0] == "goto" and not self.s.state.dead:

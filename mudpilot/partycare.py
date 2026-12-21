@@ -101,19 +101,40 @@ class PartyCare:
     def on_par(self):
         """A fresh 'par': poison comes and goes with the P flag."""
         now = time.time()
-        self._tries = {k: v for k, v in self._tries.items() if k[1] != "poison"}
         for name, info in (self.st.party or {}).items():
             if name.lower() == (self.x.me() or ""):
+                self._my_par_flags(info, now)
                 continue
             flags = (info.get("flags") or "").upper()
             c = self.cond.setdefault(name, {})
             if "P" in flags:
                 c.setdefault("poison", now)
+                if now - self._tried.get((name, "poison"), 0) > 60:
+                    self._tries.pop((name, "poison"), None)     # a minute on: try again
             else:
                 c.pop("poison", None)
+                # (hunt 12-20 messages_cures: every 'par' wiped the 3-cast cap, so a poison the cure didn't take
+                #  was cast at every 6 s for as long as the 'P' stayed. A clean 'par' is the new bout)
+                self._tries.pop((name, "poison"), None)
         for name in list(self.cond):
             if not self._member(name):
                 self.cond.pop(name, None)
+
+    def _my_par_flags(self, info, now):
+        """Our own row's 'P' is our poison too (hunt 12-20 messages_cures, Stock 12-19 12:46: the blow-dart trap
+        poisoned Dimebag — "Blow darts shoot out from the walls, piercing you!" never says 'poisoned' — and with
+        cure poison set it cured Hog and Tommy and stayed poisoned itself for ~3 minutes, HP 100% → 82%)."""
+        cfg, a = self.cfg, self.x.ailments
+        if "P" in (info.get("flags") or "").upper():
+            if (cfg.cure_poison_cmd or "").strip() and not cfg.ignore_poison and "poison" not in a and \
+                    now - getattr(self.x, "_cure_gave_up", {}).get("poison", 0) > 60:
+                a["poison"] = now                   # (3 casts that don't take: a minute before 'par' starts it again)
+                self._par_poison = now
+                self.x.b.log("Poisoned (party list)")
+        elif getattr(self, "_par_poison", 0):
+            if a.get("poison") == self._par_poison:
+                a.pop("poison", None)               # cleared: the 'P' is gone
+            self._par_poison = 0
 
     def conditions(self, name) -> list:
         """What's wrong with a member right now (for the Party window)."""
@@ -179,6 +200,12 @@ class PartyCare:
     def tick(self) -> bool:
         """Cure a party member who needs it. True = sent something."""
         cfg = self.cfg
+        kt = self.x.ailments.get("knocked")
+        if kt and time.time() - kt > 60:
+            # (hunt 12-20 messages_cures: a missed "You get back on your feet" kept 'knocked' — and with it every later
+            #  @held / @ok of ours — until a death or a reconnect. Nobody lies flat a minute; walking waits 30 s)
+            self.x.ailments.pop("knocked", None)
+            self.report_mine("knocked", False)
         ow = getattr(self, "_held_ok_owed", 0)
         if ow and self.st.party:
             # up again while the party was split (Revolution 12-06: knocked down, the party broke, up 10 s later —
@@ -187,9 +214,10 @@ class PartyCare:
             if time.time() - ow < 60 and not (self._reported & {"held", "knocked"}):
                 self.x.send("@ok")
                 self.x.b.log("Told the party: @ok")
+        if self.st.party:
+            self._sync()                            # (our own 'P' too — even with party cures off)
         if not getattr(cfg, "party_cures", True) or not self.st.party:
             return False
-        self._sync()
         now = time.time()
         for name, conds in list(self.cond.items()):
             if not self._member(name):

@@ -62,6 +62,9 @@ NOT_BLESS_RE = re.compile(r"follow|party|\bgroup\b|no longer (?:hidden|sneaking|
                           r"you (?:stop|are no longer) (?:resting|meditating|sneaking|hiding)|^-- ", re.I)
 # a hit is never a wear-off: "A fire elemental appears and scorches X for 300 damage, then vanishes!"
 DAMAGE_RE = re.compile(r"\bfor \d+ damage\b", re.I)
+# a cure cast on someone: "You cast cure poison on Hog!", "Evolution casts cure poison on Buddy!"
+CURE_ON_RE = re.compile(r"^(?:You|[A-Z][A-Za-z'-]+) casts? (?:cure \w+(?: \w+)?|freedom|remove curse) (?:on|upon) "
+                        r"([A-Za-z'-]+)", re.I)
 CAST_NOISE_RE = re.compile(r"^(?:you cast|you attempt|you don't have|you can't|huh\?|\[hp=|obvious exits|also here|you notice)", re.I)
 PICKUP_RE = re.compile(r"^You picked up (\d+) (.+?)\.?$", re.I)
 BASH_RE = re.compile(r"^([A-Z][a-z]+) (?:bashes|smashes|tries to bash|throws (?:him|her)self against) (?:the |a )?(?:\w+ )?"
@@ -248,6 +251,16 @@ class Extras:
             return False
         if now - pw["t"] < 1.0 or not st.view or (pw["room"] and st.room and st.room != pw["room"]):
             return False
+        # the party broke because the leader left the game, or because we joined someone else's party — nobody went
+        # through anything (live 12-20 13:25: Dimebag logged off for the 0.8.299 update, "You are no longer following
+        # Dimebag" came next, and Tommy typed the room's only command, 'disarm trap sw': spikes, 97 HP; 12-13/14/17
+        # the same on leader update restarts; 12-18 Buddy joining another party 'followed' with 'buy 0 raft' 4 times)
+        gone = getattr(self, "_leader_gone_since", 0) and \
+            (getattr(self, "_followed", None) or "").lower() == pw["leader"].lower()
+        fl = getattr(self, "_following", None)
+        if gone or (fl and fl.lower() != pw["leader"].lower()):
+            self._portal_watch = None
+            return False
         if any(pw["leader"].lower() == p.split()[0].strip(".,*").lower() for p in (st.view.players or []) if p):
             return False                              # still here — it was a plain disband
         r = self.b.s.world.room(st.room) if st.room else None
@@ -414,6 +427,11 @@ class Extras:
             self.b.log(f"{md.group(1)} dropped — aiding")
             self.send(f"aid {md.group(1)}")
         talk = bool(CHAT_LINE_RE.match(t))     # "Bob gossips: you are poisoned lol" isn't your poison
+        mc = CURE_ON_RE.match(t)
+        if mc and mc.group(1).lower() not in ("you", "yourself", self.me()):
+            # (hunt 12-20 messages_cures: "You cast cure poison on Hog!" matched poison's 'cured' line and cleared OUR
+            #  poison — a cure on someone else says nothing about us)
+            talk = True
         for name, (on, off) in (() if talk else STATUS_RES.items()):
             if off.search(t):
                 if self.ailments.pop(name, None):
@@ -457,8 +475,18 @@ class Extras:
             if off and off in low:
                 self._bless_active.pop(key, None)
         if WEAR_OFF_RE.search(t) and not CAST_NOISE_RE.search(t) and not DAMAGE_RE.search(t) and \
-                not NOT_BLESS_RE.search(t):
+                not NOT_BLESS_RE.search(t) and not talk:
             self._learn_off(t)
+        gx = getattr(self, "_off_guess", None)
+        if gx and now - gx[2] < 3 and re.match(r"^You gain [\d,]+ experience", t):
+            # (hunt 12-20 messages_cures: Tommy 12-11 learned "The spirit gasps loudly, sighs, and disappears." as way
+            #  of the tiger's wear-off — a monster's death line, the kill's experience right after it)
+            b_, line_ = gx[0], gx[1]
+            if b_.get("off_msg") == line_ and b_.get("off_msg_learned"):
+                b_["off_msg"] = ""
+                b_.pop("off_msg_learned", None)
+                self.b.log(f"'{b_.get('name') or b_.get('cast')}': \"{line_}\" was a death line, not its wear-off — forgotten")
+            self._off_guess = None
         mo = re.match(r"^(\w+) picks up (?:an? |the |some )?(.+?)\.?$", t)
         if mo and mo.group(1) in (st.party or {}) and not coin_kind_(mo.group(2)):
             # 0.8.200 (Dan): a member picked up what was too heavy for us — an Auto-stash item goes in our stash
@@ -582,8 +610,16 @@ class Extras:
                 cands.append(b)
         if len(cands) == 1:
             b = cands[0]
+            if not named:
+                v = self.st.view
+                nouns = {(n or "").split()[-1].lower() for n, _r in (getattr(v, "monsters", None) or []) if (n or "").split()}
+                nouns |= {(getattr(self.b, "_cast_target", None) or "").split()[-1:][0].lower()} \
+                    if (getattr(self.b, "_cast_target", None) or "").split() else set()
+                if any(len(w) > 2 and re.search(rf"\b{re.escape(w)}\b", low) for w in nouns):
+                    return                          # a monster in the room is doing it ("The spirit … disappears.")
             b["off_msg"] = line
             b["off_msg_learned"] = True
+            self._off_guess = (b, line, now) if not named else None
             self.b._buff_off[b.get("cast", "")] = True
             self._bless_active.pop(b.get("cast", ""), None)
             self.b.log(f"Learned how '{b.get('name') or b.get('cast')}' wears off: \"{line}\"")
@@ -811,6 +847,7 @@ class Extras:
                 if n >= 3:
                     self.ailments.pop(name, None)
                     tries.pop(name, None)
+                    self._cure_gave_up = {**getattr(self, "_cure_gave_up", {}), name: time.time()}   # (care: 'par' P)
                     self.care.report_mine(name, False)
                     self.b.log(f"Cured {name}? No 'cured' line after 3 tries — going on as if it's gone")
                     continue
@@ -1565,7 +1602,8 @@ class Extras:
                 return True
         except Exception:
             pass
-        friends = {str(x).lower() for x in (cfg.pvp_friends or [])} | {str(x).lower() for x in (cfg.remote_players or {})}
+        from . import remoteperms
+        friends = {str(x).lower() for x in (cfg.pvp_friends or [])} | {str(x).lower() for x, v in remoteperms.eff(cfg).items() if v}
         try:
             if self.b.s.players.relationship(name) == "Friend":
                 return True                  # marked Friend in Game Data → Players: whatever they were before

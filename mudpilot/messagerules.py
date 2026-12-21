@@ -191,7 +191,7 @@ class MessageRules:
         if "held" in self.conditions:
             self.confirm_held(t)
         for cond, c in list(self.conditions.items()):
-            if c.get("end_rx") and c["end_rx"].search(t):
+            if any(rx.search(t) for rx in c.get("ends") or ([c["end_rx"]] if c.get("end_rx") else [])):
                 self._clear(cond, "wore off")
                 if not chat and getattr(self.s, "spellclock", None) is not None:
                     self.s.spellclock.note()        # a curse/condition wore off: a spell round went off
@@ -237,9 +237,20 @@ class MessageRules:
                     # (0.8.225, #29: a tentative hold you can't act on — once every 10 minutes, ~5,700 lines a day)
                     s.log(f"Messages: {cond.replace('_', ' ')} ({name})" + (
                         " — walking on (it only stops if a move fails, e.g. too heavy to move)" if tentative else ""))
-                self.conditions[cond] = {"since": now, "rule": name, "end_rx": end_rx, "tentative": tentative,
+                # every rule behind it keeps its end line (hunt 12-20 messages_cures: violet fluid blinded Dimebag, the
+                #  look after it — "You are blind." — is the shipped 'blind' rule, whose end "You can see again" then
+                #  stood in for "The violet fluid covering you dries up.": blind 2 more minutes, Stock 12-19 ×3)
+                old = self.conditions.get(cond) or {}
+                ends = [rx for rx in (old.get("ends") or ([old["end_rx"]] if old.get("end_rx") else []))
+                        if rx is not end_rx] + ([end_rx] if end_rx else [])
+                if old and not old.get("tentative"):
+                    tentative = False               # (a shipped guess doesn't turn a real hold back into a guess)
+                self.conditions[cond] = {"since": now, "rule": name, "end_rx": end_rx, "ends": ends[-6:],
+                                         "tentative": tentative,
                                          "start": (r.get("start") or "").strip().lower().rstrip("!. "),
-                                         "rule_own": None if r.get("bundled") else True}
+                                         "rule_own": None if r.get("bundled") and not old.get("rule_own") else True}
+                if old.get("confirmed"):
+                    self.conditions[cond]["confirmed"] = old["confirmed"]
                 ail = AILMENT.get(cond)
                 if ail and not tentative:
                     b.x.ailments.setdefault(ail, now)
@@ -321,6 +332,11 @@ class MessageRules:
                     pass
         if c and not (c.get("tentative") and not self.s.bot.ready(f"msg_tent_gone_{cond}", 600)):
             self.s.log(f"Messages: {cond.replace('_', ' ')} gone ({why})")   # (0.8.225: throttled like its start line)
+        v_ = self.s.state.view
+        if c and ail == "blind" and v_ is not None and v_.name == "(blind)":
+            # (hunt 12-20 party_sim_paradigm: blindness wore off and nothing looked — the room stayed '(blind)', where
+            #  it guessed we were, until something else showed it; a follower answered @where from that guess)
+            self.s.send("", from_bot=True)
 
     def holding_walk(self) -> str | None:
         """Can't walk right now: held (can't move), or waiting for something to wear off (mode 2)."""

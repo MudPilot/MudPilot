@@ -308,7 +308,9 @@ class MonsterAttackSim:
         HIT_CAP = max(0, self.HIT_CAP)
         DODGE_SOFT = max(0, self.DODGE_SOFTCAP)
         DODGE_CAP = max(0, self.DODGE_CAP)
-        ac_pe = self.user_ac + self.user_prot_evil
+        # protection from evil only counts against an evil monster (bug hunt 1220_simulate: mob_is_evil was worked out
+        # in populate() and never used — a paladin's Prev was added to his AC against guards and neutral animals too)
+        ac_pe = self.user_ac + (self.user_prot_evil if self.mob_is_evil else 0)
         dodge, dr, mr, am = self.user_dodge, self.user_dr, self.user_mr, self.user_antimagic
         typ, chance, energy = self.atk_type, self.atk_chance, self.atk_energy
         succ_base, dur = self.atk_success, self.atk_duration
@@ -617,7 +619,7 @@ def populate(sim: MonsterAttackSim, ad: dict, greatermud: bool = False) -> None:
     ib = ad.get("item_bonus") or {}
     dmg_bonus = int(ib.get("dmg_gmud" if greatermud else "dmg", 0))
     acc_bonus = int(ib.get("acc_gmud" if greatermud else "acc", 0))
-    sim.mob_is_evil = ad.get("align") in (1, 2, 5, 6)
+    sim.mob_is_evil = ad.get("align") in (1, 2, 5, 6) if ad.get("align") is not None else True   # (not known: evil)
 
     for x, a in enumerate((ad.get("att") or [])[:5]):
         t = int(a.get("type") or 0)

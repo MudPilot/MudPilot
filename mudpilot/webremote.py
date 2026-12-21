@@ -897,10 +897,14 @@ class WebRemote:
             known = s.known_rooms()
         except Exception:
             known = []
+        import re as _re
+        flat = lambda t: _re.sub(r"\s+", " ", _re.sub(r"[^\w\s]+", " ", (t or "").lower())).strip()
+        fq = flat(q)                      # (punctuation doesn't count, as in Goto — bug hunt 12-20)
         for area, name, key in known:
             if not key or tuple(key) in seen:
                 continue
-            if q and q not in (name or "").lower() and q not in (area or "").lower() and q != f"{key[0]}/{key[1]}":
+            if q and q not in (name or "").lower() and q not in (area or "").lower() and q != f"{key[0]}/{key[1]}" \
+                    and not (fq and fq in flat(name)):
                 continue
             seen.add(tuple(key))
             rooms.append({"k": f"{key[0]}/{key[1]}", "n": name, "a": area or ""})

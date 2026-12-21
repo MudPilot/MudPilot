@@ -2,6 +2,82 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.301
+- **One saved BBS for all your characters:** New character… asks which saved BBS it plays on and fills in the address,
+  port, BBS menus and that BBS's map, Game Data and Players. Settings → BBS → "Use the saved BBS" keeps one copy for
+  every character on that BBS (an edit reaches all of them; realm and character picks stay per character). Switching
+  BBS now drops the old BBS's menu answers. @ commands you give a player now go to all your characters on that BBS,
+  with a "Just this character" box and a button to share a character's existing list. Nobody listed still gets nothing.
+- **Shield with the backstab weapon** (Settings → Combat): wear a shield with a one-handed backstab weapon; after the
+  backstab, landed or not, the shield comes off and your normal (e.g. two-handed smash) weapon goes back on.
+- *Good to know:* existing characters keep their own copy until you tick "Use the saved BBS". If a character has the
+  wrong BBS's port or menu answers, pick the right BBS in Settings → BBS and tick the box.
+- **Light with no light command:** the toolbar's Light switch now readies a torch or lantern you carry when no light
+  command is set (before, nothing lit).
+
+Party staying together:
+- **When the leader logs off** (for an update, say), a follower no longer types the room's only command (it set off a
+  spike trap). A real portal step is still followed.
+- **A member who wasn't with us** no longer teaches the leader to '@party' a walk-through exit; the leader fetches
+  them instead. Two members who miss a portal are both fetched, and a member being fetched isn't waited on at the
+  portal.
+- **A MudPilot member's @wait from another room** now makes the leader go back for them, instead of a hold that could
+  leave both waiting.
+- **A line drop just after a portal** is noted, so the member is found again.
+- **@where while blind or in the dark** asks the board first, and looks again when blindness wears off (it gave the
+  wrong room for minutes).
+- **A member the leader can't see** (dark room, blind, sneaking) who answers @where "here with us" is asked again
+  every 2 minutes, not every 30 s: each ask stopped the Go to, and in dark rooms the party could stand still for good
+  (new in 0.8.300).
+- **A long chat line no longer swallows the next game line** that comes in later (a long @where answer hid a
+  room look, and the leader placed itself in the wrong room).
+- **A follower's restart no longer wipes the leader's Rego** (each restart sends the leader @stop; two followers
+  updating together lost the loop). The same member twice, or someone outside the party, still clears it.
+- **Two @invites or @comebacks in the same second** both get answered (one was lost, or told "busy").
+- **A say aimed at someone else** ("X says (to Sam) …") is no longer acted on by every MudPilot in the room.
+- **Several @have asks at once** send one 'i'; answers keep their spacing ("3.7 hours - made…").
+- A second member left behind at a walk-through exit is fetched too.
+
+Cures and messages:
+- **Your own poison** is cured when only 'par' shows it (a blow-dart trap left a healer poisoned for nearly 3 minutes).
+  After 3 casts that don't take, it waits a minute.
+- **Casting a cure on someone else** no longer clears your own poison; a member's cure that doesn't take isn't recast
+  every 6 seconds forever.
+- **Blindness from violet fluid** ends when it dries up (it stayed on 2 minutes).
+- **A real hold stays real** when a guessed hold line fires during it; a missed "back on your feet" clears after 60 s.
+- **A monster's death line is never learned as a bless wearing off** (and chat is never learned).
+
+Pathing:
+- **Go to no longer locks you out of an area after a restart:** when a hidden exit was searched for 20 times without
+  luck, MudPilot treats it as a wall for a day and remembers that across restarts. If that exit turned out to be the
+  only way in (the catacombs to the necromancer), the wall was dropped for the rest of the session but came back on
+  the next restart, so every Go to there said "no way into that area at all". Now it's forgotten for good, and a Go to
+  whose only way is such an exit tries it again.
+- **Teleports aren't learned as exits:** a heal or rest sent before a `sys goto` landed was saved as a "way" to the
+  temple. Saved bad ones are dropped.
+- **Ways out that need an item** (a rope to climb out of Pit Bottom) get the item first instead of refusing the Go to.
+- **An exit skipped for lack of its item** opens again once you have it.
+
+Goto list:
+- **@goto by name works without the punctuation** ("@goto alba river confluence" used to say "no match" for about
+  1,000 Rooms.md names); same for the Goto window, Map search and the phone's room picker. `@goto 17-1626` works.
+- **Renamed shops and NPCs** can be reached by their new name; Rename… works on search hits too.
+- **One bad row in the Goto places file** no longer stops the whole list from opening.
+
+MegaMUD files:
+- **Settings import** reads MegaMUD's real keys (melee command, attack/multi/pre-attack spells, blesses, HP logoff,
+  monster counts); toolbar buttons no longer overwrite settings.
+- **Paths recorded before rooms were renamed** match again (about 20 more library paths).
+- **Sending a path to another MudPilot** works for paths with stand-still commands and party portal moves.
+- **Loop edits** are saved safely; an odd name line in one stock path file is read correctly.
+
+Calculators:
+- **Simulate:** protection from evil only counts against evil monsters.
+- **Best case:** Accuracy items, Crits items, the weapon's own abilities and smash/bash are valued correctly.
+- **Paradigm exp to next level** uses the game's own table (it showed 2.6G to go instead of 508M), also in @exp and
+  training.
+- **Combat calculator** starts with your real dodge.
+
 ## 0.8.300
 - **Spawned monsters first:** when a monster splits or something crawls out of its corpse (gibbering horrors,
   stitched zombies), the party kills the smallest ones first instead of the big ones that add more. A leader's target

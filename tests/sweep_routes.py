@@ -20,6 +20,9 @@ here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOMS_MD = os.path.join(here, "tests", "fixtures", "Paradigm_Rooms.md")    # copy of the mini PC's (read-only there)
 REPORT = os.path.join(here, "tests", "sweep_report.txt")
 CASES_OUT = os.path.join(here, "tests", "sweep_cases.json")
+# SWEEP_DB: plan on another board's map (e.g. mudpilot\\bundled\\Stock.db — a stock board: no Paradigm board fixes;
+# curated places whose room isn't on that map are skipped)
+DB = os.environ.get("SWEEP_DB") or os.path.join(here, "mudpilot", "bundled", "Paradigm.db")
 
 TOWNS = {"Silvermere": (1, 1), "Silvermere Town Square": (1, 224), "Arlysia": (17, 2269),
          "Khazarad": (6, 1245)}         # (Shadowmere 5/224 needs a level-75 portal on MME's map)
@@ -70,8 +73,9 @@ def build(level, party):
     st.char_class = "Mage"; st.char_race = "Human"; st.char_alignment = "Good"      # party Miserable (race a guess)
     Session.rooms_md_path = property(lambda self: ROOMS_MD)
     s = Session(st)
-    s.world = WorldDB(os.path.join(here, "mudpilot", "bundled", "Paradigm.db")); s.state.world = s.world
-    s._board_fixes()                        # a Paradigm session has these (pyramid segments, shut doors)
+    s.world = WorldDB(DB); s.state.world = s.world
+    if not os.environ.get("SWEEP_DB"):
+        s._board_fixes()                    # a Paradigm session has these (pyramid segments, shut doors)
     # quest gates ('Ability: 134 w/value 2 to 999'): the live characters have done the quests the sweep's
     # places need — count an ability we don't know as passed, and note which ones a route leaned on
     w, orig = s.world, s.world.gate_ok
@@ -374,6 +378,7 @@ def main():
         cases.append((label, TOWNS[tn], tgt, exp, tn))
     for label, tgt, tn, exp in sample_rooms(s, None if a.rooms == "all" else int(a.rooms), rng):
         cases.append((label, TOWNS[tn], tgt, exp, tn))
+    cases = [c for c in cases if c[1] in w.rooms and c[2] in w.rooms]
     if a.only:
         cases = [c for c in cases if a.only.lower() in c[0].lower()]
     results, t0 = [], time.time()

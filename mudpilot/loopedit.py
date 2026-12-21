@@ -82,8 +82,8 @@ def write_flags(mp, flags: list[int]) -> bool:
         if h.strip().upper() != mp.steps[i].hash.upper():
             return False                       # the file changed under us — don't write the wrong lines
         lines[n] = f"{h}:{flags[i]:0{max(4, len(old))}X}:{rest}{cr}"
-    with open(fn, "w", encoding="latin-1", newline="") as f:
-        f.write("\n".join(lines))
+    from .jsonfile import write_bytes
+    write_bytes(fn, "\n".join(lines).encode("latin-1", "replace"))   # (atomic, as write_mp — bug hunt 12-20)
     for s, fl in zip(mp.steps, flags):
         s.flags = fl
     return True

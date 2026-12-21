@@ -3072,6 +3072,7 @@ class Automation:
         here = self.st.room
         self.no_route_msg = ""
         self._unwall_shown(here)
+        self._unfail_lacking()
         # rooms struck off in the route preview count for that Go to only (and its re-plans on the way)
         ta = getattr(self, "_trip_avoid", None)
         if ta and not isinstance(target, (set, frozenset)) and tuple(target) == ta[0]:
@@ -3227,6 +3228,27 @@ class Automation:
                 self.log("Go to: the only way there goes through "
                          + ", ".join(f"{DIR_WORDS.get(d, d)} from {r[0]}/{r[1]}" for r, d in saved)
                          + ", which failed earlier — trying it again")
+        wl_ = getattr(self.s.world, "walls", None)
+        if route is None and not _retry and wl_ and hasattr(self.s, "unfindable_walls"):
+            # a hidden exit searched for nothing earlier (note_unfindable: a wall for a day, on disk) that's the only
+            # way there: try it again rather than "no way into that area at all" (report 12-20: the necromancer,
+            # 9/1030 west, blocked every Go to into the catacombs after a restart)
+            saved = {k: wl_.pop(k) for k in self.s.unfindable_walls() if k in wl_}
+            if saved:
+                self.s.world.forget_routes()
+                route = self.plan_route(here, target, ask)
+                used, cur = set(), tuple(here) if here else None
+                for ex in route or ():
+                    used.add((cur, getattr(ex, "dir", None)))
+                    cur = tuple(getattr(ex, "to", None) or ()) or cur
+                for k, until in saved.items():
+                    if route is not None and k in used:
+                        self.s.forget_unfindable(*k)
+                        self.log(f"Go to: the only way there is the {DIR_WORDS.get(k[1], k[1]).lower()} exit of "
+                                 f"{k[0][0]}/{k[0][1]}, searched for nothing earlier — trying it again")
+                    else:
+                        wl_[k] = until
+                self.s.world.forget_routes()
         if route is None and not _retry and self.held_items() is None and self.s.telnet.connected:
             # don't know what you carry yet (keys!) — read the inventory, then plan again
             self._pending_goto = (target, then, ask, self.st.inv_seq, time.time())
@@ -3751,6 +3773,13 @@ class Automation:
                     if nd and not nd[1] and nd[0] not in held_ and \
                             (self.errands.source_for(nd[0]) or {}).get("kind") == "shop":
                         buy.add(nd[0])
+                    elif ex.to not in pk and ex.to in w.rooms and (getattr(ex, "req", None) or {}).get("items"):
+                        # (pathing_stock 12-20: Pit Bottom 7/1524's only way out is 'climb hole' — a room command that
+                        #  needs a rope and grapple; it was refused "which you don't carry" while an item exit's rope
+                        #  was bought first)
+                        its = {int(i) for i in ex.req["items"]} - set(held_)
+                        if its and all((self.errands.source_for(i) or {}).get("kind") == "shop" for i in its):
+                            buy |= its
             if buy:
                 try:
                     with w._plan_lock:
@@ -6616,8 +6645,11 @@ class Automation:
             if not bw or not main or (getattr(self, "_held", None) or "").lower() != bw:
                 return False
             off = getattr(self, "_bs_off", "")
-            back = [f"eq {main}"] + ([f"eq {off}"] if off else [])   # (holding it after a restart)
+            sh_ = (getattr(self.cfg, "bs_shield", "") or "").strip()
+            back = ([f"remove {sh_}"] if sh_ and getattr(self, "_bs_shield_on", False) else []) + \
+                [f"eq {main}"] + ([f"eq {off}"] if off else [])   # (holding it after a restart)
         self._bs_back = None
+        self._bs_shield_on = False
         for c_ in (back if isinstance(back, list) else [f"eq {back}"]):
             self.send(c_)
         return True
@@ -6637,9 +6669,12 @@ class Automation:
         two = int((by_name.get(bs.lower()) or {}).get("WeaponType") or 0) in (1, 3) or \
             bs.lower() in getattr(self, "_bs_two", set())
         pre = []
+        # (Dan, 12-20: "with a 1 handed bs weapon a shield is often useful… eq bs item and shield, then remove shield
+        #  and eq smash weapon after bs fires whether or not it lands or whiffs") — Shield with the backstab weapon
+        shield = "" if two else (getattr(self.cfg, "bs_shield", "") or "").strip()
         if held.lower() == bs.lower():
             main = self.cfg.main_weapon or getattr(self, "_bs_main", "") or ""
-            off = getattr(self, "_bs_off", "") if (two or self.cfg.bs_remove_shield) else ""
+            off = getattr(self, "_bs_off", "") if (two or self.cfg.bs_remove_shield or shield) else ""
         else:
             main = self.cfg.main_weapon or held
             # (12-12, the same ranger on 0.8.227.101: the shield went on by hand after the last 'i', so the listing
@@ -6649,14 +6684,24 @@ class Automation:
             seen = getattr(self, "_wear_seen", None) or {}
             off = next((n for n, sl in worn if "off" in sl.lower() and seen.get(n.lower()) is not False), "") or \
                 next((n for n in getattr(self, "_off_items", ()) if seen.get(n.lower()) is True), "")
-            off = off if (two or self.cfg.bs_remove_shield) else ""
+            if shield and off.lower() == shield.lower():
+                off = ""                              # already wearing it: it stays on, and stays after (1-handed main)
+                self._bs_shield_on = False
+            else:
+                off = off if (two or self.cfg.bs_remove_shield or shield) else ""
             if off:
                 pre.append(f"remove {off}")          # a two-hander won't go on over an off-hand item
             pre.append(f"eq {bs}")
+            if shield and off.lower() != shield.lower() and not (
+                    any(n.lower() == shield.lower() and "off" in sl.lower() and seen.get(n.lower()) is not False
+                        for n, sl in worn) or seen.get(shield.lower()) is True):
+                pre.append(f"eq {shield}")
+                self._bs_shield_on = True
         if main and main.lower() == bs.lower():
             main = ""
         self._bs_main, self._bs_off = main or getattr(self, "_bs_main", ""), off
-        back = ([f"eq {main}"] if main else []) + ([f"eq {off}"] if off else [])
+        back = ([f"remove {shield}"] if shield and getattr(self, "_bs_shield_on", False) else []) + \
+            ([f"eq {main}"] if main else []) + ([f"eq {off}"] if off else [])
         return pre, back
 
     CASTER_ONLY = ("mage",)
@@ -7341,6 +7386,7 @@ class Automation:
         if cfg.bs_weapon_for_spells and getattr(self, "_bs_back", None):
             # still holding the backstab blade (it missed, or the fight went on): the normal weapon before casting
             w_, self._bs_back = self._bs_back, None
+            self._bs_shield_on = False
             for c_ in (w_ if isinstance(w_, list) else [f"eq {w_}"]):
                 self.send(c_)
         self._area_cast_t = now if not tgt else 0     # the game repeats it each round (see extras: a player walks in)
@@ -9567,7 +9613,14 @@ class Automation:
                 d = next((ex.dir for ex in (rm.exits.values() if rm else [])
                           if ex.dir.lower() == mv or ex.accepts(mv)), mv.upper())
                 ex_w = rm.exits.get(d) if rm else None
-                if not (ex_w is not None and ex_w.kind in ("hidden", "door") and ex_w.action_cmds()
+                # (pathing_stock 12-20: an errand leg to the raft shop went down Sandbar 16/287's 'dig sand' exit before
+                #  the king crab claw it needs was in hand — walled for good, so with the claw fetched the Go to on
+                #  said "No walkable route". An exit whose opening needs an item we don't hold isn't a wall)
+                lacks = set(ex_w.action_items()) - set(self.held_items() or ()) \
+                    if ex_w is not None and ex_w.kind in ("hidden", "door") else set()
+                if lacks:
+                    self.__dict__.setdefault("_lacking_edges", {})[(st.room, d)] = lacks   # (_unfail_lacking)
+                if not lacks and not (ex_w is not None and ex_w.kind in ("hidden", "door") and ex_w.action_cmds()
                         and getattr(self, "_action_room", None) == st.room
                         and time.time() - getattr(self, "_action_sent_at", 0) < 15):
                     # (an exit MME says a room command opens — 'clear rubble' — isn't a wall: it can fail and work the
@@ -13408,6 +13461,13 @@ class Automation:
             return     # a loop's 'stat' step goes nowhere: nobody to bring (12-13: "didn't follow 'stat' — fetching them")
         me = (cfg.my_name or "").lower()
         members = [n for n in st.party if n.lower() != me]
+        cb_ = getattr(self.s, "comeback", None)
+        f_ = getattr(cb_, "fetch", None) if cb_ is not None else None
+        if f_ and f_.get("phase") == "going" and f_.get("name") and not cb_._here(f_["name"]):
+            # (hunt 12-20 party_sim_paradigm: walking back through 'go rift' to fetch Buddy, the leader waited 30 s at
+            #  the far side for Buddy to 'come through' — '/Buddy @do go rift' in a room with no rift — while he
+            #  stood 3 rooms on. The one we're on our way to fetch, not here with us, isn't coming through this)
+            members = [n for n in members if n.lower() != f_["name"].lower()]
         if not members or not self.x.leading():
             return
         # MegaMUD followers usually follow a typed exit by themselves — saying '@party go path' as well
@@ -13435,8 +13495,12 @@ class Automation:
             said = True
         else:
             said = False
+        v_, mm_ = st.view, (getattr(st, "member_moves", None) or {})
+        with_ = {n.lower() for n in members if v_ and (
+            any(p.split()[0].strip(".,").lower() == n.lower() for p in (v_.players or []) if p.split()) or
+            ((mm_.get(n.split()[0].lower()) or (0, ""))[1] == "in" and mm_[n.split()[0].lower()][0] >= (v_.t or 0)))}
         self._bring = {"dest": step.dest, "names": members, "t": time.time(), "from": st.room, "cmd": m,
-                       "said": said, "item": item,
+                       "said": said, "item": item, "with": with_,
                        # (12-13 live: the potion float ends everyone's follow — "You are no longer following" — but
                        #  the leader isn't told. Both came up; only Dimebag's @invite got answered, the walk went on
                        #  and Tommy stood at the top of the waterfall. Count it as a broken party: invite everyone
@@ -13446,6 +13510,19 @@ class Automation:
                        #  invite, only Tommy got one, the walk went on without Dimebag. After any of these, read 'par'
                        #  once everyone's here and invite back whoever isn't in it before the next step)
                        "check": bool(said or teleport or item)}
+
+    @staticmethod
+    def _queue_rest(cb, missing, now):
+        """(review 12-20) Two or more didn't come through a walk-through exit ('go golden'): the first is fetched — the
+        rest go in the comeback's queue for after it (only the first was ever fetched; the others stood where they were).
+        Still in the party (it didn't break): a 'par' listing them isn't them back (Comeback._next_queued)."""
+        q_ = cb.__dict__.setdefault("queued", [])
+        f_ = (cb.fetch or {}).get("name") or ""
+        party = {p.lower() for p in (getattr(cb.s.state, "party", None) or {})}
+        for n in missing[1:]:
+            cb.missing.setdefault(n, {"t": now, "why": "left behind", "in_party": n.lower() in party})
+            if n not in q_ and n.lower() != f_.lower():
+                q_.append(n)
 
     def _bring_to_comeback(self, missing, partied=False) -> bool:
         """Hand members who didn't make it to the comeback: it holds the walk, asks them @where, walks there,
@@ -13458,6 +13535,13 @@ class Automation:
         missing = [n for n in missing if not cb.is_dismissed(n)]
         if not missing:
             return False
+        q_, f_ = cb.__dict__.setdefault("queued", []), cb.fetch
+        for n in (missing if f_ else missing[1:]):
+            # (hunt 12-20 party_sim_paradigm: 'jump plank' dropped all three somewhere different on Crystal Lake —
+            #  "Revolution, Buddy didn't come through in 30 s". Revolution was fetched, then "carrying on" — Buddy
+            #  was only noted missing, never queued, and stood alone asking @comeback every minute. Fetch each one)
+            if n not in q_ and not (f_ and n.lower() == (f_.get("name") or "").lower()):
+                q_.append(n)
         for n in missing:
             cb.missing.setdefault(n, {"t": now, "why": "left behind"})
         if not cb.fetch:
@@ -13501,6 +13585,15 @@ class Automation:
         cb_ = getattr(self.s, "comeback", None)
         if cb_ is not None and any(cb_.is_dismissed(n) for n in b["names"]):
             b["names"] = [n for n in b["names"] if not cb_.is_dismissed(n)]   # uninvited: not brought through
+            if not b["names"]:
+                self._bring = None
+                return False
+        f_ = getattr(cb_, "fetch", None) if cb_ is not None else None
+        if f_ and f_.get("phase") == "going" and \
+                any(n.lower() == (f_.get("name") or "").lower() for n in b["names"]):
+            # (hunt 12-20 party_sim_paradigm: the comeback was already walking back for Buddy — this wait held that
+            #  walk at the rift for another 10 s, then sent him '@do go rift' where there's no rift. It has him now)
+            b["names"] = [n for n in b["names"] if n.lower() != f_["name"].lower()]
             if not b["names"]:
                 self._bring = None
                 return False
@@ -13596,6 +13689,22 @@ class Automation:
             if self.ready("bring_look", 4):
                 self.send("")
             return True
+        if now - b["t"] > 8 and not b.get("broke") and b.get("cmd") and b["cmd"].lower() not in \
+                [c.lower() for c in (self.cfg.party_say_cmds or [])] and "with" in b and \
+                not any(n.lower() in b["with"] for n in missing):
+            # (hunt 12-20 party_sim_paradigm: Revolution, held 3 rooms back, "didn't follow 'go golden'" — the
+            #  leader learnt 'go golden' as a command to '@party', and from then on Buddy, who had followed it,
+            #  got '@party go golden' too and went straight back through. Nobody missing was with us when we
+            #  went: fetch them, learn nothing)
+            self.log(f"{', '.join(missing)} {'was' if len(missing) == 1 else 'were'}n't with us at '{b['cmd']}' — "
+                     f"fetching them")
+            self._bring = None
+            cb = self.s.comeback
+            for n in missing[:1]:
+                cb.missing[n] = {"t": now, "why": "left behind"}
+                cb._ask_where(n)
+            self._queue_rest(cb, missing, now)
+            return True
         if now - b["t"] > 8 and not b.get("broke") and b.get("cmd") and b["cmd"].lower() not in [c.lower() for c in (self.cfg.party_say_cmds or [])]:
             # they didn't follow this one: next time say '@party <cmd>' first; this time go and get them
             self.cfg.party_say_cmds = list(self.cfg.party_say_cmds or []) + [b["cmd"]]
@@ -13611,6 +13720,7 @@ class Automation:
                     # (hunt 12-20 party_sim_stock: the party didn't break, so they're still in it — the next 'par' listing
                     #  them read as "back in the party — not going looking" and the walk went on without them)
                     cb.fetch["no_invite"] = True
+            self._queue_rest(cb, missing, now)
             return True
         if now - b["t"] > 30:
             self.log(f"{', '.join(missing)} didn't come through in 30 s — finding them (@where)")
@@ -14154,6 +14264,22 @@ class Automation:
         self.log(f"'{af[2]}' — trying again in a moment ({n + 1} of {self.ACT_TRIES})")
         return True
 
+    def _unfail_lacking(self):
+        """(pathing_stock 12-20) Exits gone round because the item that opens them wasn't in hand (Sandbar 16/287's
+        'dig sand' without the king crab claw): usable again once it is — the 30-min fail would leave a Go to with the
+        claw fetched saying "No walkable route"."""
+        lk = getattr(self, "_lacking_edges", None)
+        if not lk:
+            return
+        held = set(self.held_items() or ())
+        w = self.s.world
+        for key, items in list(lk.items()):
+            if items <= held:
+                lk.pop(key, None)
+                (getattr(w, "failed_edges", None) or {}).pop(key, None)
+                (getattr(w, "walls", None) or {}).pop(key, None)
+                w.forget_routes()
+
     def route_around(self, here, d, why) -> bool:
         """An exit on the path won't work: remember it, and take another way to where the path goes next
         (Go to: plan the whole trip again without it). False = there's no other way."""
@@ -14213,6 +14339,9 @@ class Automation:
                 # (and the wall: left up, every Go to after said "MME's map has no way into that area at all" —
                 #  the necromancer walk, 12-14)
                 (getattr(w, "walls", None) or {}).pop((here, d), None)
+                fu_ = getattr(self.s, "forget_unfindable", None)
+                if fu_:
+                    fu_(here, d)                     # (and off the disk: a restart put it back — report 12-20)
                 w.forget_routes()
                 self.log(f"…but the {DIR_WORDS.get(d, d).lower()} exit is the only way to {dest[0]}/{dest[1]} — "
                          "staying with it")
