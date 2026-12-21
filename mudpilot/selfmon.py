@@ -95,6 +95,54 @@ def memory_mb() -> float | None:
         return None
 
 
+def private_mb() -> float | None:
+    """Memory only this process holds, in MB (12-20: the working set above counts pages shared with other processes —
+    a map file several characters share would show in full in each — so this goes next to it). Windows: private
+    working set (Task Manager's 'Memory' column; Windows 10 before 20348 has no such counter: private bytes); Linux:
+    Private_Clean + Private_Dirty (USS); elsewhere psutil's USS if it's installed. None if it can't tell."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            import ctypes.wintypes as w
+
+            class PMC2(ctypes.Structure):
+                _fields_ = [("cb", w.DWORD), ("PageFaultCount", w.DWORD)] + \
+                           [(n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize",
+                                                           "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                                                           "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
+                                                           "PagefileUsage", "PeakPagefileUsage", "PrivateUsage",
+                                                           "PrivateWorkingSetSize", "SharedCommitUsage")]
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = w.HANDLE
+            fn = k.K32GetProcessMemoryInfo
+            fn.argtypes = [w.HANDLE, ctypes.POINTER(PMC2), w.DWORD]
+            p = PMC2()
+            p.cb = ctypes.sizeof(p)                                   # (EX2: the private working set)
+            if fn(k.GetCurrentProcess(), ctypes.byref(p), p.cb) and p.PrivateWorkingSetSize:
+                return p.PrivateWorkingSetSize / 2 ** 20
+            p = PMC2()
+            p.cb = PMC2.PrivateUsage.offset + ctypes.sizeof(ctypes.c_size_t)      # (EX: private bytes)
+            if fn(k.GetCurrentProcess(), ctypes.byref(p), p.cb):
+                return p.PrivateUsage / 2 ** 20
+            return None
+        if os.path.exists("/proc/self/smaps_rollup"):
+            kb = 0
+            with open("/proc/self/smaps_rollup") as f:
+                for ln in f:
+                    if ln.startswith(("Private_Clean:", "Private_Dirty:")):
+                        kb += int(ln.split()[1])
+            return kb / 1024
+        if os.path.exists("/proc/self/status"):
+            with open("/proc/self/status") as f:
+                for ln in f:
+                    if ln.startswith("RssAnon:"):
+                        return int(ln.split()[1]) / 1024
+        import psutil                                                 # (not shipped; a source install may have it)
+        return psutil.Process().memory_full_info().uss / 2 ** 20
+    except Exception:
+        return None
+
+
 def cpu_pct() -> float | None:
     """CPU used since the last call, as a % of one core (100 = one core flat out). None on the first call."""
     global _last
@@ -178,17 +226,17 @@ def pc_summary() -> str:
 
 
 def summary(data_dir: str | None = None, version: str = "") -> str:
-    """' · CPU 18% of a core, memory 260 MB · window slowest 40 ms · PC: CPU 30%, 1.4 GB free' — and a row in
-    data_dir\\perf.csv. Starts the next 10 minutes' window numbers."""
+    """' · CPU 18% of a core, memory 260 MB (private 190) · window slowest 40 ms · PC: CPU 30%, 1.4 GB free' — and a
+    row in data_dir\\perf.csv. Starts the next 10 minutes' window numbers."""
     try:
-        c, m = cpu_pct(), memory_mb()
+        c, m, pm = cpu_pct(), memory_mb(), private_mb()
         pc_c, pc_f = pc_cpu_pct(), pc_free_mb()
         lp = loop
         parts = []
         if c is not None:
             parts.append(f"CPU {c:.0f}% of a core")
         if m is not None:
-            parts.append(f"memory {m:.0f} MB")
+            parts.append(f"memory {m:.0f} MB" + (f" (private {pm:.0f})" if pm is not None else ""))
         out = (" · " + ", ".join(parts)) if parts else ""
         if lp.passes:
             w = f"window slowest {lp.worst * 1000:.0f} ms"
@@ -200,7 +248,7 @@ def summary(data_dir: str | None = None, version: str = "") -> str:
         if pc:
             out += " · PC: " + pc
         if data_dir:
-            _csv(data_dir, version, c, m, lp, pc_c, pc_f)
+            _csv(data_dir, version, c, m, lp, pc_c, pc_f, pm)
         lp.reset()
         return out
     except Exception:
@@ -208,24 +256,30 @@ def summary(data_dir: str | None = None, version: str = "") -> str:
 
 
 CSV_HEAD = "time,version,uptime_min,cpu_pct,memory_mb,window_passes,window_avg_ms,window_worst_ms,stalls,worst_stall_s," \
-           "pc_cpu_pct,pc_free_mb\n"
+           "pc_cpu_pct,pc_free_mb,private_mb\n"
 CSV_MAX = 512 * 1024      # ~3,000 rows (three weeks of 10-minute rows); then the older half goes
 
 
-def _csv(data_dir, version, c, m, lp, pc_c, pc_f):
+def _csv(data_dir, version, c, m, lp, pc_c, pc_f, pm=None):
     try:
         p = os.path.join(data_dir, "perf.csv")
         f_ = lambda v, n=1: "" if v is None else f"{v:.{n}f}"
         row = ",".join([time.strftime("%Y-%m-%d %H:%M:%S"), str(version), f"{(time.monotonic() - _t0) / 60:.0f}",
                         f_(c), f_(m, 0), str(lp.passes), f_(lp.work / lp.passes * 1000 if lp.passes else None),
                         f_(lp.worst * 1000, 0), str(lp.stalls), f_(lp.worst_gap if lp.stalls else None),
-                        f_(pc_c, 0), f_(pc_f, 0)]) + "\n"
-        if os.path.exists(p) and os.path.getsize(p) > CSV_MAX:
+                        f_(pc_c, 0), f_(pc_f, 0), f_(pm, 0)]) + "\n"
+        if os.path.exists(p):
             with open(p, encoding="utf-8") as fh:
-                lines = fh.readlines()
-            with open(p, "w", encoding="utf-8") as fh:
-                fh.write(CSV_HEAD)
-                fh.writelines(lines[len(lines) // 2:])
+                head = fh.readline()
+            big = os.path.getsize(p) > CSV_MAX
+            if big or head != CSV_HEAD:              # (12-20: an older file's header gets the private_mb column)
+                with open(p, encoding="utf-8") as fh:
+                    lines = fh.readlines()
+                if lines and lines[0].startswith("time,"):
+                    lines = lines[1:]
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(CSV_HEAD)
+                    fh.writelines(lines[len(lines) // 2:] if big else lines)
         new = not os.path.exists(p)
         with open(p, "a", encoding="utf-8") as fh:
             if new:

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import ctypes
 import os
+from array import array
+from bisect import bisect_right
 import sys
 import threading
 import time as _time
@@ -117,10 +119,28 @@ class Graph:
                                                          getattr(ex, "req", None) is None) else 0 for ex in exits])
         self.chance = (ctypes.c_uint8 * max(1, m))(*[1 if getattr(ex, "chance", False) else 0 for ex in exits])
         self.real = (ctypes.c_uint8 * n)(*([1] * self.n_real + [0] * (n - self.n_real)))
-        self.by_id = {id(ex): i for i, ex in enumerate(exits)}
-        self.room_exits = {}                         # node → [(exit id, dir)] for failed-edge lookups
-        for i in range(self.n_real):
-            self.room_exits[i] = [(e, exits[e].dir) for e in range(off[i], off[i + 1])]
+        # (12-20, memory: a {id(exit): index} dict and a [(index, dir)] list per room were ~34 MB of the Paradigm map —
+        #  more than the exits themselves. Sorted id array + bisect for the few shut / refused doors; a room's exits
+        #  are exits[off[i]:off[i + 1]])
+        order = sorted(range(m), key=lambda e: id(exits[e]))
+        self._ids = array("Q", [id(exits[e]) for e in order])
+        self._ids_at = array("i", order)
+
+    def exit_index(self, ex_id):
+        """The graph's index of the exit with this id(), or None."""
+        ids = self._ids
+        try:
+            j = bisect_right(ids, ex_id) - 1         # (the last of equal ids: what the old dict kept)
+        except TypeError:
+            return None
+        if j >= 0 and ids[j] == ex_id:
+            return self._ids_at[j]
+        return None
+
+    def room_exits(self, i):
+        """[(exit index, dir)] of node i (a real room)."""
+        exits = self.exits
+        return [(e, exits[e].dir) for e in range(self.off[i], self.off[i + 1])]
 
     def flags(self, *dicts):
         """uint8 per node: 1 for rooms that are keys of any of these dicts. Kept while the dicts are the same objects
@@ -194,14 +214,14 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
     pb = (U8 * max(1, m))()
     shut = w.shut_doors or ()
     for ex_id in shut:
-        e = g.by_id.get(ex_id)
+        e = g.exit_index(ex_id)
         if e is not None:
             pb[e] = 1
     rd = w.refused_doors
     if rd and not (w.char or {}).get("gate_any"):
         now = _time.time()
         for ex_id, until in list(rd.items()):
-            e = g.by_id.get(ex_id)
+            e = g.exit_index(ex_id)
             if e is not None and until > now:
                 pb[e] = 1
     fl = (U8 * max(1, m))()
@@ -213,7 +233,7 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
         i = idx.get(room)
         if i is None or i >= g.n_real:
             continue
-        for e, dd in g.room_exits[i]:
+        for e, dd in g.room_exits(i):
             if dd == d:
                 fl[e] = 1
     danger_fn = w.danger_fn if w._no_danger else None

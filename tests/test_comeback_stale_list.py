@@ -37,5 +37,17 @@ c.fetch = None
 s.state.candidates = [temple]
 r = s.remote.c_comeback("Dimebag", f"{temple[0]}/{temple[1]}")
 check(f"really in his room: no walk ({r})", r == "we're in the same room" and not calls)
+# look-alike twins (review 12-20): we placed ourselves on one twin, he on the other, and he's listed here — together
+calls.clear(); c.fetch = None
+by = {}
+for k_, r_ in s.world.rooms.items():
+    by.setdefault(r_.name, []).append(k_)
+t1, t2 = next(v for v in by.values() if len(v) >= 2)[:2]
+s.state.candidates = [t1]
+r = s.remote.c_comeback("Dimebag", f"{t2[0]}/{t2[1]}")
+check(f"twin room, listed here: no walk ({r}, {calls})", not calls)
+c._here = lambda n: False
+r = s.remote.c_comeback("Dimebag", f"{t2[0]}/{t2[1]}")
+check(f"twin room, not listed here: go and get him ({r}, {calls})", calls == [t2])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

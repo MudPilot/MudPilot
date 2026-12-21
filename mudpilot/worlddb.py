@@ -192,6 +192,37 @@ def _share(o, one: dict):
     return o
 
 
+def _share_ro(o, one: dict, same: dict):
+    """_share, and one copy of each repeated dict / list too — only for data nothing ever changes (a monster's
+    attack_data: ~75% of its 47k dicts and lists are copies — the 'None' attack slots, the same hit spell in many
+    monsters; 12-20, memory: ~6 MB of the Paradigm map). Readers only .get() / index / iterate them (monattack,
+    roominfo, automation's hold check); copy one before changing it. `same`: JSON text → the one copy (the text
+    keeps key order and 1 / 1.0 / true apart, so a shared copy is always equal to what was there)."""
+    if isinstance(o, (dict, list)):
+        try:
+            k = json.dumps(o, separators=(",", ":"))
+        except (TypeError, ValueError):
+            k = None
+        hit = same.get(k) if k is not None else None
+        if hit is not None:
+            return hit
+        if isinstance(o, dict):
+            d = {(one.setdefault(a, a) if isinstance(a, str) else a): _share_ro(v, one, same) for a, v in o.items()}
+        else:
+            d = [_share_ro(v, one, same) for v in o]
+        if k is not None:
+            same[k] = d
+        return d
+    if isinstance(o, str):
+        return one.setdefault(o, o)
+    return o
+
+
+def _own(d):
+    """A shallow copy of a shared dict: the monster's own attack_data (only the parts inside are shared)."""
+    return dict(d) if isinstance(d, dict) else d
+
+
 def parse_exit(dir_: str, raw) -> Exit | None:
     raw = str(raw or "").strip()
     if not raw or raw == "0":
@@ -707,8 +738,9 @@ class WorldDB:
         except sqlite3.Error:
             self.version = 0
         self.monsters = {}
-        self._summ = {}                   # MME's "where it spawns" text per monster (the map's room panel reads it)
+        self.__dict__.pop("_summ_one", None)
         self._wander_idx = None
+        same = {}
         for row in con.execute("SELECT * FROM monsters"):
             num, nm, exp, hp, al, ig = row[:6]
             mr, und, ab = (row[6], row[7], row[8]) if len(row) > 8 else (50, 0, "{}")
@@ -717,8 +749,6 @@ class WorldDB:
             atk = row[13] if len(row) > 13 else None
             glimit = int(row[14] or 0) if len(row) > 14 else 0
             spawn = [(int(a), int(b)) for a, b in re.findall(r"(?<![\w(])Room (\d+)/(\d+)", summ or "")]
-            if summ:
-                self._summ[num] = summ
             self.monsters[num] = {"num": num, "name": nm, "exp": exp, "hp": hp, "align": al, "in_game": ig,
                                   "mr": mr or 0, "undead": und or 0,
                                   "abils": {int(k): v for k, v in json.loads(ab or "{}").items()},
@@ -728,7 +758,7 @@ class WorldDB:
                                   "limit": glimit}        # MME GameLimit: at most this many in the realm at once
             if atk:
                 try:
-                    self.monsters[num]["attack_data"] = _share(json.loads(atk), one)
+                    self.monsters[num]["attack_data"] = _own(_share_ro(json.loads(atk), one, same))
                     if "mtype" in self.monsters[num]["attack_data"]:
                         self.monsters[num]["type"] = self.monsters[num]["attack_data"]["mtype"]
                 except ValueError:
@@ -913,11 +943,16 @@ class WorldDB:
         own list), "group (lair)" or "wanders" (the area's monster groups), or "boss" (a set spawn room)."""
         key = tuple(key)
         if self._wander_idx is None:
-            idx = {}
-            for num, summ in self._summ.items():
-                for kind, a, b in re.findall(r"(Group\(lair\)|Group|(?<![\w(])Room):? (\d+)/(\d+)", summ):
-                    how = {"Group(lair)": "group (lair)", "Group": "wanders", "Room": "boss"}[kind]
-                    idx.setdefault((int(a), int(b)), {}).setdefault(num, how)
+            # room → [num, how, num, how…] (12-20, memory: a dict per room was ~15 MB on Paradigm, built on the first
+            # located room — gamestate's instant-spawn check; flat lists ~4 MB, same answers in the same order)
+            idx, hows, rooms = {}, {"Group(lair)": "group (lair)", "Group": "wanders", "Room": "boss"}, self.rooms
+            for num, summ in self._summ_rows():
+                mine = {}
+                for mm in re.finditer(r"(Group\(lair\)|Group|(?<![\w(])Room):? (\d+)/(\d+)", summ):
+                    mine.setdefault((int(mm.group(2)), int(mm.group(3))), hows[mm.group(1)])
+                for k, how in mine.items():
+                    r = rooms.get(k)
+                    idx.setdefault(r.key if r is not None else k, []).extend((num, how))
             self._wander_idx = idx
         out, seen = [], set()
         r = self.room(key)
@@ -926,11 +961,40 @@ class WorldDB:
             if n.strip().isdigit() and int(n) in self.monsters and int(n) not in seen:
                 seen.add(int(n))
                 out.append((self.monsters[int(n)], "lair"))
-        for num, how in (self._wander_idx.get(key) or {}).items():
+        flat = self._wander_idx.get(key) or ()
+        for num, how in zip(flat[::2], flat[1::2]):
             if num in self.monsters and num not in seen:
                 seen.add(num)
                 out.append((self.monsters[num], how))
         return out
+
+    def _summ_rows(self, num=None) -> list:
+        """MME's "where it spawns" text (monsters.summoned): [(num, text)], for one monster or all. Read from the
+        map file when asked (the map's room panel, Goto's monster search) — not kept: 2.6 MB of text on Paradigm,
+        read by a click now and then (12-20, memory)."""
+        if not os.path.isfile(self.path):
+            return []
+        try:
+            from urllib.request import pathname2url  # (read-only: never makes a file, never writes the map)
+            con = sqlite3.connect(f"file:{pathname2url(os.path.abspath(self.path))}?mode=ro", uri=True)
+            try:
+                if num is None:
+                    rows = con.execute("SELECT num, summoned FROM monsters").fetchall()
+                else:
+                    rows = con.execute("SELECT num, summoned FROM monsters WHERE num=?", (num,)).fetchall()
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return []                                # (older import / no file: no text, as before)
+        return [(n, t) for n, t in rows if t and n in self.monsters]
+
+    def _summ_of(self, num) -> str:
+        c = self.__dict__.setdefault("_summ_one", {})
+        if num not in c:
+            if len(c) > 64:
+                c.clear()
+            c[num] = "".join(t for _n, t in self._summ_rows(num)[:1])
+        return c[num]
 
     def monster_rooms(self, num, limit=12) -> list:
         """Where to find monster #num: [(room, how)] — the shop / NPC room it stands in, its set (boss) spawn
@@ -951,7 +1015,7 @@ class WorldDB:
             self._npc_rooms = npc
         for k in npc.get(num, []):
             add(k, "stands here")
-        for a, b in re.findall(r"(?<![\w(])Room:? (\d+)/(\d+)", self._summ.get(num, "") or ""):
+        for a, b in re.findall(r"(?<![\w(])Room:? (\d+)/(\d+)", self._summ_of(num)):
             add((int(a), int(b)), "spawns here")
         for k in self.lair_rooms(num):
             add(k, "lair")
@@ -3030,6 +3094,31 @@ class WorldDB:
         return ok
 
     MEMO_SECS = 600
+    # (ram_growth 2026-12-20: the memo kept every whole-map dist_map — ~1 MB each on Paradigm — until something called
+    #  forget_routes; an entry older than MEMO_SECS is never served again, so those are dropped, and the dist_maps kept
+    #  at once are capped by their total rooms, the oldest going first — about 20 whole Paradigm maps, ~20 MB)
+    MEMO_PRUNE_SECS = 60
+    MEMO_MAP_ROOMS = 500_000
+
+    def _memo_put(self, key, val):
+        """self._memo[key] = val (val = (when, answer)), dropping what can't be served any more (callers hold _plan_lock)."""
+        memo = self._memo
+        now = val[0]
+        if now - self.__dict__.get("_memo_pruned", 0) >= self.MEMO_PRUNE_SECS:
+            self._memo_pruned = now
+            for k in [k for k, v in memo.items() if now - v[0] >= self.MEMO_SECS]:
+                memo.pop(k, None)
+        memo[key] = val
+        if isinstance(val[1], dict):
+            maps = [(v[0], k, len(v[1])) for k, v in memo.items() if isinstance(v[1], dict)]
+            total = sum(n for _t, _k, n in maps)
+            if total > self.MEMO_MAP_ROOMS:
+                maps.sort(key=lambda x: x[0])
+                for _t, k, n in maps:
+                    if total <= self.MEMO_MAP_ROOMS or k == key:
+                        break
+                    memo.pop(k, None)
+                    total -= n
 
     def forget_routes(self):
         """Something changed under the routes (a wall, a door that wouldn't open, the party, a quest step)."""
@@ -3083,11 +3172,19 @@ class WorldDB:
         #  leads to; a new exit on the map clears this via forget_routes)
         return not any(g in hit[1] for g in goals)
 
+    def _fails_prune(self, fl):
+        """(ram_growth 2026-12-20: each entry holds every room a failed search reached, ~0.5 MB on Paradigm; one past
+        FAIL_SECS is never asked again (_failed_already), but they were kept until 17 piled up)"""
+        now = _time.time()
+        for k in [k for k, v in fl.items() if now - v[0] > self.FAIL_SECS]:
+            fl.pop(k, None)
+
     def _fail_note(self, fk, best, touched=None):
         if touched is not None:                      # (croute: worked out in C — the same rooms)
             fl = self.__dict__.setdefault("_fails", {})
             if len(fl) > 16:
                 fl.clear()
+            self._fails_prune(fl)
             fl[fk] = (_time.time(), frozenset(touched))
             return
         rooms_get = self.rooms.get
@@ -3101,6 +3198,7 @@ class WorldDB:
         fl = self.__dict__.setdefault("_fails", {})
         if len(fl) > 16:
             fl.clear()
+        self._fails_prune(fl)
         fl[fk] = (_time.time(), frozenset(touched))
 
     def _memo_key(self, *parts):
@@ -3165,7 +3263,7 @@ class WorldDB:
             if key is not None:
                 if len(self._memo) > 4000:
                     self._memo = {}
-                self._memo[key] = (_t.time(), tuple(r) if r is not None else None)
+                self._memo_put(key, (_t.time(), tuple(r) if r is not None else None))
             return r
 
     def safe_round(self, start, goal, level=None, have=None, avoid=None):
@@ -3354,7 +3452,7 @@ class WorldDB:
                 d = self._dist_map(start, level, have, avoid, reverse, max_nodes, max_dist)
             finally:
                 self._hp_wall_off = prev_off
-            self._memo[key] = (_t.time(), d)
+            self._memo_put(key, (_t.time(), d))
             return d
 
     def _dist_map(self, start: Room, level=None, have=None, avoid=None, reverse=False, max_nodes: int = 400000,
@@ -3369,10 +3467,13 @@ class WorldDB:
         if reverse:
             inc = getattr(self, "_rev_exits", None)
             if inc is None:
+                # (ram_growth 2026-12-20: one flat tuple per room — from-room, exit, from-room, exit… in the same order —
+                #  not a list of (from-room, exit) pairs: 15.8 MB → ~7 MB on Paradigm, kept for the whole session)
                 inc = {}
                 for k, r in self.rooms.items():
                     for ex in r.exits.values():
-                        inc.setdefault(ex.to, []).append((k, ex))
+                        inc.setdefault(ex.to, []).extend((k, ex))
+                inc = {to: tuple(v) for to, v in inc.items()}
                 self._rev_exits = inc
         walls = {k for k, u in (getattr(self, "walls", None) or {}).items() if u > _t.time()}
         failed = walls | {k for k, u in (getattr(self, "failed_edges", None) or {}).items() if u > _t.time()}
@@ -3418,7 +3519,8 @@ class WorldDB:
                 if cur in terminal:
                     continue                         # a sea room: you can go there, not through it
                 if reverse:
-                    pairs = inc.get(cur, ())
+                    fl_ = iter(inc.get(cur, ()))
+                    pairs = zip(fl_, fl_)                # (from-room, exit) pairs off the flat tuple
                 else:
                     r = rooms_get(cur)
                     pairs = [(ex.to, ex) for ex in r.exits.values()] if r else ()

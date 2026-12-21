@@ -526,13 +526,26 @@ class Safety:
         that escaped asks the leader to come back for it straight away, as when the party breaks."""
         s, st = self.s, self.s.state
         try:
-            if not getattr(self.cfg, "party_comeback", True) or s.comeback.leading() or not st.room:
-                return
             x = s.bot.x
+            if not getattr(self.cfg, "party_comeback", True) or not st.room:
+                return
+            # (party_sim3 12-20: not comeback.leading() — following someone is enough. The sys goto can take us out
+            #  of the party ("You are no longer following Miserable.") while the list from the last 'par' still has
+            #  the others, and an 'invite' we passed on for a member leaves _own_party set: either way leading()
+            #  said we lead and the escaped follower never asked — live, omniv2 12-20 09:13: escaped, no @comeback
+            #  until "You are no longer following Miserable." 2½ min later)
             leader = getattr(x, "_following", None)
+            if not leader and getattr(x, "_own_party", False):
+                return                               # (we lead: nobody to ask)
             if not leader and time.time() - (getattr(x, "_followed_t", 0) or 0) < 120:
                 leader = getattr(x, "_followed", None)   # (review 12-20: just now — not a leader from hours ago: a
                 #  solo escape sent '@comeback' to whoever we last followed, and its MudPilot left its loop for us)
+            e_ = getattr(self, "_escape", None) or {}
+            if not leader and e_.get("leader") and time.time() - e_.get("t", 0) < 120:
+                # (review_f 12-20: following them when the escape went out. _followed_t is only refreshed when the
+                #  tick gets to leader_watch — a long fight's heals/run come first — and the party-broke @comeback
+                #  waits for this landing (comeback._escaping): a stale _followed_t sent no @comeback at all)
+                leader = e_["leader"]
             if not leader or leader.lower() == (self.cfg.my_name or "").lower():
                 return
             s.log(f"Comeback: escaped away from {leader} — asking them to come back for me")
@@ -573,8 +586,11 @@ class Safety:
             self.s.log(f"The sys goto didn't get us out — hanging up after all")
             return False
         v0 = getattr(st, "view", None)
+        x_ = getattr(self.s.bot, "x", None)
         self._escape = {"t": now, "room": tuple(st.room) if st.room else None,
-                        "name": (getattr(v0, "name", "") or "") if v0 else ""}
+                        "name": (getattr(v0, "name", "") or "") if v0 else "",
+                        # (review_f 12-20: who we follow as we go — the landing asks them to come back for us)
+                        "leader": getattr(x_, "_following", None)}
         where = cmds[0]
         self.s.log(f"LOW HP — {reason}: breaking off the fight and 'sys goto {where}' instead of hanging up")
         if hasattr(self.s, "timeline"):

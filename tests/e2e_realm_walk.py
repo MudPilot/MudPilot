@@ -756,6 +756,8 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
     if getattr(b, "_boat", None):
         b._boat = None                               # (teleported off a boat the last walk was on)
     b.pilot.done.clear()                             # (and levers pulled on the last walk don't count here)
+    for attr_ in ("given_to", "known_have"):          # (what we handed / heard last walk: the party's kit is rolled again)
+        getattr(b.errands, attr_, {}).clear()
     if s.state.in_combat:
         # the last walk ended mid-fight and the teleport here never said '*Combat Off*': a fresh start
         s.state.in_combat = False
@@ -840,7 +842,7 @@ def walk_one(s, sim, g, w, wk, seq, run, a):
     busy = lambda: (b.walking or b.errands.active or b.parked() or getattr(b, "_await_inv", None)
                     or getattr(b.errands, "asking", None) or getattr(b.errands, "asking_key", None)
                     or getattr(getattr(b, "partyflags", None), "asking", None) or getattr(b, "_planning", False)
-                    or getattr(s.comeback, "fetch", None))
+                    or getattr(s.comeback, "fetch", None) or getattr(getattr(s, "trips", None), "trip", None))
     limit = a.max_secs
     monster = [False]
     stall = [False]

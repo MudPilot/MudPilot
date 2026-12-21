@@ -51,10 +51,11 @@ b._search_line("You notice copper amulet here.")
 sent.clear()
 check(f"found on the 1st → 2nd search anyway, then a look ({sent})", b.misc_tick() and sent == ["search", ""])
 # mode defaults never switch Search off (Dan, 2026-12-05: on until you turn it off)
-st.mode_defaults = {"auto": {"auto_search": False, "auto_light": True}}
+st.mode_defaults = {"auto": {"auto_search": False, "auto_light": False}}   # (12-20: neither is a mode default)
+st.auto_light = True
 s.on_settings_changed = lambda: None
 b._mode = "manual"; b.set_mode("auto")
-check("walk starts: mode default leaves Search on", st.auto_search is True and st.auto_light is True)
+check("walk starts: mode default leaves Search and Light on", st.auto_search is True and st.auto_light is True)
 check("'Your search revealed nothing.' counts as a miss", b.SEARCH_NONE_RE.search(NOTHING))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

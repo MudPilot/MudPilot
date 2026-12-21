@@ -546,11 +546,19 @@ class Session:
         now = time.time()
         sent = getattr(self, "_party_sent", {})
         sent = {k: t for k, t in sent.items() if now - t < 8}
-        if c in sent:
+        rooms = getattr(self, "_party_sent_room", {})
+        moved = getattr(getattr(self.state, "history", None), "added", None)
+        if c in sent and not (c.startswith("@party ") and moved is not None and rooms.get(c) not in (None, moved)):
+            # (party_sim3 12-20: an '@party go rift' after we've moved on is the next crossing, not a repeat — a
+            #  comeback through the rift to fetch a member and straight back, or a loop crossing it both ways, dropped
+            #  the second one: the members never went, 10 s wait + '@do' + a broken party each time)
             self._party_sent = sent
             return True
         sent[c] = now
         self._party_sent = sent
+        if c.startswith("@party "):
+            self._party_sent_room = {k: r for k, r in rooms.items() if k in sent}
+            self._party_sent_room[c] = moved
         return False
 
     PVP_OFF_RE = re.compile(r"^\s*pvp\s+(?:is\s+)?(?:disabled|off)\s*\.?\s*$", re.I)   # the realm banner line, not chat
@@ -1814,6 +1822,19 @@ class Session:
     def _rejoin_tick(self):
         """Back from a restart that stopped our leader (control.py): '/Leader @invite' every 15 s until we're in
         their party (players.py joins on their invite), then '/Leader @rego'. Gives up after 5 minutes."""
+        rw = getattr(self, "_rego_wait", None)
+        if rw and time.time() - rw["t"] > 6:
+            # (Dan, 12-20, the Omni party's 0.8.302 update: Dimebag's and Tommy's '@rego' went out in one burst with
+            #  six @mpsync telepaths and the game dropped it — no 'Telepath Sent', no answer — and the leader sat
+            #  stopped until Dan pressed Rego. The leader answers every @rego ('{carrying on…}'): none in 6 s, again)
+            if rw["n"] >= 3:
+                self._rego_wait = None
+                self.log(f"{rw['ld']} never answered the @rego — Rego on their side carries on")
+            else:
+                rw["n"] += 1
+                rw["t"] = time.time()
+                self.log(f"No answer from {rw['ld']} to the @rego — sending it again")
+                self.send(f"/{rw['ld']} @rego auto", from_bot=True)
         rj = getattr(self, "_rejoin", None)
         if not rj:
             return
@@ -1855,6 +1876,7 @@ class Session:
                 # would otherwise send us off to where they were — 0.8.115, Buddy: 'Rego carries on to 1/2342')
                 self.bot.resume, self.bot.stop_note = None, ""
             self.send(f"/{ld} @rego auto", from_bot=True)       # (auto: never lifts the leader's Hands off)
+            self._rego_wait = {"ld": ld, "t": now, "n": 1}        # (answered → done; see remote.feed_line)
             self.log(f"Back in {ld}'s party — @rego sent")
             if rj.get("then"):
                 self._drop_resume, self._resume_at = rj["then"], time.time() + 3   # now carry on with it

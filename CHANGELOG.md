@@ -2,6 +2,54 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.303
+**Less memory: about 55 MB less per Paradigm character once it's playing (about 25 MB on Stock), roughly a fifth**, measured,
+with no change in behaviour (Stock in brackets below):
+- **The route finder's copy of the map** (built on the first Go to — the 40-55 MB jump a character's memory took
+  10-70 minutes after starting) keeps compact arrays instead of a per-exit lookup: **−32 MB (−15 MB)**, about 19%.
+  Routes are identical (checked on 2,000 random routes per map, with doors shut, refused and failed).
+- **Monster attack data** keeps one copy of the parts many monsters share, spawn text is read from the map file when
+  needed, and the wandering-monster index is stored flat: **−8 MB at login, −16.5 MB once playing (−4.3 / −6.5 MB)**.
+- **Route caches:** expired route-distance maps are dropped and the cache is capped, the reverse-exit index is
+  stored flat (**−8.6 MB** once errands have run), and old failed-search notes are pruned (up to **~10 MB**).
+- **The memory line** in "Last 10 min" now also shows private memory — "memory 312 MB (private 240)" — the figure
+  Task Manager shows, which doesn't count memory shared with other programs.
+
+- **Light stays on:** walks starting and stopping no longer turn the Light switch off (it isn't a Manual/Auto mode
+  default any more).
+- **Dark rooms:** MudPilot joins a fight it can't see when a monster is attacking another player in the room, or a
+  player is hitting one.
+- **Dark rooms:** attacked where you can't see, MudPilot lights a carried torch or lantern before attacking (attacks
+  typed into the dark came out as speech).
+
+Party staying together:
+- **Back from an update:** a follower's @rego to the leader is sent again if the game drops it (the party sat stopped
+  until you pressed Rego).
+- **Comeback:** a member in our room isn't fetched from its look-alike twin.
+- **A member who logged off isn't fetched:** when a member drops and comes back in without answering @where, the
+  leader holds and asks again instead of walking back to where they dropped (it once set off on a 175-room trip, and
+  bought a raft for a member who was offline). A member who drops again while we walk to them calls the walk off;
+  errands and portal waits skip members who are logged off.
+- **A second '@party' crossing** (through a portal and straight back) is no longer swallowed as a repeat; members
+  were left behind.
+- **A member who escaped with sys goto** asks the leader to come back straight away, names the room it landed in,
+  and is fetched even if it escapes right after a crossing; the leader no longer stops on the first step thinking
+  it found them.
+
+Pathing:
+- **A locked door still shown closed** is no longer taken as open after going round it (a Go to looped on a dungeon
+  cell door for minutes).
+- **A party errand where every member was handed the item** walks on at once instead of asking nobody in a loop.
+
+Updates:
+- **A character parked in a lair room** waits the full 10 minutes before following an update after a cancelled
+  follow or a long Go to.
+
+Stock boards (no 'pro'):
+- **Loops no longer stop for good after being knocked into a look-alike room:** the first "no exit" now looks
+  before trying again, an old "no exit" from an earlier visit doesn't count towards a wall, and the "took you
+  elsewhere twice" guard ignores rooms MudPilot only guessed at (in tests, 5 of 7 real loops stopped; now none).
+
 ## 0.8.302
 - **Lights:** MudPilot keeps using the light you're holding (a moon-lamp isn't swapped for a torch), and when you're
   down to 2 torches it buys 10 more at the end of a lap or before a Go to (Settings → Moving: 'Torches: down to' /

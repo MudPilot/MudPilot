@@ -358,6 +358,23 @@ class AutoLight:
             return True
         return False
 
+    def dark_fight(self) -> bool:
+        """Dan, 12-20 (Tank, Dark Cave): worms attacking in the dark — 'bash large cave worm' came out as speech (the
+        game can't find what you can't see), the attack was retried before tick() ever ran, and the torch in the
+        pack stayed unlit until Dan typed 'use tor'. Can't see with monsters about: light a carried light first,
+        fight or no fight. True = took the tick."""
+        b, st = self.bot, self.bot.st
+        if not self.on or not st.view or st.view.name != "(dark)" or self.lit:
+            return False
+        if self.pending and time.time() - self.pending[1] < PENDING_SECS:
+            return True
+        cs = self.carried()
+        if not cs:
+            return False
+        room = st.room or getattr(self, "_expect", None)
+        c = self.pick(self.need(room) if room else 0) or max(cs, key=lambda c: c["strength"])
+        return self._use(c, "can't see what's attacking")
+
     def tick(self) -> bool:
         """Every tick out of combat: react to the room we're in. True = took the tick."""
         if self.party_tick():

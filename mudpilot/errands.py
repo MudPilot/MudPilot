@@ -627,8 +627,11 @@ class Errands:
         and a give-up names the errand's walk, not the leg."""
         bot, w = self.bot, self.s.world
         me = (self.s.settings.my_name or "").lower()
-        members = [n for n in (self.s.state.party or {}) if n.lower() != me]
-        if not members or not self.s.comeback.leading():
+        cb = self.s.comeback
+        # (a member who logged off isn't asked: live 12-20 10:37, omniv1 asked Tommy '@have log raft' after his
+        #  "just disconnected!!!", heard nothing and detoured 26 rooms to buy him one)
+        members = [n for n in (self.s.state.party or {}) if n.lower() != me and not cb.offline(n)]
+        if not members or not cb.leading():
             return False
         n, t = self._rounds.get(mp.title, (0, 0))
         if time.time() - t > 600:
@@ -679,6 +682,13 @@ class Errands:
                 return time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS
             return all(any(has(i) for i in c) for c in sets)
         handed = [m for m in members if given(m)]
+        if handed and len(handed) == len(members):
+            # we handed every member what this walk needs, lately: nobody to ask. (Hunt 12-20, pathing3: a round with
+            # no questions came straight back "everyone has", started the walk again, and the errand check before
+            # it ('_party_cant_buy') asked again — "got theirs from us just now" ×1000s, the party stood 150 s+)
+            self._rounds.pop(mp.title, None)
+            bot.log(f"Party items: everyone has what '{g_mp.title}' needs (theirs or handed over) — walking")
+            return False
         ans0 = {(m, i): True for m in handed for c in sets for i in c
                 if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS}
         # a 'yes' they gave a few minutes ago still counts if this round's answer gets lost (12-13: Dimebag's

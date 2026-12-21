@@ -63,7 +63,7 @@ QUICK_BUTTONS = (
     ("hands_off", "Hands off", "Hands off: switch everything automatic off — no fighting, walking, spells, resting, "
                                "looting or party replies. Low-HP / PvP hang-ups still work"),
 )
-MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search", "pvp_mode")
+MODE_DEFAULT_SKIP = ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search", "pvp_mode", "auto_light")
 SETTINGS_TABS = ("General", "BBS", "Heal & rest", "Combat", "Bless", "Loot", "Party", "Moving", "PvP", "Responses",
                  "Talk", "Phone alerts", "Events", "Other")
 # Old tab names (before the 12-08 tidy) → where those settings live now: guides, show_tab and old links keep working

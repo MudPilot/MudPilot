@@ -17,6 +17,18 @@ from dataclasses import dataclass, field
 from .ansi import plain
 from .worlddb import WorldDB, norm_dir, DIRS
 
+
+class _History(deque):
+    """The rooms we've been in; .added counts every move to another room (len stops at maxlen; a look or 'pro' in the
+    same room doesn't count). party_sim3 12-20: session's '@party X' repeat filter needs to know we've moved on since
+    (a loop's 'jump south' / 'jump north' / 'jump south')."""
+    added = 0
+
+    def append(self, x):
+        if not self or self[-1] != x:
+            self.added += 1
+        super().append(x)
+
 PROMPT_RE = re.compile(r"\[HP=(-?\d+)(?:/\d+)?(?:[/,]\s*(MA|KAI)=(-?\d+)(?:/\d+)?)?\s*(?P<rin>\((?:Resting|Meditating)\))?\s*\]:?\s*"
                        r"(?P<rest>\((?:Resting|Meditating)\))?", re.I)
 # (0.8.200: a class with no mana prints its rest inside the brackets — '[HP=91 (Resting) ]:' — MudPlay's notes)
@@ -346,7 +358,7 @@ class GameState:
         self.candidates: list = []          # possible MME rooms (ideally exactly 1)
         self.view: RoomView | None = None   # last room display
         self.view_seq = 0                   # increments on each room display
-        self.history: deque = deque(maxlen=200)
+        self.history: deque = _History(maxlen=200)   # (.added: rooms entered so far, for session's @party filter)
         self.pending: deque = deque()       # queued ("move", dir|cmd, room_before) / ("look",) / ("peek",)
         # (hunt 12-20 roomid_twins) moves the board hasn't echoed back yet, and how many echoes we've seen
         self._unechoed: deque = deque()     # [command lower-case, when sent, its pending move entry or None]
@@ -1344,8 +1356,14 @@ class GameState:
         m = JOIN_ATTACK_RE.match(t)
         ms = None if m else MON_SPELL_HITS_RE.match(t)
         mm = None if (m or ms) else (MEMBER_AT_RE.match(t) or MEMBER_HIT_RE.match(t))
-        if mm and mm.group(1).lower() not in {n.split()[0].lower() for n in (self.party or {})}:
+        dark_ = bool(self.view and getattr(self.view, "name", None) in ("(dark)", "(blind)"))
+        if mm and mm.group(1).lower() in ("the", "a", "an", "your", "you"):
+            mm = None                                # ("The nanati sorceress claws Tommy for 7 damage!" is a monster's)
+        if mm and mm.group(1).lower() not in {n.split()[0].lower() for n in (self.party or {})} and \
+                not (dark_ and MEMBER_HIT_RE.match(t)):    # (a stranger: only a real hit, not a gesture)
             mm = None                                # (a member only: "Bob points a finger at" is no business of ours)
+            # (Dan, 12-20: in the dark, Tank stood while "Runthing pounds cave worm" went on next to him — "he should
+            #  attack in the dark too". Can't see the room: anyone's fight in it tells us what's here)
         if mm and mm.group(2).lower() in FRIENDLY_VERBS and "finger" not in t:
             mm = None                                # "Revolution looks at the goblin" isn't a fight
         if m:
@@ -1374,8 +1392,8 @@ class GameState:
             if '"' in t or verb in FRIENDLY_VERBS or NPC_REPLY_RE.search(t):
                 return
         party = {n.split()[0].lower() for n in (self.party or {})}
-        if who.lower() != "you" and who.lower() not in party:
-            return
+        if who.lower() != "you" and who.lower() not in party and not (dark_ and re.fullmatch(r"[A-Z][a-z]+", who)):
+            return                                   # (in the dark: a monster on any player here is in this room)
         w = getattr(self, "world", None)
         rec = w.identify_monster(mon) if w is not None and getattr(w, "loaded", False) else None
         if not rec:

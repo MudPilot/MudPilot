@@ -228,6 +228,9 @@ class RemoteControl:
             if not m:
                 continue
             sender, msg = m.group(1), m.group(2).strip()
+            rw_ = getattr(self.s, "_rego_wait", None)
+            if rw_ and channel == "telepath" and msg.startswith("{") and sender.lower() == rw_["ld"].lower():
+                self.s._rego_wait = None             # the leader answered our @rego (session._rejoin_tick resends)
             if (channel == "telepath" or sender in self.s.state.party) and msg.startswith("{") and \
                     self.s.bosses.ingest_spawn_reply(sender, msg):
                 return True
@@ -1727,7 +1730,11 @@ class RemoteControl:
         #  sent '@comeback 1/2189' in the same second as "breaks off combat" — a sys goto shows no leaving line, so the
         #  room list still had them and "we're together already" left them there; Miserable fought on alone and was
         #  beaten down to the temple too. We know our room and it isn't theirs: not together, whatever the list says)
-        if here_ == key or (not (here_ and self.s.world.room(here_)) and cb._here(s)):
+        r_here, r_key = self.s.world.room(here_) if here_ else None, self.s.world.room(key)
+        twin = bool(r_here and r_key and r_here.name == r_key.name and cb._here(s))
+        # (review 12-20: two MudPilots in one room of a look-alike pair can each place it on a different twin — the
+        #  member listed here, in a room with the same name: together, no walk to the twin)
+        if here_ == key or twin or (not r_here and cb._here(s)):
             # already together: no walk (Dan, 2026-11-11: Revolution's @comeback for the room we were both standing in
             # set off a Go to — flung out of the Dao Lord's room a moment later, it tried to walk back through the portal)
             if not in_party:
@@ -2757,6 +2764,13 @@ class RemoteControl:
             u = getattr(self, "_upd", None)
             if u is None:
                 u = self.__dict__.setdefault("_lair_hold", {})
+            now_ = time.time()
+            if now_ - u.get("seen", now_) > 900:
+                # (review_e 12-20: a clock left behind by a follow 'Not now' cancelled, or by a long Go to hold (those
+                #  return above), let the next follow in a lair room go at once — holds are asked every 30 s, so a
+                #  quarter of an hour without one is a new wait: a fresh 10 minutes)
+                u.pop("ready_t", None)
+            u["seen"] = now_
             if getattr(b, "walking", False) or time.time() - u.setdefault("ready_t", time.time()) < 600:
                 return "we're out of this lair room"
         self._lair_hold = {}

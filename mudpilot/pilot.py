@@ -457,7 +457,8 @@ class Pilot:
                    and (e.dir == s.move or e.accepts(str(s.move)))), None)
         self.last = {"frm": s.room, "dest": s.dest, "step": s, "t": a._step_sent_at,
                      "plain": (bool(s.dir) if ex is None else self._predictable(ex))
-                     and not getattr(s, "_scatter", None)}
+                     and not getattr(s, "_scatter", None),
+                     "guess": bool(getattr(self, "_here_guessed", False))}   # (sent from a _likeliest guess)
         # (teleports hunt 2026-12-06: a random drop's step is the map exit's own direction — the asylum's 'W' from 9/1194
         #  matched the room's plain W exit to 9/1198, so landing in look-alike 9/1204 was taken for 9/1198 on the
         #  tracker's word and the Go to said 'Arrived' a room off. The board's room number first, as _predictable says)
@@ -553,6 +554,7 @@ class Pilot:
         """The room we're in for sure, or None (asked the board / lost — this tick is taken)."""
         a, st, w = self.a, self.st, self.w
         here = st.room
+        self._here_guessed = False
         lc = getattr(st, "located", None)
         moved = self.last["t"] if self.last else 0
         if here and lc and lc[0] == here and lc[1] >= moved:
@@ -595,6 +597,7 @@ class Pilot:
                 return exp
             best = self._likeliest(cands)
             if best:
+                self._here_guessed = True
                 return best
             if a.ready("lost", 3):
                 a.status = "Lost — looking around"
@@ -697,7 +700,11 @@ class Pilot:
                   + " — planning from here")
             a.why("pilot_replan", here=here, expected=exp)
             if exp is not None and self.target and tuple(exp) == tuple(self.target) and tuple(here) != tuple(exp) \
-                    and time.time() - getattr(a, "_flee_at", 0) > 30:
+                    and time.time() - getattr(a, "_flee_at", 0) > 30 and not self.last.get("guess") \
+                    and not getattr(self, "_here_guessed", False):
+                # (stock_loops 12-20: not when the step left from, or landed in, a look-alike we only guessed at — no
+                #  'pro' on a stock board: twice lost in the Slums' look-alike streets, each _lost_lookalike_goto's one
+                #  step into 1/1203 went from guessed 1/1218 into "1/1105", and the loop stopped "tried twice")
                 # (not when we ran — attacked at the target and fled twice isn't the target throwing us out: fight3 #1)
                 # (0.8.201, walk check: the step INTO the target landed somewhere else — 17/2978's room spell throws
                 #  you to 17/2980. Each bounce was an 18-room lap back, 5 laps before the drift guard paused. The

@@ -4677,6 +4677,8 @@ class Automation:
             return
         if self.redress.tick():
             return                             # your gear back on after recovering your corpse
+        if (mobs or st.in_combat or now - (getattr(st, "mon_threat_at", 0) or 0) < 10) and self.lights.dark_fight():
+            return                             # in the dark with something on us: the torch before the attack
         if self._corpse_first():
             return                             # your corpse is here: recover it before any fight starts
         # 2c. attack on room entry: walked into hostile monsters — the attack goes out now, ahead of
@@ -7667,9 +7669,10 @@ class Automation:
         d = (cfg.mode_defaults or {}).get(mode) or {}
         changed = False
         for k, v in d.items():
-            if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search", "pvp_mode"):
+            if k in ("no_hang", "no_wait", "hands_off", "sneak_by", "auto_search", "pvp_mode", "auto_light"):
                 continue                              # never switched by a mode — only by you (Search: Dan,
-                                                      # 2026-12-05 — stays on until you turn it off)
+                                                      # 2026-12-05 — stays on until you turn it off; Light: Dan 12-20,
+                                                      # Tank's Light went off every time a walk started or stopped)
             if k == "auto_combat" and getattr(self, "run_pin", False):
                 continue                              # a Run / Sneak trip owns Combat till it's over (report 12-08:
                                                       # Run picked again mid-walk → stop/start → Combat back on)
@@ -9769,7 +9772,11 @@ class Automation:
                 return
             if self.walking and self.path and key and st.room and key[0] == st.room and not st.in_combat \
                     and ne and ne[0] == key and time.time() - ne[1] < 90 and \
-                    time.time() - getattr(self, "_unready_at", 0) > 10:
+                    time.time() - getattr(self, "_unready_at", 0) > 10 and \
+                    (getattr(self, "_resends", None) or (None, 0))[1] >= 1:
+                # (stock_loops 12-20: the SAME move sent again from this room — not a 'no exit' for it 20 s ago from an
+                #  earlier visit that a look sorted out (we walked on since). That old one walled 1/2307's only exit on
+                #  the 1st 'no exit' of a new visit, and the Slums loop stopped "no other way on MME's map")
                 # (not a wall when the room action that opens it just failed for want of the item in hand — 12-13)
                 # the second time from a room we're sure of: a wall, not a miss — go round it now, and a Go to
                 # doesn't come back to try it again (Dan: try once, never run into the wall over and over)
@@ -9811,6 +9818,11 @@ class Automation:
                 self._expect_seq = None
                 if self.locate_now("no exit where the path expects one"):
                     self.log("'No exit in that direction' — checking where we really are")
+                elif self.locate_off() and self.ready("no_exit_look", 5):
+                    # (stock_loops 12-20: no 'pro' on a stock board — the step went out again from the room the
+                    #  tracker only thought it was in, the 2nd 'no exit' walled a real exit of THAT room and the loop
+                    #  stopped "no other way on MME's map". Look first: the room on screen re-places the tracker)
+                    self.send("")
                 self._drop_bad_learned()
         if low.strip() == "your command had no effect.":
             self._attack_no_effect()
@@ -13702,6 +13714,7 @@ class Automation:
             ((mm_.get(n.split()[0].lower()) or (0, ""))[1] == "in" and mm_[n.split()[0].lower()][0] >= (v_.t or 0)))}
         self._bring = {"dest": step.dest, "names": members, "t": time.time(), "from": st.room, "cmd": m,
                        "said": said, "item": item, "with": with_,
+                       "sl": getattr(cb_, "_self_left", None) if said and cb_ is not None else None,   # (our '@party')
                        # (12-13 live: the potion float ends everyone's follow — "You are no longer following" — but
                        #  the leader isn't told. Both came up; only Dimebag's @invite got answered, the walk went on
                        #  and Tommy stood at the top of the waterfall. Count it as a broken party: invite everyone
@@ -13784,8 +13797,10 @@ class Automation:
         if st.room:
             b["land"] = st.room                     # where we're waiting for them
         cb_ = getattr(self.s, "comeback", None)
-        if cb_ is not None and any(cb_.is_dismissed(n) for n in b["names"]):
-            b["names"] = [n for n in b["names"] if not cb_.is_dismissed(n)]   # uninvited: not brought through
+        if cb_ is not None and any(cb_.is_dismissed(n) or cb_.offline(n) for n in b["names"]):
+            # uninvited: not brought through. Logged off: not waited for or fetched either — the comeback waits for
+            # them to come back in (12-20 comeback_offline)
+            b["names"] = [n for n in b["names"] if not (cb_.is_dismissed(n) or cb_.offline(n))]
             if not b["names"]:
                 self._bring = None
                 return False
@@ -13839,6 +13854,11 @@ class Automation:
                 if b.get("invited"):
                     self.log(f"{', '.join(b['names'])} back in the party (checked with par) — carrying on")
             self._bring = None
+            if cb_ is not None and b.get("said") and b.get("sl") and getattr(cb_, "_self_left", 0) == b["sl"]:
+                # (party_sim3 12-20: everyone's through and back in: the '@party go rift' window — no comeback for
+                #  20 s, they regroup on the other side — is over. Left open, a member who escaped by sys goto 4 s
+                #  into the next Go to was "no longer following" inside it: never fetched, 626 steps on alone)
+                cb_._self_left = now - 11
             return False
         if b.get("broke") and getattr(self, "_flung_at", 0) >= b["t"] - 1 and missing:
             # Dan, 2026-10-28 pyramid: a trap ('…and vanish!' / 'you fall down through the shaft') split us up,
@@ -14434,6 +14454,9 @@ class Automation:
         if not here or v is None or not v.exits or time.time() - (v.t or 0) > 30:
             return
         shown = {norm_dir(str(e)) or str(e).upper() for e in v.exits}
+        # a door still shown *closed* isn't open now: the locked door we just gave up on is in the exits line too
+        # (sim 12-20: 'won't open — going round it' → 'shows open now' → back to the door, 544 times in 3 minutes)
+        shown -= {norm_dir(str(e)) or str(e).upper() for e in (getattr(v, "closed", None) or ())}
         for store in (getattr(w, "walls", None), getattr(w, "failed_edges", None)):
             for k in [k for k in (store or {}) if k[0] == here and (norm_dir(str(k[1])) or str(k[1]).upper()) in shown]:
                 store.pop(k, None)
