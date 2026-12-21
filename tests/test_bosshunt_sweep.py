@@ -68,5 +68,25 @@ s.bosses.record_kill(mon)
 s.bosshunt.tick(); s.bosshunt.active["killed"] -= 10; n = len(calls)
 s.bosshunt.tick()
 check("killed mid-sweep: stops sweeping", s.bosshunt.active is None and not any(c in lairs for c in calls[n:]))
+# Omni 12-20: the Go to arrived at the first lair during a fight + party rest; afterwards the room tracker wasn't sure of
+# the room — 20 s later "the walk there stopped" and back to the loop. The Go to's own arrival counts
+s.bosshunt.active = None; rec["hunt_tried"] = None; calls.clear()
+rec["dead_since"] = time.time() - mon["regen_h"] * 3600 - 60
+g.candidates = [start]
+s.bosshunt.tick()
+a = s.bosshunt.active
+first = a["room"]
+b.walking = False; b._arrived_dest, b._arrived_at = first, time.time()
+g.resting = True
+s.bosshunt.tick()
+check("arrived while resting: counted as arrived", bool(a["arrived"]))
+g.resting = False
+g.candidates = []                                  # not sure where we are any more
+a["arrived"] = time.time() - BH.SWEEP_LOOK - 1
+a["leg_t"] = time.time() - 30
+n = len(calls)
+s.bosshunt.tick()
+check(f"room unsure after the rest: on to the next lair, not 'the walk there stopped' ({calls[n:]})",
+      s.bosshunt.active is a and len(calls) == n + 1 and calls[-1] != first)
 os.remove(bosses.BOSS_FILE_OVERRIDE)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

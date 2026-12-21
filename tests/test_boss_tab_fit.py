@@ -35,9 +35,29 @@ for size in ((540, 430), (430, 380), (900, 700)):
             walk(c)
     walk(tab)
     names = {(b.cget("text") if isinstance(b, (ttk.Button, ttk.Checkbutton)) else "entry") for b in btns}
+    # (Dan, 12-21: the settings sit behind 'Boss settings ▸', closed at first — they don't count here)
+    btns = [b for b in btns if b.winfo_manager() and b.master.winfo_manager() and
+            (b.master.master is None or b.master.master.winfo_manager() or b.master.master is root)]
+    btns = [b for b in btns if b.winfo_ismapped() or not isinstance(b, ttk.Checkbutton)]
     hidden = [(b.cget("text") if isinstance(b, (ttk.Button, ttk.Checkbutton)) else "entry") for b in btns if not visible(b)]
     check(f"{size[0]}x{size[1]}: every button and the Track box on show ({len(btns)}; hidden: {hidden})",
           not hidden and {"Hunt now", "Add", "entry", "Remove"} <= names)
+    h_closed = o.boss_tree.winfo_height()
+    check(f"{size[0]}x{size[1]}: settings closed at first", not any(isinstance(c, ttk.Checkbutton) and c.winfo_ismapped()
+                                                                    for c in [x for x in btns]) and
+          any(isinstance(c, ttk.Button) and c.cget("text").startswith("Boss settings") for c in btns))
+    o._boss_settings_toggle(); root.update()
+    cks = []
+    def walk2(w):
+        for c in w.winfo_children():
+            if isinstance(c, ttk.Checkbutton): cks.append(c)
+            walk2(c)
+    walk2(tab)
+    check(f"{size[0]}x{size[1]}: Boss settings ▸ shows them ({sum(c.winfo_ismapped() for c in cks)} boxes), "
+          f"list {h_closed}px closed → {o.boss_tree.winfo_height()}px open",
+          cks and all(c.winfo_ismapped() for c in cks) and h_closed >= o.boss_tree.winfo_height())
+    o._boss_settings_toggle(); root.update()
+    check(f"{size[0]}x{size[1]}: …and hides them again", not any(c.winfo_ismapped() for c in cks))
     host.destroy()
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED")

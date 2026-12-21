@@ -358,15 +358,23 @@ class BossHunt:
             #  the moment he arrived and he turned round without a look. A walk that's still going, or one that's
             #  just got there, isn't 'too long': the walk has its own stuck checks; this is for waiting about)
             return self._done("took too long")
+        arr_ = getattr(b, "_arrived_dest", None)
+        if not a["arrived"] and not b.walking and arr_ is not None and tuple(arr_) == tuple(a["room"]) and \
+                getattr(b, "_arrived_at", 0) >= a.get("leg0", a["t"]):
+            # (Dan, 12-20, Omni: Hunt now crimson mist, 16 lairs — the Go to arrived at the first one in the middle of a
+            #  fight and a party rest, so 'arrived' was never set; after the rests the room tracker wasn't sure of the
+            #  room any more and 20 s later "the walk there stopped" sent the party back to the loop. The Go to
+            #  saying it got there is arrival enough)
+            a["arrived"] = b._arrived_at
         if st.in_combat or st.resting:
             return
-        if st.room == a["room"] and not b.walking:
+        if (st.room == a["room"] or a["arrived"]) and not b.walking:
             if not a["arrived"]:
                 a["arrived"] = now
             present = any(m["num"] == a["num"] for m in s.bosses.bosses_in_view())
             if not present and a.get("sweep") and now - a["arrived"] > SWEEP_LOOK:
                 nxt = a["sweep"].pop(0)                # not in this lair: the next one
-                a.update(room=nxt, arrived=0, leg_t=now)
+                a.update(room=nxt, arrived=0, leg_t=now, leg0=now)
                 b._boss_ok = nxt
                 done_n = a["lairs"] - len(a["sweep"])
                 s.log(f"Boss hunt: no {a['name']} here — lair {done_n} of {a['lairs']}: {nxt[0]}/{nxt[1]}")

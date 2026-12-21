@@ -165,11 +165,139 @@ class Graph:
         from .worlddb import EXITS_GEN
         return self.gen == EXITS_GEN[0] and len(w.rooms) == self.n_real
 
+    sup = ()                                         # (MapGraph: the shared file's exits this map doesn't have now)
+    patched = None
+
+    def extra_flags(self, casts, scatter):
+        return self.flags(casts, scatter)
+
+
+class _Nodes:
+    """MapGraph.idx: room key → node, looked up in the shared file (no 57k-entry dict per MudPilot)."""
+    __slots__ = ("node",)
+
+    def __init__(self, mf):
+        self.node = mf.node
+
+    def get(self, k, default=None):
+        i = self.node(k)
+        return default if i is None else i
+
+    def __contains__(self, k):
+        return self.node(k) is not None
+
+    def __getitem__(self, k):
+        i = self.node(k)
+        if i is None:
+            raise KeyError(k)
+        return i
+
+
+class MapGraph(Graph):
+    """RAM stage B1 (12-20): the map's arrays come from the shared map file (mapfile.py), mapped read-only — one copy
+    for every MudPilot on the same map data. This MudPilot's own changes (learned exits, board fixes, teleports, an
+    exit changed in place…) are rooms whose exits aren't the file's any more: C skips the file's exits there and asks
+    for the room's real ones through its extra-exits callback, where search() works them out as the C loop would."""
+
+    def __init__(self, w, mf):
+        from .worlddb import EXITS_GEN
+        self.gen = EXITS_GEN[0]
+        self.mf = mf
+        n, m, n_real = mf.n, mf.m, mf.n_real
+        rooms = w.rooms
+        if len(rooms) != n_real:
+            raise ValueError("rooms aren't the file's")
+        rmap, rnum, off, to, plain, chance = mf.rmap, mf.rnum, mf.off, mf.to, mf.plain, mf.chance
+        node = mf.node
+        exits = [None] * m
+        keys = [None] * n
+        patched = {}
+        sup = array("i")
+        i = 0
+        for k, r in rooms.items():
+            if i < n_real and rmap[i] == k[0] and rnum[i] == k[1]:
+                j = i
+            else:
+                j = node(k)
+                if j is None or j >= n_real or keys[j] is not None:
+                    raise ValueError("a room the file doesn't have")
+            i += 1
+            keys[j] = k
+            a, b = off[j], off[j + 1]
+            rx = r.exits
+            same = len(rx) == b - a
+            if same:
+                e = a
+                for ex in rx.values():
+                    t = to[e]
+                    tk = ex.to
+                    pl = 1 if (ex.kind == "normal" and not ex.etype and not ex.actions and
+                               getattr(ex, "req", None) is None) else 0
+                    if tk[0] != rmap[t] or tk[1] != rnum[t] or plain[e] != pl or \
+                            chance[e] != (1 if getattr(ex, "chance", False) else 0):
+                        same = False
+                        break
+                    exits[e] = ex
+                    e += 1
+            if not same:
+                for e in range(a, b):
+                    exits[e] = None
+                    sup.append(e)
+                patched[j] = list(rx.values())
+        for j in range(n_real, n):
+            keys[j] = (rmap[j], rnum[j])
+        self.n, self.m, self.n_real = n, m, n_real
+        self.idx, self.keys, self.exits = _Nodes(mf), keys, exits
+        self.rmap, self.rnum, self.off, self.to = mf.c_rmap, mf.c_rnum, mf.c_off, mf.c_to
+        self.plain, self.chance, self.real = mf.c_plain, mf.c_chance, mf.c_real
+        self.patched, self.sup = patched, sup
+        self._pkeys = {keys[j]: 1 for j in patched}
+        self._id_at = {}
+
+    def extra_flags(self, casts, scatter):
+        return self.flags(casts, scatter, self._pkeys)
+
+    def exit_index(self, ex_id):
+        """The node index of the exit with this id(), or None — found by a walk over the exits, once per id."""
+        c = self._id_at
+        if ex_id in c:
+            return c[ex_id]
+        self.prepare_ids((ex_id,))
+        return c.get(ex_id)
+
+    def prepare_ids(self, ids):
+        c = self._id_at
+        need = {i for i in ids if i not in c and isinstance(i, int)}
+        if not need:
+            return
+        for i in need:
+            c[i] = None
+        for e, ex in enumerate(self.exits):
+            if ex is not None and id(ex) in need:
+                c[id(ex)] = e                        # (the last of equal ids: what the old dict kept)
+
+    def room_exits(self, i):
+        if i in self.patched:
+            return []                                # (its file exits are skipped; search() checks its real ones)
+        return Graph.room_exits(self, i)
+
+
+MAP_ERROR = [None]
+
 
 def graph(w):
     g = w.__dict__.get("_croute_graph")
     if g is None or not g.current(w):
-        g = Graph(w)
+        g = None
+        mf = w.__dict__.get("_mapfile")
+        if mf is not None:
+            try:
+                g = MapGraph(w, mf)
+            except Exception as ex:                  # (anything the file can't stand in for: this MudPilot's own copy)
+                MAP_ERROR[0] = repr(ex)
+                g = None
+        if g is None:
+            g = Graph(w)
         w.__dict__["_croute_graph"] = g
     return g
 
@@ -209,16 +337,23 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
     casts = (w.item_casts or {}) if have_ else None
     scatter = (w.scatter or {}) if use_scatter else None
     rs = g.flags(rs_)
-    extra = g.flags(casts, scatter)
+    extra = g.extra_flags(casts, scatter)
     # plain exits _use_fn refuses for the exit itself: a shut door, a door that just refused us
     pb = (U8 * max(1, m))()
+    for e in g.sup:                                  # (MapGraph: the file's exits of a room whose exits changed)
+        pb[e] = 1
+    patched = g.patched
     shut = w.shut_doors or ()
+    rd = w.refused_doors
+    gate_any = bool((w.char or {}).get("gate_any"))
+    if patched is not None:
+        g.prepare_ids(list(shut) + (list(rd) if rd and not gate_any else []))
     for ex_id in shut:
         e = g.exit_index(ex_id)
         if e is not None:
             pb[e] = 1
-    rd = w.refused_doors
-    if rd and not (w.char or {}).get("gate_any"):
+    now = None
+    if rd and not gate_any:
         now = _time.time()
         for ex_id, until in list(rd.items()):
             e = g.exit_index(ex_id)
@@ -267,7 +402,8 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
         return run
 
     def c_can_use(e):
-        return 1 if ok(exits[e]) else 0
+        ex = exits[e]
+        return 1 if (ex is not None and ok(ex)) else 0
 
     def c_cost(e, cur):
         return float(exit_cost(exits[e], keys[cur], have_))
@@ -280,7 +416,9 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
         return 1 if v else 0
 
     def c_rs(e):
-        ex = exits[e]
+        return c_rs_ex(exits[e])
+
+    def c_rs_ex(ex):
         okv = ok(ex)
         if rsx_d is None:
             return 0 if okv else 2                   # (no _hc: this search's own answer for the room — goals fixed)
@@ -295,10 +433,63 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
     party_carry = w._party_carry
     hv = set(have_) if have_ else set()
 
+    shut_ids = set(shut) if patched else ()
+    real_a = g.real
+
+    def blocked(ex):
+        x = id(ex)
+        if x in shut_ids:
+            return True
+        return now is not None and rd.get(x, 0) > now
+
+    def c_patched(i, cur, cost, out):
+        """A room whose exits aren't the shared file's: its real exits, as the C loop takes a room's exits (C has
+        skipped the file's ones). The same checks in the same order; costs never under 1, so C's 'already reached
+        for one step more' skip changes nothing here."""
+        for ex in patched[i]:
+            t = idx.get(ex.to)
+            if not (ex.kind == "normal" and not ex.etype and not ex.actions and getattr(ex, "req", None) is None):
+                u = 2 if ok(ex) else 0
+                if u and t is None:
+                    raise RuntimeError("exit outside the shared map")
+            elif t is None or not real_a[t]:
+                u = 0
+            else:
+                u = 1
+                in_goal = goal[t]
+                if av[t] and not in_goal:
+                    u = 0
+                elif danger_fn is not None and not in_goal and c_danger(t):
+                    u = 0
+                if u and blocked(ex):
+                    u = 0
+                if u and rs[t]:
+                    if rsx_a[t] < 0:
+                        rsx_a[t] = c_rs_ex(ex)
+                    v = rsx_a[t]
+                    if ((v & 1) and not in_goal) or (v & 2) or (v & 4):
+                        u = 0
+            if not u:
+                continue
+            if failed and (cur, ex.dir) in failed:
+                continue
+            if u == 1 and not getattr(ex, "chance", False):
+                c2 = cost + 1
+            else:
+                c2 = cost + float(exit_cost(ex, cur, have_))
+            if rs[t]:
+                if not hcs_a[t]:
+                    hc_a[t] = float(hurt_cost(keys[t], have_))
+                    hcs_a[t] = 1
+                c2 += hc_a[t]
+            out.append((ex, c2))
+
     def c_extra(i, cost):
         cur = keys[i]
         k = 0
         out = []
+        if patched and i in patched:
+            c_patched(i, cur, cost, out)
         for ex, items in (casts.get(cur, ()) if casts is not None else ()):
             # (WorldDB._route's item-teleport loop, as it is)
             if party_carry and not (items & set((w.char or {}).get("party_have") or ())):
@@ -339,14 +530,43 @@ def search(w, start, goals, passable, max_nodes, avoid, level, have, failed, fk,
         steps = [exits[e] if e >= 0 else extras_list[-e - 1] for e in path[:plen.value]]
         return ("found", steps)
     if rc == 0:
-        best = set(compress(keys, bytes(reached)))
-        tch = set(compress(keys, bytes(touched)))
+        rb = bytes(reached)
+        best = set(compress(keys, rb))
+        if patched:
+            tch = _touched(g, rb, bytearray(touched))
+        else:
+            tch = set(compress(keys, bytes(touched)))
         for d_ in (w.item_casts or {}, getattr(w, "scatter", None) or {}):   # (_fail_note's teleports / drops)
             for cur, pairs in d_.items():
                 if cur in best:
                     tch.update(ex.to for ex, _x in pairs)
         return ("exhausted", best, tch)
     return ("cutoff", None)
+
+
+def _touched(g, rb, tb):
+    """C marked the file's exits of every room it reached; for a MapGraph room whose exits changed, the rooms its own
+    exits lead to count instead (WorldDB._fail_note: what the map's exits of the rooms reached lead to)."""
+    mf, patched = g.mf, g.patched
+    off, to, roff, rfrom = mf.off, mf.to, mf.roff, mf.rfrom
+    add = []
+    for j, exs in patched.items():
+        if not rb[j]:
+            continue
+        for e in range(off[j], off[j + 1]):
+            t = to[e]
+            if rb[t] or not tb[t]:
+                continue
+            for q in range(roff[t], roff[t + 1]):
+                p = rfrom[q]
+                if rb[p] and p not in patched:
+                    break                            # (another room reached has a file exit there)
+            else:
+                tb[t] = 0
+        add.extend(ex.to for ex in exs)
+    tch = set(compress(g.keys, bytes(tb)))
+    tch.update(add)
+    return tch
 
 
 def same(a, b) -> bool:

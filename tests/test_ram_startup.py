@@ -2,6 +2,7 @@
 map file says, key order and number types too), MME's "where it spawns" text isn't kept in memory — the map's
 room panel (room_spawns) and Goto's monster search (monster_rooms) read it from the file and answer as before, and room_spawns' index is flat lists (a dict per room was ~15 MB)."""
 import json, os, sqlite3, sys
+os.environ["MUDPILOT_MAPFILE"] = "0"     # (this checks the in-process dicts; the shared file's views: test_ram_b3_gamefile)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mudpilot.worlddb import WorldDB
 

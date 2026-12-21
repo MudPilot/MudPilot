@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 
 from . import config
@@ -32,7 +33,9 @@ class BackScroll:
 
     def add(self, segs, keep):
         self.keep = min(max(int(keep or 5000), 500), MAX_KEEP)
-        self.lines.append([[t, st.tag] for t, st in segs if t])
+        # (ram 12-20) a line is a tuple of (text, tag) tuples with the tag interned: ~half the memory of
+        # [[text, tag], ...] lists at 20,000+ lines; json writes tuples as the same lists
+        self.lines.append(tuple((t, sys.intern(st.tag)) for t, st in segs if t))
         if len(self.lines) > self.keep + self.keep // 5:
             del self.lines[:len(self.lines) - self.keep]
         self.dirty = True
@@ -61,6 +64,15 @@ class BackScroll:
             self.dirty = False
         except OSError:
             pass
+
+    @staticmethod
+    def pack(lines) -> list:
+        """Loaded [[text, tag], ...] lines in the compact in-memory form add() keeps."""
+        out = []
+        for ln in lines:
+            out.append(tuple((str(seg[0]), sys.intern(str(seg[1]))) for seg in ln
+                             if isinstance(seg, (list, tuple)) and len(seg) == 2))
+        return out
 
     @staticmethod
     def load():

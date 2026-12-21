@@ -814,6 +814,7 @@ class Settings:
     deadly_rooms: list = field(default_factory=lambda: ["Muddy Underwater Passage"])  # never stand still in these
     stop_on_typed_move: bool = True      # you typed a move while it walked a path: it stops until you click Rego
     pilot_goto: bool = True              # New Go to walker (plans every step from where you really are)
+    shared_map_file: bool = False        # (RAM B1, 12-20) the route map from one shared file per map data (next start)
     pause_on_typed_move: int = 6         # you typed a move yourself: the bot keeps its hands off for this many s         # hang up when a player marked Enemy is seen
     exp_formula: str = "stock"           # "stock" MajorMUD or "greatermud"
     # config profiles 1-4 (Alt+1..4): each holds a full set of options

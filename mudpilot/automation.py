@@ -4742,10 +4742,17 @@ class Automation:
             mobs.sort(key=lambda m: not self._is_hunted(m[1]))
             self.fight(mobs)
             return
-        held_fight = bool(not cfg.auto_combat and mobs and being_hit and self._held_now())
+        held_ = self._held_now()
+        stuck_hit = bool(not cfg.auto_combat and mobs and (now - self._attacked_at) < 6 and not held_ and
+                         now - getattr(self, "_room_at", (None, now))[1] >= 5 and not self._step_in_flight())
+        held_fight = bool(not cfg.auto_combat and mobs and being_hit and (held_ or stuck_hit))
         if held_fight and self.ready("held_fight_said", 30):
-            # 0.8.224 (Dan): held / engulfed with Combat off — you can't walk away, so fight back
-            self.log("Held and being hit with Combat off — fighting back")
+            # 0.8.224 (Dan): held / engulfed with Combat off — you can't walk away, so fight back.
+            # 12-21 (Dan, a player's report: Combat off, the party held waiting on a member's rest, a bugbear hitting
+            # them for 3 minutes): "Even with combat off mp should never sit and eat hits" — being hit and not
+            # getting out of the room (5 s here, no step under way): fight back too
+            self.log("Held and being hit with Combat off — fighting back" if held_ else
+                     "Being hit with Combat off and not moving on — fighting back")
         no_attack_room = self._no_attack_room()
         fmobs = self._leave_alone(mobs)               # (jeweled vipers: never, unless someone's pinned — Dan, 12-08)
         if mobs and not fmobs:

@@ -191,7 +191,7 @@ b.x.ailments = {"held": time.time() - 120}
 check("…a minute later without a 'free' line: not any more", not b._held_now())
 from mudpilot.extras import STATUS_RES
 check("'You are engulfed!' reads as held", STATUS_RES["held"][0].search("You are engulfed!"))
-check("held fight in the tick", "held_fight = bool(not cfg.auto_combat and mobs and being_hit and self._held_now())" in src)
+check("held fight in the tick", "held_fight = bool(not cfg.auto_combat and mobs and being_hit and (held_ or stuck_hit))" in src)
 b.x.ailments = {}
 
 # 11: waiting-on-the-party rests don't swap gear

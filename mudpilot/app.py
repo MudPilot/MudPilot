@@ -153,6 +153,31 @@ def trim_lines(txt, keep, follow=True) -> int:
     return 0
 
 
+def copy_text_tags(src, dst, chunk=500):
+    """Copy src's text and tags onto the end of dst. (ram 12-20) A few hundred lines at a time: one dump of a full
+    20,000-line screen was a list of ~100k tuples (plus Tcl's copy of it), and Back-scroll / find left the window
+    ~60 MB bigger for good, because Windows doesn't get freed heap back. Same text, same tags: a dump doesn't
+    report a tag already on at its start, so a tag running over a chunk's edge keeps its on_ mark from before."""
+    last = int(src.index("end-1c").split(".")[0])
+    a = 1
+    while a <= last:
+        b = a + chunk
+        start = f"{a}.0"
+        end = f"{b}.0" if b <= last else "end-1c"
+        for key, val, idx in src.dump(start, end, text=True, tag=True):
+            if key == "tagon":
+                dst.mark_set(f"on_{val}", "end-1c")
+                dst.mark_gravity(f"on_{val}", "left")
+            elif key == "tagoff":
+                try:
+                    dst.tag_add(val, f"on_{val}", "end-1c")
+                except tk.TclError:
+                    pass
+            elif key == "text":
+                dst.insert("end-1c", val)
+        a = b
+
+
 class FlowRow(ttk.Frame):
     """Buttons that wrap onto another line when the panel is too narrow, instead of running off its edge (Dan,
     2026-11-03: on Revolution's screen the Bosses tab lost its buttons and the Track box off the side/bottom)."""
@@ -3409,6 +3434,8 @@ class App:
             row=0, column=0, sticky="w")
         self._check(wk, "pilot_goto", "New Go to walker (plans every step from where you really are)").grid(
             row=1, column=0, sticky="w")
+        self._check(wk, "shared_map_file", "Share the route map with my other MudPilots on this computer (less memory; "
+                    "takes effect next start)").grid(row=2, column=0, sticky="w")
         ar = ttk.LabelFrame(f, text="Auto-roam", padding=8)
         ar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(10, 0))
         self._roam_box(ar).pack(fill="x")
@@ -5054,6 +5081,22 @@ Good to know
     # ------------------------------------------------------------------ bosses
     def _boss_tab(self, nb):
         f = ttk.Frame(nb, padding=8)
+        # (Dan, 12-21: the settings pushed the list off the page — "a drop down box to see the settings on top of the
+        #  bosses tab and not have them display all the time". Closed at first; a click shows / hides them)
+        tog = ttk.Button(f, text="Boss settings ▸", style="Toolbutton")
+        tog.pack(anchor="w")
+        top_f = f
+        f = sett_f = ttk.Frame(top_f)
+
+        def _toggle():
+            if sett_f.winfo_manager():
+                sett_f.pack_forget()
+                tog.configure(text="Boss settings ▸")
+            else:
+                sett_f.pack(anchor="w", fill="x", after=tog)
+                tog.configure(text="Boss settings ▾")
+        tog.configure(command=_toggle)
+        self._boss_settings_toggle = _toggle
         intro = ttk.Label(f, text="Bosses show up here once you kill them (kills are detected automatically), so "
                                   "you can see when they're due back. Only bosses worth exp or that drop items are "
                                   "listed. Respawn times come from MME.", style="Muted.TLabel", wraplength=440)
@@ -5091,6 +5134,7 @@ Good to know
         ff.pack(anchor="w", padx=(22, 0))
         ttk.Label(ff, text="after a kill send").pack(side="left")
         ttk.Entry(ff, textvariable=self._var("boss_loot_cmd"), width=12).pack(side="left", padx=4)
+        f = top_f
         self.boss_next = ttk.Label(f, text="", style="Muted.TLabel")
         self.boss_next.pack(anchor="w")
         # (Dan, 2026-12-09: the Last hunt column sat off the right edge — "last killed or checked" goes next to the
@@ -5736,7 +5780,7 @@ Good to know
         self.term.mark_set("partial", "end-1c")
         self.term.configure(state="disabled")
         self.term.see("end")
-        self.backscroll.lines = list(lines)
+        self.backscroll.lines = BackScroll.pack(lines)
 
     def add_line(self, segs):
         segs = self._collapse_prompts(segs)
@@ -5932,17 +5976,7 @@ Good to know
                                   background=self.term.tag_cget(tag, "background"))
             except tk.TclError:
                 pass
-        for key, val, idx in self.term.dump("1.0", "end-1c", text=True, tag=True):
-            if key == "tagon":
-                txt.mark_set(f"on_{val}", "end-1c")
-                txt.mark_gravity(f"on_{val}", "left")
-            elif key == "tagoff":
-                try:
-                    txt.tag_add(val, f"on_{val}", "end-1c")
-                except tk.TclError:
-                    pass
-            elif key == "text":
-                txt.insert("end-1c", val)
+        copy_text_tags(self.term, txt)
         txt.tag_configure("hit", background="#e6b450", foreground="#0b0d10")
         txt.configure(state="disabled")
         txt.see("end")
@@ -8310,6 +8344,12 @@ Good to know
             return
         busy = bool(b.walking or getattr(b, "_planning", False))
         rt["seen_walk"] = rt["seen_walk"] or busy
+        gu = getattr(b, "_goto_by_user", None)
+        if (gu and gu[1] > rt["t"] + 0.5 and tuple(gu[0]) != rt["key"]) or getattr(b, "loop", False):
+            # (a player's report 12-21: Run to a tower, then a Loop picked a minute later — the loop's long Go to
+            #  counted as the Run trip still going, Combat stayed off, and the party stood being hit for 3 minutes.
+            #  Another Go to or a Loop of yours ends the Run trip: Combat back the way it was)
+            busy = False
         if busy or time.time() - rt["t"] < 3:
             self.root.after(1000, self._run_trip_watch)
             return

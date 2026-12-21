@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["MUDPILOT_CROUTE_CHECK"] = "1"
+os.environ["MUDPILOT_MAPFILE"] = "0"                # (this one checks the process's own copy: croute.Graph)
 
 from mudpilot import croute, worlddb  # noqa: E402
 

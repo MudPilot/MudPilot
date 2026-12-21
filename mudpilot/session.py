@@ -53,6 +53,8 @@ class Session:
             self._bbs_sync(board=True)          # a character that follows a saved BBS: as the BBS is now (12-20)
         world_path = world_path or config.world_path(self.settings.board)
         progress(15, f"Unrolling the map of {self.settings.board or 'the Realm'}…")
+        from . import mapfile
+        mapfile.configure(self.settings)        # (RAM B1: one shared route map file per map data, if switched on)
         self.world = self._open_world(world_path)
         progress(48, f"{len(self.world.rooms):,} rooms, {len(getattr(self.world, 'monsters', {}) or {}):,} monsters "
                      "— waking the bot…")
@@ -1725,6 +1727,20 @@ class Session:
         me = (self.settings.my_name or "").lower()
         names = [n for n in self.state.party if n.lower() != me]
         leading = getattr(x, "_own_party", False) or (names and not getattr(x, "_following", None))
+        cb = getattr(self, "comeback", None)
+        if cb is not None and leading:
+            # (Dan, 12-20 22:24, Omni: Dimebag @stop'd us and closed for his update; 20 s later we closed for ours.
+            #  He'd already left the party, so only Tommy was noted — back in, Tommy's automatic @rego walked the loop
+            #  off without him. A member who's restarting or dropped is still one of ours: invite them back, and
+            #  an @rego waits for them like the others)
+            have = {n.split()[0].lower() for n in names}
+            gone = [n for n in list(getattr(cb, "away", {}) or {}) if cb.stepped_away(n)] + \
+                   [n for n, v in (getattr(cb, "missing", {}) or {}).items() if (v or {}).get("why") == "dropped"]
+            for n in gone:
+                n = str(n).split()[0] if str(n).split() else ""
+                if n and n.isalnum() and n.lower() != me and n.lower() not in have:
+                    have.add(n.lower())
+                    names.append(n.capitalize())
         self._reinvite = names if (leading and names) else []
 
     def _join_watch_tick(self):

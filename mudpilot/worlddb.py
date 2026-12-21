@@ -133,6 +133,64 @@ class Exit:
         return cmd.strip().lower() in [c.lower() for c in self.text_commands]
 
 
+
+class PlainExit:
+    """(RAM B2, 12-20, only with the shared map file on) A plain exit, the ~95% with no door, text, action or
+    requirement: just a direction and a room. It answers every read exactly as an Exit with the same fields would
+    (the rest are class constants), compares equal the same way, and has the same repr, but holds only what differs
+    from room to room: 64 bytes against an Exit's 136 (Paradigm's ~133k plain exits: ~9.6 MB per character).
+    It is made once at load and stays the room's exit object (id(), `is`, croute and the shut/refused sets see
+    the same object every time). add_action and kind work as on an Exit. Nothing writes the other fields of a plain
+    exit (req, item_cast, scatter, etype… only ever go on doors, hidden, cast and teleport exits, or on new Exit
+    objects); if anything ever did, it fails loudly (AttributeError) rather than quietly changing a constant."""
+    __slots__ = ("dir", "to", "actions", "kind")   # (actions / kind: writable as on an Exit — add_action, tests)
+    etype = ""
+    visible = True
+    door = False
+    req = None
+    chance = False
+    item_cast = None
+    scatter = None
+    _moves = None          # (only cast exits cache _cast_moves_you; spends_item's cache write is try/except)
+    _spends = None
+
+    def __init__(self, dir: str, to: Room):
+        self.dir = dir
+        self.to = to
+        self.actions = _NO_ACTIONS
+        self.kind = "normal"
+
+    needs_actions = Exit.needs_actions
+    action_cmds = Exit.action_cmds
+    steps_needed = Exit.steps_needed
+    action_items = Exit.action_items
+    text_commands = Exit.text_commands
+    text_command = Exit.text_command
+    accepts = Exit.accepts
+    add_action = Exit.add_action
+
+    def __eq__(self, other):
+        # the dataclass's == : same class (Exit or PlainExit here), the compared fields equal
+        if other.__class__ is PlainExit or other.__class__ is Exit:
+            return (self.dir, self.to, self.etype, self.visible, self.door, self.kind, self.actions) == \
+                (other.dir, other.to, other.etype, other.visible, other.door, other.kind, other.actions)
+        return NotImplemented
+
+    __hash__ = None                          # (an Exit isn't hashable either: eq without frozen)
+
+    def __repr__(self):
+        return (f"Exit(dir={self.dir!r}, to={self.to!r}, etype={self.etype!r}, visible={self.visible!r}, "
+                f"door={self.door!r}, kind={self.kind!r}, actions={self.actions!r})")
+
+
+def is_plain_exit(ex) -> bool:
+    """An Exit a PlainExit can stand in for: nothing on it but its direction and room."""
+    return (ex.__class__ is Exit and ex.kind == "normal" and ex.etype == "" and ex.visible is True
+            and ex.door is False and not ex.actions and ex.actions is _NO_ACTIONS and ex.req is None
+            and ex.chance is False and ex.item_cast is None and ex.scatter is None and ex._moves is None
+            and ex._spends is None)
+
+
 EXITS_GEN = [0]         # bumped whenever a room's exits change: croute.py's copy of the map for C rebuilds then
 
 
@@ -639,6 +697,11 @@ class WorldDB:
             self._load(con)
         finally:
             con.close()     # a damaged file mustn't stay open: Windows can't move an open file aside to heal it
+        from . import mapfile
+        if mapfile.enabled():
+            # (RAM B1, 12-20: the C route map from one shared file — built here, from the map as world.db gives it,
+            #  before this character's learned exits and board fixes go on top)
+            self.__dict__["_mapfile"] = mapfile.for_world(self)
 
     def _load(self, con):
         self.rooms.clear(); self.by_name.clear(); self.by_hash.clear()
@@ -646,8 +709,17 @@ class WorldDB:
         #  lists, ~19k hashes, and the exits a handful of directions and door texts. One copy of each)
         one = {}
         one_ = one.setdefault
+        # (12-20, memory: the same for numbers — SQLite makes a new int object for every value above 256, so 54k
+        #  room numbers (13k different) and 31k light levels (26 different) each held their own. Ints only, matched
+        #  by exact type, so a value never changes type: _int(v) is v, or an equal int made earlier)
+        ints = {}
+        ints_ = ints.setdefault
+
+        def _int(v):
+            return ints_(v, v) if type(v) is int and not -5 <= v <= 256 else v
         for mp, rm, name, light, shop, npc, lair, placed, mh in con.execute("SELECT * FROM rooms"):
-            key = (mp, rm)
+            key = (_int(mp), _int(rm))
+            light, shop, npc = _int(light), _int(shop), _int(npc)
             # (0.8.201, walk check: 14 map-17 Mausoleum rooms are padded with spaces in MME — the game's line is
             #  stripped, so they never matched and the tracker put us in a look-alike)
             name = one_((name or "").strip(), (name or "").strip())
@@ -678,6 +750,11 @@ class WorldDB:
         except sqlite3.Error:
             pass                                     # older import
         notes = []
+        from . import mapfile
+        # (RAM B2, 12-20: with the shared map file on, plain exits are made slim right here — made first and swapped
+        #  later, the freed Exits stayed as holes in Python's memory and the process didn't get any smaller)
+        slim = mapfile.enabled()
+        n_plain = 0
         for mp, rm, d, raw in con.execute("SELECT * FROM exits"):
             r = self.rooms.get((mp, rm))
             ex = parse_exit(d, raw)
@@ -688,6 +765,9 @@ class WorldDB:
                 to = self.rooms.get(ex.to)
                 if to is not None:
                     ex.to = to.key                   # the room's own key tuple, not a copy per exit
+                if slim and is_plain_exit(ex):
+                    ex = PlainExit(ex.dir, ex.to)
+                    n_plain += 1
                 r.exits[d] = ex
             elif r:
                 an = parse_action_note(raw)
@@ -733,6 +813,8 @@ class WorldDB:
                 if ex.kind == "hidden" and not ex.actions and ex.needs_actions:
                     ex.add_action({"n": 1, "cmds": triggers, "item": None, "room_cmd": True})
                     self.action_exits += 1
+        if slim:
+            self.plain_exits = n_plain
         try:
             self.version = con.execute("PRAGMA user_version").fetchone()[0]
         except sqlite3.Error:
@@ -741,6 +823,8 @@ class WorldDB:
         self.__dict__.pop("_summ_one", None)
         self._wander_idx = None
         same = {}
+        from . import mapfile, gamefile
+        ad_rows = [] if mapfile.enabled() else None
         for row in con.execute("SELECT * FROM monsters"):
             num, nm, exp, hp, al, ig = row[:6]
             mr, und, ab = (row[6], row[7], row[8]) if len(row) > 8 else (50, 0, "{}")
@@ -758,11 +842,28 @@ class WorldDB:
                                   "limit": glimit}        # MME GameLimit: at most this many in the realm at once
             if atk:
                 try:
-                    self.monsters[num]["attack_data"] = _own(_share_ro(json.loads(atk), one, same))
-                    if "mtype" in self.monsters[num]["attack_data"]:
-                        self.monsters[num]["type"] = self.monsters[num]["attack_data"]["mtype"]
+                    if ad_rows is not None:
+                        ad = json.loads(atk)             # (only for 'mtype' and the check; the text is what's kept)
+                        keep = type(ad) is dict and bool(ad)
+                        ad_rows.append((num, atk if keep else None, self.monsters[num],
+                                        {f: ad[f] for f in gamefile.Record.FAST if f in ad} if keep else None))
+                        self.monsters[num]["attack_data"] = None if keep else _own(_share_ro(ad, one, same))
+                    else:
+                        ad = _own(_share_ro(json.loads(atk), one, same))
+                        self.monsters[num]["attack_data"] = ad
+                    if "mtype" in ad:
+                        self.monsters[num]["type"] = ad["mtype"]
                 except ValueError:
                     pass
+        if ad_rows:
+            # (RAM B3, 12-20: shared map file on — every monster's attack_data from one file every MudPilot maps, a
+            #  read-only view decoded when read; anything wrong → the shared-copies dicts, exactly as with it off)
+            tab = gamefile.table("ad", ((n, t) for n, t, _m, _f in ad_rows if t is not None), as_json=True)
+            for n, t, m, fast in ad_rows:
+                if t is not None:
+                    m["attack_data"] = gamefile.Record(tab, n, fast) if tab is not None else \
+                        _own(_share_ro(json.loads(t), one, same))
+            del ad_rows
         self.spells = {}
         try:
             for num, data in con.execute("SELECT * FROM spells"):
@@ -1817,6 +1918,12 @@ class WorldDB:
             room_tb = con.execute("SELECT * FROM room_tb").fetchall()
         except sqlite3.Error:
             return                                   # older import (v4): just the room_cmds lines
+        from . import gamefile
+        shared = gamefile.table("tb", self.textblocks.items())
+        if shared is not None:
+            # (RAM B3, 12-20: with the shared map file on, the same records from one file every MudPilot maps —
+            #  read-only tuples, decoded per read; setting off / anything wrong → this dict, as before)
+            self.textblocks = shared
         # monsters you talk to that take you somewhere (a guide: 'visit' → 13/1) — shown in 'why no route'
         self.npc_ways = {}
         self.npc_gives = {}                      # item → [{"cmd", "room", "monster", "req"}]: 'ask commander orb'

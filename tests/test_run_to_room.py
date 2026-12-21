@@ -60,6 +60,21 @@ a.s.bot.walking = False; a.s.state.room = (2, 2)
 a.root.q.pop(0)()
 check(f"Sneak arrived: back to Fight ({a.log[-1]})", a.mode == "fight" and a.log[-1][1] == "Sneak arrived")
 
+# a player's report 12-21: Run to a room, then a Loop picked on the way — the loop's long Go to kept the Run trip
+# 'going', Combat stayed off and the party stood being hit. Another Go to of yours ends the Run trip
+a = Fake("fight")
+a.run_to_room((1, 2327)); a._run_trip["t"] -= 10
+a.root.q.pop(0)()
+check("Run trip walking: still on Run", a.mode == "run")
+a.s.bot._goto_by_user = ((1, 1450), time.time())    # you picked a Loop: its Go to to the loop's start
+a.root.q.pop(0)()
+check(f"your next Go to ends the Run trip: Combat back to Fight ({a.log[-1]})", a.mode == "fight" and not a._run_trip)
+a = Fake("fight")
+a.run_to_room((1, 2327)); a._run_trip["t"] -= 10
+a.s.bot._goto_by_user = ((1, 2327), time.time())    # the Run's own Go to
+a.root.q.pop(0)()
+check("the Run's own Go to doesn't end it", a.mode == "run" and a._run_trip)
+
 # the picker: both modes build, Run mode's first button is Run
 import tkinter as tk
 from tkinter import ttk

@@ -2,6 +2,26 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.304
+- **Combat off never stands and takes hits:** if something keeps hitting you and the walk isn't getting you out of
+  the room (waiting on the party, a hold), MudPilot fights back.
+- **Boss hunts over several lairs** (e.g. the crimson mist's 16) go on to the next lair when the party arrived
+  mid-fight and rested there; they used to give up with 'the walk there stopped'.
+- **Run** to a room then picking another Go to or a Loop on the way puts Combat back: it used to stay off for the
+  whole new trip, and the party stood being hit.
+- **Restarts:** a party member who'd already logged off for their own update when the leader restarted is waited
+  for again; the others' automatic @rego used to set off without them.
+- **Bosses tab:** its settings sit behind a 'Boss settings ▸' button, so the boss list has the room.
+
+**Less memory, again:**
+- **Back-scroll / find (Alt+B)** copies the screen in pieces, so the program keeps about 28 MB less after you've used
+  it; the back-scroll kept for restarts takes ~3 MB less. Room numbers are shared at load (−2 MB on Paradigm).
+- **New, off by default: Settings → Moving → Walker → "Share the route map…"** — every MudPilot on the same board
+  shares one read-only map file instead of each building its own copy, and plain exits and game text are stored
+  slimmer. Measured per Paradigm character: **115 → 87 MB** of private memory with the map work alone (Stock 66 → 52),
+  plus ~9 MB from shared game text. Routes are identical (over 12,000 compared), and long simulations, several
+  characters starting at once and damaged map files all behaved the same. Try it on one character first.
+
 ## 0.8.303
 **Less memory: about 55 MB less per Paradigm character once it's playing (about 25 MB on Stock), roughly a fifth**, measured,
 with no change in behaviour (Stock in brackets below):
