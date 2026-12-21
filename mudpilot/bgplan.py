@@ -59,6 +59,7 @@ def plan(session, fn, done=None, ask=None, after=None, ask_in_thread=False):
 
     session.bot._planning = True
     session.bot._plan_seq = getattr(session.bot, "_stop_seq", 0)   # (a Stop / user_walk since: this plan's dead)
+    session.bot._plan_t0 = time.time()      # (goto_bg: a Go to waiting for this one — is this one yours?)
     t = threading.Thread(target=work, name="route-plan", daemon=True)
     t.start()
 
@@ -73,6 +74,10 @@ def plan(session, fn, done=None, ask=None, after=None, ask_in_thread=False):
             if n == "__ask__":
                 try:
                     k["box"]["v"] = bool(ask(*a))
+                except Exception:
+                    # (threads hunt 12-20) the Yes/No window failing (a Tk 'grab failed', the window closing) is a No —
+                    # raised out of poll, poll never ran again: _planning stuck True and send/log left on a dead queue
+                    k["box"]["v"] = False
                 finally:
                     k["ev"].set()
                 continue

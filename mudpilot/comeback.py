@@ -301,11 +301,18 @@ class Comeback:
     def teleport_note(self, sender, msg) -> bool:
         """Following: our (just broken-off) leader telepathed '{teleported - come to me: … map 1 room 1813}' — walk
         there, then ask to be invited back (session._rejoin)."""
-        if not self.TELEPORT_NOTE_RE.search(msg or "") or self.leading():
+        if not self.TELEPORT_NOTE_RE.search(msg or ""):
             return False
         now = time.time()
         rj = getattr(self.s, "_rejoin", None) or {}
         ll = getattr(self, "_left_leader", None)
+        if self.leading():
+            # (live 12-20 15:56: the leader's note comes ~0.5 s after the break, before the next 'par' empties our
+            #  party list — with nobody followed that looked like leading and both members stayed in the trap room
+            #  asking a leader who never comes back after its own teleport. Only our own party counts as leading then)
+            just_left = ll and now - ll[1] < 60 and (ll[0] or "").lower() == (sender or "").lower()
+            if not just_left or getattr(self.s.bot.x, "_own_party", False):
+                return False
         known = {(rj.get("leader") or "").lower(), (getattr(self.s.bot.x, "_followed", None) or "").lower(),
                  (getattr(self.s.bot.x, "_following", None) or "").lower()}
         if ll and now - ll[1] < 600:
@@ -321,8 +328,12 @@ class Comeback:
                               "ask_first": True, "no_rego": True, "went": now}
         else:
             rj["went"] = now
-        if tuple(self.s.state.room or ()) == room or self._here(sender):
-            return True                              # already there: the rejoin asks for the invite
+        here = tuple(self.s.state.room or ())
+        if here == room or (not here and self._here(sender)):
+            # already there: the rejoin asks for the invite. (Only by the room list when we don't know our room: they
+            # just told us where they landed, and the room we last looked at still lists them from before they
+            # teleported out — live 12-20 15:56, the leader still in the trap room's 'Also here:')
+            return True
         self.s.log(f"Comeback: {sender} teleported to {room[0]}/{room[1]} — walking there to rejoin")
         self._ask_where(sender, ask=False)
         self.fetch["no_invite"] = True

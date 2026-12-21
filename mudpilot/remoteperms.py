@@ -182,9 +182,12 @@ def grant(cfg, name: str, value, this_only: bool) -> None:
             set_own(cfg, name, None)
         else:
             set_own(cfg, name, value)
-    else:
-        set_shared(cfg, name, value)
+    elif set_shared(cfg, name, value):
         set_own(cfg, name, None)
+    else:
+        # (ui2 hunt 12-20) no BBS address yet (a new character), or the shared file couldn't be written: keep it for
+        # this character — it used to save nothing and drop this character's own entry too
+        set_own(cfg, name, value if (value or _find(shared(cfg), name) is not None) else None)
     try:
         cfg.save()
     except Exception:

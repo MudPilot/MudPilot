@@ -629,7 +629,7 @@ class GameData(ttk.Frame):
             only = q in ("auto", "auto-get", "get")
             only_st = q in ("stash", "auto-stash")
             n = 0
-            for num, g in sorted(gear.items()):
+            for num, g in sorted((getattr(self.s.world, "gear", {}) or {}).items()):     # (this board's — ui2 12-20)
                 nm = g.get("name") or ""
                 if mine_only.get() and not rs.get(nm.lower()):
                     continue                           # (a player's ask, 12-12: like Monsters' 'Only monsters I've set…')
@@ -832,13 +832,14 @@ class GameData(ttk.Frame):
         f = ttk.Frame(nb, padding=8)
         cols = ("Map/Room", "Name", "Stop before boss", "Exits", "Hash")
         tf, t = _tree(f, cols, (80, 240, 200, 230, 80))
-        w = self.s.world
         cfg = self.s.settings
 
+        # (ui2 hunt 12-20: self.s.world, not the map the window opened with — after a board switch this tab
+        #  searched, named and walked to the old board's rooms)
         def room_bosses(k):
             # 0.8.227.8 (Dan: "I'd like the box to be able to be unticked as the character gets bigger and wants to
             # just roll right in"): the room's bosses, with the same Stop list as the Bosses tab (boss_no_stop)
-            return [b for b in (w.bosses_by_room().get(k) or []) if b.get("exp", 0) > 0]
+            return [b for b in (self.s.world.bosses_by_room().get(k) or []) if b.get("exp", 0) > 0]
 
         def stop_txt(k):
             bs = room_bosses(k)
@@ -852,9 +853,9 @@ class GameData(ttk.Frame):
             t.delete(*t.get_children())
             q = q.strip()
             if q.lower() == "bosses":
-                hits = sorted(k for k in w.bosses_by_room() if room_bosses(k) and w.room(k))
+                hits = sorted(k for k in self.s.world.bosses_by_room() if room_bosses(k) and self.s.world.room(k))
                 for k in hits:
-                    r = w.room(k)
+                    r = self.s.world.room(k)
                     t.insert("", "end", iid=f"{k[0]}/{k[1]}", values=(f"{k[0]}/{k[1]}", r.name, stop_txt(k), "", ""))
                 return
             if len(q) < 2:
@@ -863,15 +864,15 @@ class GameData(ttk.Frame):
             if "/" in q:
                 try:
                     a, b = (int(x) for x in q.split("/", 1))
-                    if w.room((a, b)):
+                    if self.s.world.room((a, b)):
                         hits = [(a, b)]
                 except ValueError:
                     pass
             if not hits:
                 ql = q.lower()
-                hits = [k for k, r in w.rooms.items() if ql in r.name.lower()][:500]
+                hits = [k for k, r in self.s.world.rooms.items() if ql in r.name.lower()][:500]
             for k in sorted(hits):
-                r = w.room(k)
+                r = self.s.world.room(k)
                 ex = ", ".join(f"{d.lower()}→{e.to[0]}/{e.to[1]}" if e.to else d.lower() for d, e in r.exits.items())
                 h = r.mega_hash or ""
                 t.insert("", "end", iid=f"{k[0]}/{k[1]}", values=(f"{k[0]}/{k[1]}", r.name, stop_txt(k), ex, h))
@@ -925,7 +926,7 @@ class GameData(ttk.Frame):
             k = sel()
             if k:
                 self.s.state.set_room(k)
-                self.s.log(f"Location set by hand: {k[0]}/{k[1]} {w.room(k).name}")
+                self.s.log(f"Location set by hand: {k[0]}/{k[1]} {getattr(self.s.world.room(k), 'name', '')}")
         def relearn():
             self.s.state.candidates = []
             b = self.s.bot
@@ -954,12 +955,13 @@ class GameData(ttk.Frame):
         f = ttk.Frame(nb, padding=8)
         cols = ("Name", "Kind", "Steps", "From", "To")
         tf, t = _tree(f, cols, (220, 60, 50, 200, 200))
-        w = self.s.world
+        shown = {}                   # iid → the path that row shows
         def rname(k):
-            r = w.room(k) if k else None
+            r = self.s.world.room(k) if k else None
             return f"{k[0]}/{k[1]} {r.name}" if r else "?"
         def fill(q=""):
             t.delete(*t.get_children())
+            shown.clear()
             q = q.strip().lower()
             for i, mp in enumerate(self.s.paths):
                 a = mp.steps[0].room if mp.steps else None
@@ -969,14 +971,17 @@ class GameData(ttk.Frame):
                 if q and q not in txt:
                     continue
                 t.insert("", "end", iid=str(i), values=(mp.title, "loop" if loop else "path", len(mp.steps), rname(a), rname(b)))
+                shown[str(i)] = mp
         bar, _v = _search_bar(f, fill, "Find path / loop (name or room)")
         bar.pack(fill="x")
         tf.pack(fill="both", expand=True, pady=6)
         act = ttk.Frame(f)
         act.pack(fill="x")
         def chosen():
+            # (ui2 hunt 12-20: was self.s.paths[row number] — once the list changed under an open window (a path
+            #  deleted or imported, another board) Run started a different path than the one picked, or IndexError)
             s_ = t.selection()
-            return self.s.paths[int(s_[0])] if s_ else None
+            return shown.get(s_[0]) if s_ else None
         def run(loop):
             mp = chosen()
             if mp:

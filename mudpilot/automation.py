@@ -459,8 +459,14 @@ class Automation:
                 max_loss = st.max_hp * (100 - min(100.0, target)) / 100
         from . import gearswap
         try:
-            on, back, notes = gearswap.plan(self.s.world, st.carrying, w_hp, w_mana, st.level or cfg.char_level,
-                                            keep=keep, hp_room=hp_room, max_loss=max_loss)
+            from .scrolls import class_num
+            w_ = self.s.world
+            cls = class_num(w_, st.char_class or cfg.char_class)
+            rn = (getattr(st, "race", "") or "").lower()
+            race = next((k for k, v in (getattr(w_, "races", None) or {}).items()
+                         if rn and (v.get("Name") or "").lower() == rn), 0)
+            on, back, notes = gearswap.plan(w_, st.carrying, w_hp, w_mana, st.level or cfg.char_level,
+                                            keep=keep, hp_room=hp_room, max_loss=max_loss, cls=cls, race=race)
         except Exception as ex:
             self.log(f"Regen gear: {ex}")
             return [], []
@@ -2360,7 +2366,8 @@ class Automation:
             return []
         skip = {n.strip().lower() for n in (cfg.boss_no_stop or [])}
         bosses = [b for b in bosses if b["name"].lower() not in skip and not self._is_hunted(b)
-                  and b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_dead(b) and b["num"] not in want]
+                  and b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_refused(b)
+                  and not self._boss_dead(b) and b["num"] not in want]
         if not bosses:
             return []
         pct = int(getattr(cfg, "boss_stop_pct", 40) or 0)
@@ -2742,7 +2749,9 @@ class Automation:
         bgplan.plan(self.s, lambda a: self.goto(target, then=then, ask=ask, _retry=retry, _looked=looked),
                     after=getattr(self.s, "tk_after", None))
 
-    def goto_bg(self, target, then=None, done=None, retry=False, _by=None):
+    BG_WAIT_SECS = 120      # goto_bg: longest a Go to waits for another one still being worked out
+
+    def goto_bg(self, target, then=None, done=None, retry=False, _by=None, _since=None):
         """A Go to the bot starts itself (back to the loop, an errand, a trip, Comeback…), worked out off the window's
         thread like one you start (HUNT_1123 #24: on the window's they froze it for 2-13 s). The walk waits for the
         route, fighting and healing carry on (bgplan / walk()). done(ok) runs on the window's thread when it's
@@ -2759,18 +2768,43 @@ class Automation:
             kw["_retry"] = True
         key = frozenset(target) if isinstance(target, (set, frozenset)) else tuple(target)
         after = getattr(self.s, "tk_after", None)
-        if getattr(self, "_planning", False) and getattr(self, "_pilot_plan", False) and after is not None and                 threading.current_thread() is threading.main_thread():
-            # (replan_bg 12-01) the walk's own re-plan is on the planner's thread (pilot._replan_bg) — a moment, and
-            # this Go to takes over from that walk anyway: go when it's done, not "no route" (on the window's thread
-            # the re-plan used to hold everything till it was done)
-            seq0 = getattr(self, "_stop_seq", 0)
-            after(100, lambda: getattr(self, "_stop_seq", 0) == seq0 and
-                  self.goto_bg(target, then=then, done=done, retry=retry, _by=by))
-            return None
         if getattr(self, "_planning", False) and getattr(self, "_bg_goto", None) == key and \
                 threading.current_thread() is threading.main_thread():
             self.status = "Calculating route — one moment please…"
             return None                        # this very Go to is being worked out already: it goes when it's done
+        since = _since or time.time()
+        if getattr(self, "_planning", False) and after is not None and \
+                threading.current_thread() is threading.main_thread() and \
+                (getattr(self, "_pilot_plan", False) or time.time() - since < self.BG_WAIT_SECS):
+            # (replan_bg 12-01) the walk's own re-plan is on the planner's thread (pilot._replan_bg) — a moment, and
+            # this Go to takes over from that walk anyway: go when it's done, not "no route" (on the window's thread
+            # the re-plan used to hold everything till it was done).
+            # (threads hunt 12-20) the same for any other Go to being worked out: goto() refuses on the window's
+            # thread while one is, and the caller took that as 'no route' — PVE 12-18 14:54: a Rego planning for 11 s,
+            # and 'Comeback: no route to Evolution — carrying on' (then Revolution) in the same seconds, both on the
+            # pier 1/1813. Go when it's done instead
+            seq0, p0 = getattr(self, "_stop_seq", 0), getattr(self, "_plan_t0", None) or since
+            waiting = self.__dict__.setdefault("_bg_waiting", set())
+            if key in waiting and not _since:
+                return None                    # (the same Go to already waits: an errand's every-5-s retry, say)
+            waiting.add(key)
+
+            def again():
+                waiting.discard(key)
+                if getattr(self, "_stop_seq", 0) != seq0:
+                    return                     # (a Stop / a loop picked meanwhile: never starts, as goto_bg's fin)
+                if (getattr(self, "_user_goto_at", 0) or 0) >= min(p0, since) - 0.5:
+                    # your own Go to is what was being worked out, or came since: that's where you're going — this
+                    # one doesn't take over; the caller gets goto()'s refusal, as before
+                    # (review_d 12-20: …but not once yours has set off — before, that 'no' came while yours was still
+                    #  being worked out; now it comes after, and a caller's 'no route → start the loop from here'
+                    #  took the walk over from your Go to. Yours walking = dropped, as a Stop drops it)
+                    if done and not (self.walking and not getattr(self, "_planning", False)):
+                        done(False)
+                    return
+                self.goto_bg(target, then=then, done=done, retry=retry, _by=by, _since=since)
+            after(100, again)
+            return None
         if after is None or getattr(self, "_planning", False):
             # (another route being worked out: goto() says so and returns False on the window's thread, as before)
             self._goto_by_next = by
@@ -3362,7 +3396,14 @@ class Automation:
         if self.called_off(target) or self._stopped_since(seq0):
             return False                             # (0.8.224.2, review: stopped while the route question was up)
         self._goto_alt = None
+        pa0 = getattr(self, "_pending_abil", None)
         chk = self._goto_check(here, target, route, then, ask)
+        if self._stopped_since(seq0):
+            # (threads hunt 12-20: a Stop / a loop picked while the last checks ran on the planner's thread — pockets
+            #  of up to 3000 rooms, a door question — and the walk set off anyway; an 'st' it parked would too, later)
+            if getattr(self, "_pending_abil", None) is not pa0:
+                self._pending_abil = None
+            return False
         if chk is not None:
             return chk
         route = self._goto_alt or route
@@ -3371,6 +3412,8 @@ class Automation:
         r = self.s.world.room(target)
         mp = path_from_route(self.s.world, here, route, name=f"Go to {target[0]}/{target[1]} {r.name}")
         mp.out_items = sorted(getattr(self, "_goto_out", None) or ())
+        if self._stopped_since(seq0):
+            return False
         self.after_goto = then
         self._goto_target = tuple(target) if not isinstance(target, (set, frozenset)) else None
         t0_ = time.time()
@@ -3943,6 +3986,13 @@ class Automation:
             self.partyflags.asking = None
         if (getattr(self, "_boat", None) or {}).get("goto"):
             self._boat = None                        # (a Go to waiting for the ship to land)
+        rq = getattr(getattr(self.s, "remote", None), "_route_q", None)
+        if rq and getattr(self, "_planning", False):
+            # (threads hunt 12-20) a remote @goto's 'take X? y or n' holds the planner's thread up to 90 s: after the
+            # Stop button (or a loop picked, a move typed) that plan won't go anyway — No now, as @stop already did,
+            # so Rego / your next Go to aren't 'Calculating route' for a minute and a half
+            rq["v"] = False
+            rq["ev"].set()
         self._stop_seq = getattr(self, "_stop_seq", 0) + 1
 
     def user_walk(self):
@@ -5803,6 +5853,17 @@ class Automation:
             return False
         return ((rec or {}).get("name") or shown).lower() in ref or shown.lower() in ref
 
+    def _boss_refused(self, b) -> bool:
+        """Hunt 12-20 (fight2): a good boss the game won't let you attack this session (_evil_blocked: 'won't let you
+        attack templar (your evil warnings are on)' — every good monster) that won't go for you either (you're not
+        evil): nothing to stop before, wall off or get ready for. Dimebag (attack good on), 12-20 10:38 refused the
+        templar, then 10:59 'Going round Mayor Godfrey, boatman's room (107 more rooms, 239 steps)' — to get to the
+        raft seller, round two good NPCs it could no longer fight; 13:49 / 16:04 round the Mayor again."""
+        try:
+            return bool(b) and self._evil_blocked(b.get("name") or "", b) and not self._me_evil()
+        except Exception:
+            return False
+
     def hostile(self, rec) -> bool:
         """Good/Lawful good (guards, the mayor) → you'd get evil points: leave them.
         Neutral (wild turkey, shopkeepers, healers) → not hostile: leave them.
@@ -6624,6 +6685,8 @@ class Automation:
         bw = self.cfg.backstab_weapon
         if not bw or self.st.sneaking or not self.ready("bs_ready", 5):
             return                                     # (already sneaking: the swap would end it — after the next kill)
+        if self._bs_missing(bw):
+            return
         from .gamestate import wielded
         held = getattr(self, "_held", None) or wielded(self.st.carrying or "") or ""
         if held.lower() == bw.lower():
@@ -6647,11 +6710,29 @@ class Automation:
             off = getattr(self, "_bs_off", "")
             sh_ = (getattr(self.cfg, "bs_shield", "") or "").strip()
             back = ([f"remove {sh_}"] if sh_ and getattr(self, "_bs_shield_on", False) else []) + \
+                self._bs_free_hand(main, sh_ if getattr(self, "_bs_shield_on", False) else "") + \
                 [f"eq {main}"] + ([f"eq {off}"] if off else [])   # (holding it after a restart)
         self._bs_back = None
+        self._bs_unswap_at = time.time()
         self._bs_shield_on = False
         for c_ in (back if isinstance(back, list) else [f"eq {back}"]):
             self.send(c_)
+        return True
+
+    def _bs_missing(self, bw) -> bool:
+        """The backstab blade isn't in the pack (sold, given away, the setting names one we don't have) — by the last
+        'i', with no gear change since. Hunt 12-20: _bs_ready sent 'eq <blade>' every 5 s of walking and re-sneaked
+        each time (the 'eq' was taken to end the sneak), and every fight opened with a plain attack."""
+        st = self.st
+        if not bw or not (st.carrying or "").strip() or getattr(self, "_inv_stale", False):
+            return False
+        from .itemspells import _carried
+        have = [n.lower() for n in _carried(st.carrying)]
+        b = bw.strip().lower()
+        if any(n == b or n.startswith(b) for n in have):
+            return False
+        if self.ready("bs_missing_note", 600):
+            self.log(f"Backstab weapon '{bw}' isn't in your inventory — backstabbing with what's in hand")
         return True
 
     def _bs_swap(self, bs: str):
@@ -6663,6 +6744,8 @@ class Automation:
         from .gamestate import wielded, worn_list
         carrying = self.st.carrying or ""
         held = getattr(self, "_held", None) or wielded(carrying) or ""   # (the last 'You are now holding' wins)
+        if held.lower() != bs.lower() and self._bs_missing(bs):
+            return [], []
         worn = worn_list(carrying)
         gear = getattr(self.s.world, "gear", None) or {}
         by_name = {(g.get("name") or "").lower(): g for g in gear.values()}
@@ -6701,8 +6784,36 @@ class Automation:
             main = ""
         self._bs_main, self._bs_off = main or getattr(self, "_bs_main", ""), off
         back = ([f"remove {shield}"] if shield and getattr(self, "_bs_shield_on", False) else []) + \
+            (self._bs_free_hand(main, shield if getattr(self, "_bs_shield_on", False) else "", off) if main else []) + \
             ([f"eq {main}"] if main else []) + ([f"eq {off}"] if off else [])
         return pre, back
+
+    def _bs_free_hand(self, main, removing="", gone=""):
+        """['remove <off-hand item>'] when the usual weapon is two-handed and an off-hand item is worn with the blade
+        (put on by hand, not the Shield-with-the-backstab-weapon one). 12-20, omniv1 (stock): blades of balance as
+        the usual weapon, the jeweled adamantite longsword as the blade and a blackened wrist guard worn with it —
+        every fight sent 'eq blades of balance' into "You may not ready a 2-handed weapon with your blackened wrist
+        guard worn!" and fought on with the blade."""
+        g = (getattr(self.s.world, "gear", None) or {})
+        by_name = {(x.get("name") or "").lower(): x for x in g.values()}
+        ml = (main or "").lower()
+        if not ml or not (int((by_name.get(ml) or {}).get("WeaponType") or 0) in (1, 3)
+                          or ml in getattr(self, "_bs_two", set())):
+            return []
+        from .gamestate import worn_list
+        seen = getattr(self, "_wear_seen", None) or {}
+        skip = {(removing or "").lower(), (gone or "").lower(), ""}
+        out = []
+        for n, sl in worn_list(self.st.carrying or ""):
+            if "off" in sl.lower() and seen.get(n.lower()) is not False and n.lower() not in skip:
+                out.append(n)
+        for n in getattr(self, "_off_items", ()) or ():
+            if seen.get(n.lower()) is True and n.lower() not in skip and n.lower() not in {o.lower() for o in out}:
+                out.append(n)
+        if out and self.ready("bs_free_hand_note", 600):
+            self.log(f"{main} takes both hands — {', '.join(out)} comes off first (set it as 'Shield with the "
+                     "backstab weapon' to have it go back on with the blade)")
+        return [f"remove {n}" for n in out[:1]]
 
     CASTER_ONLY = ("mage",)
 
@@ -8943,8 +9054,53 @@ class Automation:
             next((n for n in names if n.lower().startswith(frag)), None) or \
             next((n for n in names if frag in n.lower()), None)
         name = (full or frag).lower()
-        mg[name] = time.time()
-        self.log(f"You put on the {name} — gear swaps leave it on for {self.MANUAL_KEEP_SECS // 60} minutes")
+        now, prev = time.time(), mg.get(name)
+        mg[name] = now
+        # (minors hunt 12-20: 'eq p' logged "You put on the platinum pieces"; a refused item was logged as on too.)
+        # Held at once under the best guess (a swap sent straight after leaves it alone); the game's "You are now
+        # wearing X" line puts the real name in its place and logs it, a refusal drops it (_typed_wear_line)
+        self._typed_wear = (name, frag, now, prev)
+
+    TYPED_WEAR_SECS = 8
+    TYPED_WEAR_ON_RE = re.compile(r"^you are now (?:wearing|holding|wielding) (?:an? |the )?(.+?)[.!]?$", re.I)
+    TYPED_WEAR_NO_RE = re.compile(r"^(?:you may not |you do not have |you don't have |you can(?:not|'t) |you must |"
+                                  r"your command had no effect|you aren't able|you are unable|syntax:)", re.I)
+
+    def _typed_wear_line(self, text):
+        """The game's answer to a hand-typed 'eq': the item it really put on goes in the 10-minute keep list."""
+        tw = self.__dict__.get("_typed_wear")
+        if not tw:
+            return
+        guess, frag, t, prev = tw
+        mg = self.__dict__.setdefault("_manual_gear", {})
+        if time.time() - t > self.TYPED_WEAR_SECS:
+            self._typed_wear = None
+            return
+        s_ = (text or "").strip()
+        m = self.TYPED_WEAR_ON_RE.match(s_)
+        if m:
+            real = m.group(1).strip().lower()
+            words = real.split()
+            if not all(any(w.startswith(f) for w in words) for f in frag.split()) and frag not in real:
+                return                                   # (one of MudPilot's own swaps answering in between)
+            self._typed_wear = None
+            if real != guess and mg.get(guess) == t:
+                self._typed_wear_undo(guess, prev)
+            mg[real] = time.time()
+            self.log(f"You put on the {real} — gear swaps leave it on for {self.MANUAL_KEEP_SECS // 60} minutes")
+        elif self.TYPED_WEAR_NO_RE.match(s_):
+            # (review_d 12-20: the watch stays open till TYPED_WEAR_SECS — a line like this can answer a command sent
+            #  just before the 'eq' ('You do not have enough mana…'); ending it here ignored the real 'You are now
+            #  wearing X' a moment later and the item you put on wasn't left alone)
+            if mg.get(guess) == t:
+                self._typed_wear_undo(guess, prev)       # refused: nothing (new) of yours to leave on
+
+    def _typed_wear_undo(self, guess, prev):
+        mg = self.__dict__.setdefault("_manual_gear", {})
+        if prev:
+            mg[guess] = prev                             # (it was yours from an earlier 'eq': that hold stands)
+        else:
+            mg.pop(guess, None)
 
     def manual_kept(self) -> set:
         now = time.time()
@@ -9011,6 +9167,8 @@ class Automation:
             return
         if st.enc and st.enc[0] >= st.enc[1]:
             return                              # (full: the look decides what to drop for it)
+        if time.time() - getattr(self, "_no_coin", {}).get((st.room, full), 0) < 300:
+            return                              # (dropped here to make room / it gave us 0 a moment ago — hunt 12-20)
         if cfg.coins_not_heavy and st.enc and (st.enc[3] >= int(cfg.coins_heavy_pct or 66)
                                                or str(st.enc[2]).lower() == "heavy"):
             return
@@ -9490,6 +9648,12 @@ class Automation:
             blk = m2h.group(1).strip()
             self._off_items = getattr(self, "_off_items", set()) | {blk}
             self._wear_seen = {**(getattr(self, "_wear_seen", None) or {}), blk.lower(): True}
+        if m2h and time.time() - getattr(self, "_bs_unswap_at", 0) < 5 and not getattr(self, "_bs_back", None) \
+                and (self.cfg.main_weapon or getattr(self, "_bs_main", "")):
+            # (review_d 12-20: not when the blade went back on since — the rearm a second after a quick kill: that
+            #  refusal is the blade's, below; it marked a one-handed usual weapon two-handed for good)
+            # the usual weapon going back after the blade was refused: it's a two-hander MME didn't say was
+            self._bs_two = getattr(self, "_bs_two", set()) | {(self.cfg.main_weapon or self._bs_main).lower()}
         if m2h and getattr(self, "_bs_back", None) and self.cfg.backstab_weapon:
             # the blade is a two-hander MME didn't say was: next backstab takes the off-hand item off first
             self._bs_two = getattr(self, "_bs_two", set()) | {self.cfg.backstab_weapon.lower()}
@@ -9514,6 +9678,8 @@ class Automation:
             self._flung_at = time.time()             # a trap moved us: whoever isn't here got left, not 'behind a door'
         if low.startswith("your ") and "been removed" in low:
             self._taken_off_line(text)
+        if self.__dict__.get("_typed_wear"):
+            self._typed_wear_line(text)
         if re.match(r"^you (?:are now wearing|are now holding|have removed|remove) ", low):
             mh = re.match(r"^you are now holding (?:an? |the )?(.+?)\.?$", text.strip(), re.I)
             if mh:
@@ -9822,11 +9988,17 @@ class Automation:
                 self.send(f"open {DIR_WORDS.get(d_, d_).lower()}")
                 self._door_wait_until = time.time() + 2.5
         if self._opening_dir and re.search(r"^you (?:open|bashed|bash .* open)|"
-                                           r"bash(?:ed|es)? the door (?:open|to the)|the door (?:is|swings|bursts) open|"
-                                           r"the door is now open|is already open|that is not a door|isn't closed", low):
-            # the door's open (you, or a partner bashing it): walk through — no 'open' again first
+                                           r"(?<!attempt to )bash(?:ed|es)? the door (?:open|to the)|"
+                                           r"the door (?:is|swings|bursts) open|"
+                                           r"the door is now open|(?:is|was) already open|that is not a door|isn't closed",
+                                           low):
+            # the door's open (you, or a partner bashing it): walk through — no 'open' again first. (Live 12-20, stock
+            # board: "You see X attempt to bash the door to the south." — a failed bash — counted as open, and the
+            # real "You see X bash the door…" then changed nothing; the answer to 'open' there is "The door was
+            # already open." — the leader sent 'open south' every 3 s for 45 s with the door open until Dan walked)
             self._door_wait_until = 0
             self._opened = (self.st.view_seq, self._opening_dir)
+            self._opened_at = time.time()
             self._door_open_dir = self._opening_dir
         elif self._opening_dir and re.search(r"attempts? to (?:bash|pick).* fail|you fail(?:ed)? to (?:pick|bash)|"
                                              r"your (?:attempts?|efforts?) .*fail", low):
@@ -9886,6 +10058,9 @@ class Automation:
                     sc.note()                       # a bless wore off: a spell round went off
 
     # ---------------------------------------------------------- loot
+    LOOT_GETS_MAX = 5           # 'get's of one item per look (one 'get' takes one of a pile; few, so no burst
+                                # trips a board's "Why don't you slow down")
+
     def loot(self) -> bool:
         st, cfg = self.st, self.cfg
         v = st.view
@@ -9921,6 +10096,17 @@ class Automation:
         in_stash = self.x.in_any_stash(st.room)
         errand_items = self.errands.wanted()
         dropped_coins, queued_w = False, 0      # queued_w: weight of the 'get's already asked for this look
+        # (hunt 12-20 loot: Tank 12-20 15:49, at 57%: 'drop 2 copper farthings' for 14 silver, 'get 9 copper farthings'
+        #  in the same breath, then the next look picked the 2 dropped ones straight back up. A coin this look picks up
+        #  isn't dropped to make room; what is dropped is counted once (a 2nd better pile dropped the same 2 coppers
+        #  again) and isn't looted back up here)
+        gone = {}
+        floor_coins = {coin_kind(n) for _q, n in list(v.items or []) + found} - {None}
+        heavy_ = bool(st.enc and (st.enc[0] >= st.enc[1] or (cfg.coins_not_heavy and (
+            st.enc[3] >= int(cfg.coins_heavy_pct or 66) or str(st.enc[2]).lower() == "heavy"))))
+        floor_coins = set() if heavy_ or not cfg.loot_cash else {
+            k for k in floor_coins if self.x.want_coin(k, lvl)
+            and time.time() - getattr(self, "_no_coin", {}).get((st.room, k), 0) >= 300}
         if found:
             self._search_taken = sf["t"]        # asked for once; a refused 'get' isn't asked again every tick
         for qty, name in list(v.items or []) + found:
@@ -9948,7 +10134,9 @@ class Automation:
             if ck and cfg.loot_cash:
                 if time.time() - getattr(self, "_no_coin", {}).get((st.room, ck), 0) < 300:
                     continue                    # it gave us 0 of these a moment ago (too heavy)
-                if st.enc and st.enc[0] >= st.enc[1] and not self.x.make_room_for(ck, qty):
+                if ck in gone:
+                    continue                    # dropping these to make room for a better coin: not picking them up
+                if st.enc and st.enc[0] >= st.enc[1] and not self.x.make_room_for(ck, qty, dict(gone), floor_coins):
                     # Evolution, 2026-11-01: 3024/3024 and still trying every pile — nothing more fits
                     if self.ready("coins_full", 300):
                         self.log(f"Not picking up coins — you're at {st.enc[0]}/{st.enc[1]} encumbrance (full)")
@@ -9958,14 +10146,14 @@ class Automation:
                 if not self.x.want_coin(ck, lvl):
                     continue                    # e.g. copper after level 5, silver after 10
                 if cfg.coins_not_heavy and st.enc and (st.enc[3] >= int(cfg.coins_heavy_pct or 66) or
-                                                       str(st.enc[2]).lower() == "heavy")                         and not self.x.make_room_for(ck, qty):
+                                                       str(st.enc[2]).lower() == "heavy")                         and not self.x.make_room_for(ck, qty, dict(gone), floor_coins):
                     # Dan, 2026-11-07: an option — coins aren't worth walking Heavy for (dropping cheaper ones for
                     # this better coin still goes ahead: that doesn't add weight)
                     if self.ready("coins_heavy", 300):
                         self.log(f"Not picking up coins — {st.enc[3]}% encumbrance, Heavy (Loot: don't pick up coins "
                                  "once I'm Heavy)")
                     continue
-                drops = self.x.make_room_for(ck, qty)
+                drops = self.x.make_room_for(ck, qty, gone, floor_coins)
                 if drops:
                     dropped_coins = True        # the encumbrance changed: read it again (0.8.201, bug hunt)
                 wants += drops
@@ -10009,11 +10197,24 @@ class Automation:
                         self._party_grab(name, f"get {name}")
                         continue
                     n = fit
-                wants.append(cfg.get_item_cmd.format(item=name, qty=n))
+                if "{qty}" in (cfg.get_item_cmd or ""):
+                    wants.append(cfg.get_item_cmd.format(item=name, qty=n))
+                else:
+                    # (hunt 12-20 loot: 'get black diamond' takes ONE of "4 black diamond" — omniv2 12-19 17:14: the 3
+                    #  left were read as a refused get, "Couldn't pick up the black diamond — leaving it here", then
+                    #  "Too heavy for me — asked Miserable / Tommy to pick up the black diamond" with 4,000 free.
+                    #  One 'get' per item, as the corpse floor grab does; a big pile: the rest on the next look)
+                    n = min(n, self.LOOT_GETS_MAX)
+                    wants += [cfg.get_item_cmd.format(item=name, qty=1)] * max(n, 1)
                 queued_w += n * self.item_weight(name)
                 if n >= qty:
                     asked[name.lower()] = name      # (took part of a pile on purpose: what's left isn't a refusal)
         self._looted_seq = st.view_seq
+        if gone:
+            if st.room:
+                self._no_coin = {k: t for k, t in getattr(self, "_no_coin", {}).items() if now - t < 300}
+                for k in gone:
+                    self._no_coin[(st.room, k)] = now   # (the dropped ones aren't looted straight back up)
         if not wants:
             return False
         if dropped_coins:
@@ -11481,7 +11682,7 @@ class Automation:
         if hd["off"]:
             return False
         op = getattr(self, "_opened", None)
-        if op and op != hd["op0"] and op[1] == d:
+        if op and op[1] == d and (op != hd["op0"] or getattr(self, "_opened_at", 0) > hd["t0"]):
             self._help_door = None                   # they got it open: the walk goes through
             return True
         word = DIR_WORDS.get(d, d)
@@ -15215,6 +15416,7 @@ class Automation:
         want = self._goal_bosses({gt}) if gt and self.path and self.path.title.startswith("Go to ") else set()
         bosses = [b for b in bosses if b["name"].lower() not in skip and not self._is_hunted(b)
                   and b.get("exp", 0) > 0 and self.hostile(b)     # not the boatman or a shopkeeper
+                  and not self._boss_refused(b)                   # (nor one the game won't let you attack)
                   and not self._boss_dead(b) and b["num"] not in want     # (or the boss this Go to is for)
                   and not self._boss_said_go(b)]
         if not bosses:
@@ -15276,7 +15478,7 @@ class Automation:
         if not getattr(cfg, "boss_prep", True) or getattr(self, "_prep_done", None) == dest:
             return False
         bosses = [b for b in (self.s.world.bosses_by_room().get(dest) or [])
-                  if b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_dead(b)]
+                  if b.get("exp", 0) > 0 and self.hostile(b) and not self._boss_refused(b) and not self._boss_dead(b)]
         if not bosses:
             return False
         names = ", ".join(sorted({b["name"] for b in bosses}))

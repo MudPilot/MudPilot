@@ -163,6 +163,11 @@ class ManualFight:
             return False
         st = self.b.st
         now = time.time()
+        if (getattr(self.b.s, "_connected_at", 0) or 0) > self.armed_at:
+            # (hunt 12-20 fight2, omniv1 10:34: Alt+H at -4 HP mid-'smash gia', back in a few seconds later — the
+            #  override from the old connection timed out with "MudPilot takes the frost giant back over", putting the
+            #  monster that had just dropped him first on the list. A hang-up / drop ends your fight; no takeover)
+            return self.end("hung up / reconnected") and False
         if st.room != self.room:
             return self.end("you left the room") and False
         v = st.view
@@ -194,7 +199,7 @@ class ManualFight:
     def end(self, why: str, takeover: bool = False):
         mob, self.mob, self.cands = self.mob, None, []
         self.resolve_until = 0
-        if why in ("it died", "it's gone"):
+        if why in ("it died", "it's gone", "hung up / reconnected"):
             self.b._ordered = None             # (done with what you sent it at — a new one there is MudPilot's call)
         if takeover:
             self.takeover = (mob, time.time())

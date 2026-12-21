@@ -111,6 +111,12 @@ class ControlBox:
         rm = r.get("room")
         if isinstance(rm, list) and len(rm) == 2 and all(isinstance(x, int) for x in rm) and getattr(s, "state", None):
             s.state._resume_room = (tuple(rm), time.time())
+        if r.get("moving") and getattr(s, "state", None) is not None:
+            # closed with a step in flight: the last room saved in the settings is the one we were leaving, and it
+            # breaks look-alike ties after logging in (gamestate._narrow). Live 12-20 15:08, PVE: 'w' from 13/523 went
+            # out 1 s before the update restart, back in at 13/524 the tracker took 13/523 from there and the loop
+            # walked one room past the end of the beach ('Off path at 13/529'). Let 'pro' / the tracker find it
+            s.state.last_known = None
         # (0.8.201, bug hunt: the hang-up comes back too — held at the menu, and no connect till the stay-offline
         #  time is up; 'hold_off' is the seconds still to wait, -1 = until you connect yourself)
         if r.get("hold_realm"):
@@ -262,6 +268,10 @@ class ControlBox:
             self.s.log("Control folder: restart asked for — stopping at a safe moment")
         st, bot = self.s.state, self.s.bot
         busy = st.in_combat or (getattr(bot, "in_deadly", None) and bot.in_deadly())
+        if not busy and getattr(bot, "_planning", False) and now - self._asked_at < SAFE_WAIT_MAX:
+            # (threads hunt 12-20) a Go to still being worked out on the planner's thread (Rego, back to the loop, a
+            # comeback): nothing's walking yet, so resume.json would say 'not walking' and the next start stands there
+            return
         if not busy and self._hostile_here(st, bot) and now - self._asked_at < SAFE_WAIT_MAX:
             # (report 12-13: an update closed out of combat with a hostile monster in the room — the relog walks
             #  back in next to it. Out of combat isn't a safe moment while something here would fight us)
@@ -488,10 +498,12 @@ class ControlBox:
         #  back in to the same room, so the next start trusts it if the room it's shown matches)
         try:
             rm = getattr(getattr(s, "state", None), "room", None)
+            r["moving"] = False
             if rm and any(e and e[0] == "move" for e in (getattr(s.state, "pending", None) or ())):
                 # (hunt 12-20 loops: closed a second after a step went out, before the room came back — PVE 12-19
                 #  15:00, 'n' from 13/442 landed in 13/441, a look-alike, and the next start trusted 13/442)
                 rm = None
+                r["moving"] = True              # (and not the saved last room either — load_resume)
             r["room"] = [int(rm[0]), int(rm[1])] if rm else None
         except (TypeError, ValueError, IndexError):
             r["room"] = None

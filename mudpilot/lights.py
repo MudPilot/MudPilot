@@ -199,6 +199,11 @@ class AutoLight:
     def pick(self, need) -> dict | None:
         """The weakest carried light that's strong enough (keeps the good one for darker places)."""
         ok = [c for c in self.carried() if c["strength"] >= max(need, 1)]
+        # (Dan, 12-20: "use whatever light source they're holding" — the one in hand (readied / lit) when it's
+        #  bright enough: a moon-lamp held isn't swapped for a torch from the pack)
+        held = [c for c in ok if c["readied"] or (self.lit and _norm(c["name"]) == _norm(self.lit))]
+        if held:
+            return held[0]
         return min(ok, key=lambda c: (c["strength"], c["readied"] is False)) if ok else None
 
     def lit_strength(self) -> int:
@@ -450,6 +455,9 @@ class AutoLight:
         """(light record, how many) to buy for a walk through `rooms`, or None: nothing carried is strong enough for
         its darkest room, or the readied light is nearly spent and there's no spare."""
         cs = self.carried()
+        rs = self.restock_plan(cs)
+        if rs:
+            return rs
         darkest = max([self.need(r) for r in rooms] + [0])
         if darkest <= 0:
             return None                            # no room on it needs our light
@@ -470,8 +478,39 @@ class AutoLight:
             opts.append(rec)
         for rec in sorted(opts, key=lambda r: (r["strength"], r["name"])):
             if self.s.trips.stocked_at(rec["num"]):
+                rq = int(getattr(self.s.settings, "light_restock_qty", 10) or 0)
+                if rq > 0 and rec["burn_h"] <= self.RESTOCK_BURN_H:
+                    return rec, rq                 # (torches: the restock amount, Dan 12-20)
                 return rec, max(1, min(5, math.ceil(CARRY_HOURS / rec["burn_h"])))
         return None
+
+    RESTOCK_BURN_H = 1.0                   # lights that burn out within this long (torches, 40 min) are stocked up
+
+    def restock_plan(self, cs=None):
+        """Dan, 12-20: "when tank has 2 torches left i'd like him to go buy another 10" — the light you use, when it
+        burns out within the hour (a torch), sold in a shop, and you're down to 'Restock lights at' (2): buy
+        'Restock lights: buy' (10). Long-lasting ones (lanterns, moon-lamps) are left to the usual nearly-spent rule.
+        (light record, how many) or None."""
+        cfg = self.s.settings
+        at, qty = int(getattr(cfg, "light_restock_at", 2) or 0), int(getattr(cfg, "light_restock_qty", 10) or 0)
+        if at <= 0 or qty <= 0:
+            return None
+        cs = self.carried() if cs is None else cs
+        if not cs:
+            return None
+        if any(self.cat().get(c["num"], {}).get("burn_h", 0) > self.RESTOCK_BURN_H for c in cs):
+            return None                            # carrying a long-lasting light: torches aren't what it runs on
+        inuse = next((c for c in cs if c["readied"] or (self.lit and _norm(c["name"]) == _norm(self.lit))), None) \
+            or max(cs, key=lambda c: c["qty"])
+        rec = self.cat().get(inuse["num"])
+        if not rec or rec["burn_h"] > self.RESTOCK_BURN_H:
+            return None
+        have = sum(c["qty"] for c in cs if c["num"] == rec["num"])
+        if have > at or time.time() < self.backoff.get(rec["name"], (0, 0))[0]:
+            return None
+        if not self.s.trips.stocked_at(rec["num"]):
+            return None
+        return rec, qty
 
     def lap_end(self, mp) -> bool:
         """End of a lap on a loop: short of a light strong enough for it → a buy trip (ShopTrips runs it). True =

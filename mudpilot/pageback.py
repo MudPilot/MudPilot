@@ -58,6 +58,7 @@ def recv_regex(template: str):
         return None
 
 
+_DEFAULT_RX = recv_regex(DEFAULT_RECV)
 DROP_RE = re.compile(r"^([A-Z][a-z]+) just (?:disconnected|hung up)", re.I)
 BACK_RE = re.compile(r"^([A-Z][a-z]+) just entered the Realm", re.I)
 
@@ -138,12 +139,25 @@ class PageBack:
                 pass
             s.log("Nobody paged me back in — logging off until you come back yourself")
 
-    def on_line(self, text: str) -> bool:
-        cfg = self.s.settings
-        tmpl = getattr(cfg, "page_recv", "") or DEFAULT_RECV
+    def _recv_rx(self):
+        tmpl = getattr(self.s.settings, "page_recv", "") or DEFAULT_RECV
         if self._rx[0] != tmpl:
             self._rx = (tmpl, recv_regex(tmpl))
-        rx = self._rx[1]
+        return self._rx[1]
+
+    def is_page(self, text: str) -> bool:
+        """A BBS page line (this board's wording, Settings → Remote): someone's words, never game text."""
+        t = (text or "").strip()
+        if not t:
+            return False
+        tmpl = getattr(self.s.settings, "page_recv", "") or DEFAULT_RECV
+        if "{userid}" not in tmpl or len(re.sub(r"\{\w+\}|\W", "", tmpl)) < 4:
+            tmpl = DEFAULT_RECV       # (a wording that would match any line can't make us deaf to the game)
+        rx = self._recv_rx() if tmpl != DEFAULT_RECV else _DEFAULT_RX
+        return bool(rx and rx.match(t))
+
+    def on_line(self, text: str) -> bool:
+        rx = self._recv_rx()
         m = rx.match(text or "") if rx else None
         if not m:
             return False

@@ -63,6 +63,13 @@ class PlayerDB:
     def load(self):
         from . import jsonfile                 # (damaged: kept aside, last good copy — bug hunt 12-20)
         self.data = {k: p for k, p in jsonfile.load(self.path, note=self.s.log).items() if isinstance(p, dict)}
+        for k, p in list(self.data.items()):
+            # (minors 12-20: a hand-edited entry with no "name" broke the Players list, sorting on p["name"])
+            if not isinstance(p.get("name"), str) or not p["name"].strip():
+                if not str(k).strip():
+                    del self.data[k]
+                    continue
+                p["name"] = str(k).strip().capitalize()
         days = int(getattr(self.s.settings, "delete_players_days", 0) or 0)
         if days > 0:
             cut = time.time() - days * 86400

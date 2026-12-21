@@ -398,6 +398,8 @@ class Settings:
     auto_light: bool = False
     light_cmd: str = ""                  # e.g. "light torch"
     auto_light_items: bool = False       # 0.8.200: ready a carried torch/lantern before dark rooms, rem it in lit ones (lights.py)
+    light_restock_at: int = 2            # (Dan 12-20) down to this many torches (lights that burn out within the hour)…
+    light_restock_qty: int = 10          # …buy this many at the end of a lap / before a Go to (0 = off)
     auto_sneak: bool = False
     sneak_mode: str = "smart"           # always | smart (only into lair rooms, or when solo)
     safe_rest_steps: int = 3            # on a loop, walk up to this many steps to rest outside a lair (0 = rest anywhere)
@@ -935,7 +937,7 @@ class Settings:
     chat_filters: dict = field(default_factory=dict)     # channel → shown
     chat_colors: dict = field(default_factory=dict)      # channel → #rrggbb (blank = MegaMUD's)
     chat_timestamps: bool = True
-    chat_split: bool = True
+    chat_split: bool = True            # (unused since 12-20: the Chat window always splits on ;)
     chat_show_bot: bool = False         # conversations: show every @command and bots' {auto answers} (party sync,
     #                                     spell tuning…). Your own @commands and their answers always show.
     map_window_rooms: str = "Zoom"      # pop-out map: Zoom | 20×20 | 30×30 | 50×50

@@ -177,7 +177,7 @@ CHAT_PANES = weakref.WeakSet()
 
 class ChatPane(ttk.Frame):
     """Conversations, laid out like pMUD's Chatter: View / Filters / Actions / Font / Colors menus,
-    a search bar with Find Next, the talk itself, and a line to type into (Split ; = several commands)."""
+    a search bar with Find Next, the talk itself, and a line to type into (';' = several commands)."""
     # MegaMUD's default conversation colours
     COLORS = {"gossip": "#ff00ff", "auction": "#c0c000", "telepath": "#ffffff", "say": "#008000",
               "gangpath": "#808000", "broadcast": "#00ff00", "yell": "#ff5050", "realm": "#c0c0c0",
@@ -202,8 +202,6 @@ class ChatPane(ttk.Frame):
         self.stamps = tk.BooleanVar(value=bool(getattr(st, "chat_timestamps", True)))
         self.stamps.trace_add("write", lambda *a: self._filters_changed())
         self.wrap = tk.BooleanVar(value=True)
-        self.split = tk.BooleanVar(value=bool(getattr(st, "chat_split", True)))
-        self.split.trace_add("write", lambda *a: self._save("chat_split", bool(self.split.get())))
         # ---- menus
         bar = ttk.Frame(self)
         bar.pack(fill="x")
@@ -244,8 +242,6 @@ class ChatPane(ttk.Frame):
         self.entry = ttk.Entry(ib)
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", lambda e: self.send())
-        sp = st.command_splitter or ";"
-        ttk.Checkbutton(ib, text=f"Split {sp}", variable=self.split).pack(side="left", padx=(6, 0))
         app.s.chat.listeners.append(self._live)
         self.redraw()
 
@@ -456,7 +452,8 @@ class ChatPane(ttk.Frame):
 
     def send(self):
         """Typed here = typed in the game: .hi says, /Name hi telepaths, gos hi gossips.
-        Split ; on: e;mist;.@do sand goes out as three commands (;; = a real ;)."""
+        ';' always splits, as on the main command line (Dan, 12-20: "; should always be split"): e;mist;.@do sand
+        goes out as three commands (;; = a real ;)."""
         msg = self.entry.get().strip()
         if not self.app.s.telnet.connected:
             return
@@ -468,12 +465,12 @@ class ChatPane(ttk.Frame):
             return
         self.entry.delete(0, "end")
         sp = self.app.s.settings.command_splitter or ";"
-        if self.split.get() and sp in msg.replace(sp + sp, ""):
+        if sp in msg.replace(sp + sp, ""):
             from .app import split_commands
             for c in split_commands(msg, sp):
                 self.app.s.send(c)
             return
-        self.app.s.send(msg.replace(sp + sp, sp) if self.split.get() else msg)
+        self.app.s.send(msg.replace(sp + sp, sp))
 
 
 # ----------------------------------------------------------------- session stats

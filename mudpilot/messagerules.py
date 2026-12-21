@@ -188,10 +188,12 @@ class MessageRules:
             bool(CHAT_LINE_RE.match(t))
         self._recent = (self._recent + [t])[-6:]
         now = time.time()
-        if "held" in self.conditions:
+        if "held" in self.conditions and not chat:
             self.confirm_held(t)
         for cond, c in list(self.conditions.items()):
-            if any(rx.search(t) for rx in c.get("ends") or ([c["end_rx"]] if c.get("end_rx") else [])):
+            # (chatcmds hunt 12-20: 'Bob gossips: You can move again' ended a real hold and told the party @ok - chat
+            #  never ends a condition, it still times out)
+            if not chat and any(rx.search(t) for rx in c.get("ends") or ([c["end_rx"]] if c.get("end_rx") else [])):
                 self._clear(cond, "wore off")
                 if not chat and getattr(self.s, "spellclock", None) is not None:
                     self.s.spellclock.note()        # a curse/condition wore off: a spell round went off

@@ -158,5 +158,28 @@ g.wealth = 0
 A.backoff.clear()
 check("no cash: no trip", not A.lap_end(Loop()))
 
+# --- Dan, 12-20: use the light in hand; down to 2 torches → buy 10
+g.wealth = 10 ** 6
+g.carrying = "moon-lamp (Readied/3000), 3 torches"
+held = A.pick(50)
+check(f"the light in hand is used, not the weakest in the pack ({held and held['name']})",
+      held and held["name"] == "moon-lamp")
+g.carrying = "torch (Readied/500), torch"
+rp = A.restock_plan()
+check(f"2 torches left: buy 10 ({rp and (rp[0]['name'], rp[1])})", rp and rp[0]["name"] == "torch" and rp[1] == 10)
+check("…even on a loop with no dark rooms", A.buy_plan([lit0]) is not None)
+g.carrying = "torch (Readied/500), 2 torches"
+check("3 torches: not yet", A.restock_plan() is None)
+g.carrying = "moon-lamp, torch"
+check("a long-lasting light carried: no torch restock", A.restock_plan() is None)
+g.carrying = "torch (Readied/500)"
+st.light_restock_qty = 0
+check("restock off (0): nothing", A.restock_plan() is None)
+st.light_restock_qty = 10
+g.carrying = "leather armour (Worn)"
+rec, cnt = A.buy_plan([lit0, dark200])
+check(f"no light at all, dark ahead: torches by the restock amount ({rec['name']} ×{cnt})",
+      rec["strength"] >= 50 and (cnt == 10 or rec["name"] != "torch"))
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

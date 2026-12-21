@@ -89,6 +89,14 @@ def expand(world, cmd: str, carrying: str = "") -> list | None:
     return ready_around(world, g, use, carrying)
 
 
+def _slot(g) -> int:
+    """MME's wear slot, with every weapon in the weapon slot: Stock.db gives weapons Worn 0 (Paradigm.db 1), so on a
+    stock board '#etc' sent a bare 'use emerald-tipped crozier' with the crozier in the pack (hunt 12-20)."""
+    if not g:
+        return 0
+    return WEAPON if int(g.get("ItemType") or -1) == 1 else int(g.get("Worn") or 0)
+
+
 def ready_around(world, g, use, carrying=""):
     """[equip g, use, put things back] — or [use] when it's already on / has no slot. g: MME's gear record."""
     item = g["name"]
@@ -97,14 +105,14 @@ def ready_around(world, g, use, carrying=""):
         return [use]                                  # already wearing / holding it
     gear = getattr(world, "gear", {}) or {}
     by_name = {x.get("name", "").lower(): x for x in gear.values()}
-    slot = int(g.get("Worn") or 0)
+    slot = _slot(g)
     off = next((n for n, s in worn if "off" in s.lower()), "") or next(
-        (n for n, _s in worn if int((by_name.get(n.lower()) or {}).get("Worn") or 0) == OFF_HAND), "")
+        (n for n, _s in worn if _slot(by_name.get(n.lower())) == OFF_HAND), "")
     # (0.8.224.3: a slot shown only as "(Worn)" — MME's slot for the item decides)
     pre, post = [], []
     if slot == WEAPON:
         wpn = wielded(carrying or "") or next(
-            (n for n, _s in worn if int((by_name.get(n.lower()) or {}).get("Worn") or 0) == WEAPON), "")
+            (n for n, _s in worn if _slot(by_name.get(n.lower())) == WEAPON), "")
         if int(g.get("WeaponType") or 0) in TWO_HANDED and off:
             pre.append(f"remove {off}")              # a two-hander won't go on over an off-hand item
         pre.append(f"eq {item}")
@@ -114,7 +122,7 @@ def ready_around(world, g, use, carrying=""):
             post.append(f"eq {off}")
     elif slot:
         was = off if slot == OFF_HAND else next(
-            (n for n, _s in worn if int((by_name.get(n.lower()) or {}).get("Worn") or 0) == slot), "")
+            (n for n, _s in worn if _slot(by_name.get(n.lower())) == slot), "")
         wpn = wielded(carrying or "")
         wx = by_name.get(wpn.lower()) if wpn else None
         two = slot == OFF_HAND and wx and int(wx.get("WeaponType") or 0) in TWO_HANDED
@@ -155,14 +163,14 @@ def ready_use(world, cmd: str, carrying: str = "") -> list | None:
     if not g:
         return None
     use = f"{m.group(1).lower()} {g['name']}" + (f" {d}" if d else "")
-    if not int(g.get("Worn") or 0):
+    if not _slot(g):
         # no wear slot (the titanium fork): 'eq fork' → "You are now holding titanium fork." — it stays held
         if any(n.lower() == g["name"].lower() for n, _s in worn_list(carrying)):
             return None
         by_name = {x.get("name", "").lower(): x for x in (getattr(world, "gear", {}) or {}).values()}
         wpn = wielded(carrying or "") or next(
             (n for n, s_ in worn_list(carrying or "") if re.search(r"weapon|two.?hand", s_, re.I)
-             or int((by_name.get(n.lower()) or {}).get("Worn") or 0) == WEAPON), "")
+             or _slot(by_name.get(n.lower())) == WEAPON), "")
         return [f"eq {g['name']}", use] + ([f"eq {wpn}"] if wpn else [])   # (your weapon back for the fights)
     out = ready_around(world, g, use, carrying)
     return out if len(out) > 1 else None

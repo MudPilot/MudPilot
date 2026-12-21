@@ -500,7 +500,9 @@ class Extras:
             self.looted.add(mp_.group(1).strip().lower())
         if PICKUP_RE.match(t) and cfg.share_cash and st.party:
             m = PICKUP_RE.match(t)
-            if any(c in m.group(2).lower() for c in ("copper", "silver", "gold", "platinum", "runic")):
+            # ('You picked up 0 gold crown' — too heavy — isn't a pickup: no 'share 0 gold crown'. Hunt 12-20 loot)
+            if int(m.group(1)) > 0 and any(c in m.group(2).lower()
+                                           for c in ("copper", "silver", "gold", "platinum", "runic")):
                 self.send(cfg.share_cmd.replace("{qty}", m.group(1)).replace("{item}", m.group(2)))
         m = BASH_RE.match(t)
         if m and cfg.help_bash and st.party and m.group(1) in st.party and m.group(1).lower() != self.me():
@@ -1229,29 +1231,37 @@ class Extras:
         skip = int(r.get("skip_at") or 0)
         return not (skip and level >= skip)
 
-    def make_room_for(self, kind, qty=None) -> list:
+    def make_room_for(self, kind, qty=None, gone=None, keep_too=()) -> list:
         """Heavy and about to pick up a better coin? Drop the cheaper ones you carry first.
         0.8.201, bug hunt: only as many as the pile needs (coins all weigh the same), cheapest first, never a stash
         coin, and only when what's dropped is worth less than what's picked up — it dropped all 300 gold crowns
-        (30,000 copper) for 1 platinum piece (10,000)."""
+        (30,000 copper) for 1 platinum piece (10,000).
+        gone: {coin: count} already dropped this look (hunt 12-20 loot) — not counted as carried again, and what this
+        call drops is added to it. keep_too: coins never dropped this time (ones lying here that the look picks up)."""
         from .gamestate import COIN_VALUE
         cfg, st = self.cfg, self.st
         if not cfg.drop_small_coins or not st.enc or st.enc[3] < cfg.drop_coins_enc:
             return []
+        gone_ = gone if gone is not None else {}
+        have = lambda k: max(0, int(st.coins.get(k, 0) or 0) - int(gone_.get(k, 0) or 0))
         rank = self.COIN_ORDER.index(kind) if kind in self.COIN_ORDER else 0
-        need = int(qty) if qty else sum(int(st.coins.get(k, 0) or 0) for k in self.COIN_ORDER[:rank])
-        keep = set(cfg.stash_coins or [])
-        out, dropped, lost = [], 0, 0
+        need = int(qty) if qty else sum(have(k) for k in self.COIN_ORDER[:rank])
+        keep = set(cfg.stash_coins or []) | set(keep_too or ())
+        out, dropped, lost, took = [], 0, 0, {}
         for lower in self.COIN_ORDER[:rank]:
             if lower in keep or dropped >= need:
                 continue
-            n = min(int(st.coins.get(lower, 0) or 0), need - dropped)
+            n = min(have(lower), need - dropped)
             if n > 0:
                 out.append(cfg.drop_cmd.format(qty=n, item=self._coin_word(lower, n)))
                 dropped += n
                 lost += n * COIN_VALUE.get(lower, 0)
+                took[lower] = n
         if qty and lost >= int(qty) * COIN_VALUE.get(kind, 0):
             return []
+        if gone is not None:
+            for k, n in took.items():
+                gone[k] = gone.get(k, 0) + n
         return out
 
     @staticmethod

@@ -69,12 +69,32 @@ class GearModes:
         self.s.settings.save()
 
     def wanted(self, mode: str) -> dict:
-        """slot → item, or [items] for a slot that holds two (Base filled in for slots the mode doesn't set)."""
+        """slot → item, or [items] for a slot that holds two (Base filled in for slots the mode doesn't set).
+        Hunt 12-20: a stock board shows a two-hander as "(Two handed)" and a one-hander as "(Weapon Hand)" — two
+        weapon slots, so Base's sword and Combat's two-hander were both 'wanted' and each plan wielded the other one.
+        Every weapon slot is one slot here; a mode whose own weapon takes both hands doesn't get Base's off-hand item."""
         gm = self.sets()
-        out = dict(gm.get("base") or {})
+        out = _canon_set(gm.get("base"))
         if mode != "base":
-            out.update(gm.get(mode) or {})
+            mine = _canon_set(gm.get(mode))
+            if WEAPON in mine and not any(_is_off(k) for k in mine) and self._two_handed(mine[WEAPON], mode):
+                out = {k: v for k, v in out.items() if not _is_off(k)}
+            out.update(mine)
         return out
+
+    def _two_handed(self, item, mode=None) -> bool:
+        """MME says it's a two-hander, or the mode was captured with it in a two-handed slot."""
+        items = _items(item)
+        if not items:
+            return False
+        nm = items[0].lower()
+        if mode is not None:
+            raw = (self.sets().get(mode) or {})
+            if any(k.lower() in TWO_HAND_SLOTS and nm in [i.lower() for i in _items(v)] for k, v in raw.items()):
+                return True
+        gear = getattr(getattr(self.s, "world", None), "gear", None) or {}
+        g = next((x for x in gear.values() if (x.get("name") or "").lower() == nm), None)
+        return bool(g) and int(g.get("WeaponType") or 0) in (1, 3)
 
     # ------------------------------------------------------------ swapping
     def plan(self, mode: str) -> list:
@@ -85,10 +105,18 @@ class GearModes:
         off and 'wear diamond emblem' went to an emblem already on."""
         worn: dict = {}
         for item, slot in worn_list(self.s.state.carrying):
-            worn.setdefault(slot, []).append(item)
+            worn.setdefault(_canon(slot), []).append(item)
         want = self.wanted(mode)
         if not want:
             return []
+        # the weapon first (an off-hand item won't go on beside the two-hander still in hand), and an off-hand item
+        # the mode doesn't want off before a two-hander goes on
+        want = dict(sorted(want.items(), key=lambda kv: kv[0] != WEAPON))
+        free_hand = []
+        wpn = _items(want.get(WEAPON))
+        if wpn and wpn[0].lower() not in [h.lower() for h in worn.get(WEAPON, [])] and self._two_handed(wpn[0]):
+            keep_off = {i.lower() for k, v in want.items() if _is_off(k) for i in _items(v)}
+            free_hand = [h for k, hs in worn.items() if _is_off(k) for h in hs if h.lower() not in keep_off]
         cmds = []
         carried = (self.s.state.carrying or "").lower()
         now = time.time()
@@ -138,13 +166,19 @@ class GearModes:
             if not need:
                 continue
             mine = {i.lower() for i in items}
-            others = {i.lower() for m, g in self.sets().items() if m != mode for i in _items((g or {}).get(slot))}
+            others = {i.lower() for m, g in self.sets().items() if m != mode
+                      for i in _items(_canon_set(g).get(slot))}
             # spare = worn here and not wanted; mode gear (another mode's) goes first
             spare = sorted((h for h in have if h.lower() not in mine), key=lambda h: h.lower() not in others)
             room = max(SLOTS.get(slot.lower(), 1), len(have)) - len(have)
             off = [h for h in spare if h.lower() in others]
             off += spare[len(off):len(off) + max(0, len(need) - room - len(off))]
             verb = "wield" if slot.lower() in WIELD_SLOTS else "wear"
+            if slot == WEAPON:
+                # 'wield' swaps the weapon in hand by itself: a 'remove' first only left us bare-handed whenever the
+                # new one wouldn't go on ("Your command had no effect.", a two-hander beside a shield) — hunt 12-20
+                cmds += [f"remove {h}" for h in free_hand]
+                off, room = [], max(room, len(need))
             for k, item in enumerate(need):
                 if k < len(off):
                     cmds.append(f"remove {off[k]}")
@@ -193,6 +227,26 @@ class GearModes:
                 bot.send(ac[0])
                 bot._cast_sent_at = now
                 bot._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending — review 12-20 b)
+
+
+WEAPON = "Weapon Hand"                 # every weapon slot the game shows is this one slot here
+TWO_HAND_SLOTS = {"two hands", "two-handed", "two handed", "both hands"}
+
+
+def _canon(slot: str) -> str:
+    return WEAPON if (slot or "").lower() in WIELD_SLOTS else slot
+
+
+def _is_off(slot: str) -> bool:
+    return "off" in (slot or "").lower()
+
+
+def _canon_set(g) -> dict:
+    """A mode's {slot: item} with "(Two handed)" / "(Wielded)" / "(Weapon Hand)" as one weapon slot."""
+    out: dict = {}
+    for k, v in (g or {}).items():
+        out[_canon(k)] = v
+    return out
 
 
 def _items(v) -> list:

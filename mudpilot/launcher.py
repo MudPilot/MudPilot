@@ -493,6 +493,13 @@ def find_newer(root=None):
     return best
 
 
+class WrongBuild(ValueError):
+    """A good MudPilot zip of the other kind (compiled vs source). (Hunt 12-20 update: an old MudPilot.bat / shortcut
+    opened the source copy on R:'s compiled install on 12-07 — its launcher called the compiled 0.8.227.32/.33/.35
+    zips 'not ours' and put them in the install-wide skip list, which the compiled characters read too.) Refused
+    here, never skipped."""
+
+
 def check_zip(zf: zipfile.ZipFile, version: str) -> list:
     """The members to install (name inside MudPilot/, ZipInfo) — or ValueError if it isn't one of ours."""
     out = []
@@ -509,6 +516,9 @@ def check_zip(zf: zipfile.ZipFile, version: str) -> list:
         out.append((rel, zi))
     if FROZEN:
         # the compiled zip: everything in app/<version>/, plus the top-level MudPilot.exe and the guides
+        names = set(zf.namelist())
+        if f"MudPilot/app/{version}/version.txt" not in names and "MudPilot/mudpilot/__init__.py" in names:
+            raise WrongBuild("a source MudPilot, and this copy is the compiled build")
         for rel, _zi in out:
             if not rel.startswith(f"app/{version}/") and "/" in rel.rstrip("/") and rel.rstrip("/") != "app":
                 raise ValueError(f"unexpected entry {rel!r}")
@@ -522,6 +532,8 @@ def check_zip(zf: zipfile.ZipFile, version: str) -> list:
     try:
         init = zf.read("MudPilot/mudpilot/__init__.py").decode("utf-8")
     except KeyError:
+        if f"MudPilot/app/{version}/version.txt" in zf.namelist():
+            raise WrongBuild("the compiled MudPilot, and this copy runs from source (MudPilot.bat)")
         raise ValueError("no mudpilot/__init__.py")
     m = re.search(r'__version__\s*=\s*"([^"]+)"', init)
     if not m or m.group(1) != version:
@@ -623,7 +635,8 @@ def _install_source(version, zpath, root) -> bool:
                 os.replace(dest + ".new", dest)
     except ValueError as ex:
         log(f"Not installing {os.path.basename(zpath)}: {ex}")
-        _skip(version, root)                         # not one of ours: never again
+        if not isinstance(ex, WrongBuild):
+            _skip(version, root)                     # not one of ours: never again
         return False
     except (OSError, zipfile.BadZipFile) as ex:
         # still being copied in, or a file held open: try again next start — never skip a good version for good
@@ -664,6 +677,24 @@ def _keep_mode(zi, path):
             pass
 
 
+REPLACE_TRIES = 6
+
+
+def _replace_dir(part, dest):
+    """Rename the freshly unpacked app/<version>.part into place. (Hunt 12-20 update: R:'s launcher.log, 12-09 19:24
+    and 12-19 13:31 — '[WinError 5] Access is denied: app\\0.8.285.part -> app\\0.8.285' a second after unpacking,
+    most likely a virus scanner still reading the new exe. The update was dropped, MudPilot reopened on the old
+    version, and a second restart 6 minutes later picked it up.) A few tries over ~8 s before giving up."""
+    for i in range(REPLACE_TRIES):
+        try:
+            os.replace(part, dest)
+            return
+        except PermissionError:
+            if i == REPLACE_TRIES - 1:
+                raise
+            time.sleep(0.5 * (i + 1))
+
+
 def _install_frozen(version, zpath, root) -> bool:
     """Unpack app/<version>/ beside the versions there (into a .part folder, renamed when complete); the top-level
     MudPilot.exe and guides are replaced if they can be (they're not in use: the starter exits straight away)."""
@@ -689,7 +720,7 @@ def _install_frozen(version, zpath, root) -> bool:
                 _keep_mode(zi, out)
             if os.path.isdir(dest):
                 shutil.rmtree(dest)                  # (a half-installed copy from before; in use → OSError)
-            os.replace(part, dest)
+            _replace_dir(part, dest)
             for rel, zi in tops:
                 if zi.is_dir():
                     continue
@@ -704,7 +735,7 @@ def _install_frozen(version, zpath, root) -> bool:
     except (OSError, ValueError, zipfile.BadZipFile) as ex:
         shutil.rmtree(part, ignore_errors=True)
         log(f"Not installing {os.path.basename(zpath)}: {ex}")
-        if isinstance(ex, ValueError):
+        if isinstance(ex, ValueError) and not isinstance(ex, WrongBuild):
             _skip(version, root)                          # not one of ours; a copy in progress gets another go next start
         return False
     log(f"Installed {version} from {zpath}")

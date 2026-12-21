@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from .gamestate import WIELD_SLOTS
+
 MULTI = {"finger": 2, "wrist": 2}          # slots you wear two of
 
 
@@ -70,7 +72,7 @@ def regen_score(g, w_hp, w_mana) -> float:
 
 
 def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = None, keep=(),
-         hp_room: float | None = None, max_loss: float | None = None):
+         hp_room: float | None = None, max_loss: float | None = None, cls: int = 0, race: int = 0):
     """([commands to put the regen set on], [commands to put your fighting set back], [notes]).
     keep: worn items that must stay on (0.8.227.8: the phoenix feather in a room that sears you) — their slot is
     left alone.
@@ -99,14 +101,20 @@ def plan(world, carrying: str, w_hp: float, w_mana: float, level: int | None = N
             continue
         if level and int(_val(g, MIN_LEVEL)) > level:
             continue
+        if (cls and g.get("classes") and cls not in g["classes"]) or (race and g.get("races") and
+                                                                      race not in g["races"]):
+            continue          # (hunt 12-20, PVE: the Mystic-only enigma sandals went on for every meditate — "You may
+                              #  not wear that item!" — and 'eq simple sandals' back, ~1,000 wasted commands a day)
         cands.setdefault(code_slot[g["Worn"]], []).append(n)
     pre, post, notes = [], [], []
     score = lambda n: regen_score(g_of(n), w_hp, w_mana)
     mhp = lambda n: _val(g_of(n), MAX_HP)
     lost = 0.0                                           # max HP the swaps so far took off
     for slot, extra in cands.items():
-        if slot in ("weapon hand", "worn", "everywhere", "nowhere"):
+        if slot in ("weapon hand", "worn", "everywhere", "nowhere") or slot in WIELD_SLOTS:
             continue                                     # never swap the weapon or quest trinkets
+            # (hunt 12-20: a stock board shows a two-hander as "(Two handed)" — the staff in hand came off for a
+            #  mana-regen staff from the pack on every meditate)
         have = list(worn.get(slot) or [])
         if keep and any(n.lower() in keep for n in have):
             continue                                     # it stops this room's damage: it stays on

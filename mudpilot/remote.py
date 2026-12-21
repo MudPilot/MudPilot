@@ -1722,7 +1722,12 @@ class RemoteControl:
         key = (int(m.group(1)), int(m.group(2)))
         if not self.s.world.room(key):
             return f"room {key[0]}/{key[1]} not in MME data"
-        if tuple(self.s.state.room or ()) == key or cb._here(s):
+        here_ = tuple(self.s.state.room or ())
+        # (Dan, 12-20, the Omni party: Tommy at 18:23 and Dimebag at 18:40 low-HP 'sys goto sil'd to the temple and
+        #  sent '@comeback 1/2189' in the same second as "breaks off combat" — a sys goto shows no leaving line, so the
+        #  room list still had them and "we're together already" left them there; Miserable fought on alone and was
+        #  beaten down to the temple too. We know our room and it isn't theirs: not together, whatever the list says)
+        if here_ == key or (not (here_ and self.s.world.room(here_)) and cb._here(s)):
             # already together: no walk (Dan, 2026-11-11: Revolution's @comeback for the room we were both standing in
             # set off a Go to — flung out of the Dao Lord's room a moment later, it tried to walk back through the portal)
             if not in_party:
@@ -2747,9 +2752,14 @@ class RemoteControl:
         except Exception:
             r = None
         if r is not None and getattr(r, "lair", None):
-            u = getattr(self, "_upd", None) or {}
+            # (hunt 12-20 update: following another MudPilot's update (updatesync) there's no _upd yet — a fresh {}
+            #  each call restarted the 10 minutes every time, so a character parked in a lair room never followed)
+            u = getattr(self, "_upd", None)
+            if u is None:
+                u = self.__dict__.setdefault("_lair_hold", {})
             if getattr(b, "walking", False) or time.time() - u.setdefault("ready_t", time.time()) < 600:
                 return "we're out of this lair room"
+        self._lair_hold = {}
         return ""
 
     def start_update(self, s, quiet=False, skip="", auto=False):

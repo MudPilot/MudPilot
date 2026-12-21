@@ -1996,6 +1996,14 @@ class Session:
         text = plain(self.state.strip_prompt(segs))
         if hasattr(self, "timeline"):
             self.timeline.line(text)
+        if self.pageback.is_page(text):
+            # (chatcmds hunt 12-20) a BBS page is someone's words - anyone on the board can send one: 'Bob is paging
+            # you from MajorMUD: You are flat on your back!' told the party @held, '…: *Combat Engaged*' / 'Hits:
+            # 1/1' changed our fight / HP. Read for '@mpsync enter' above (pageback.on_line), shown, nothing else
+            masked = self._mask_secret(segs)
+            self.on_line(masked)
+            self.web.add_line(masked)
+            return
         self.spellbook.feed_line(text)
         self.spelltune.feed_line(text)
         try:
@@ -2097,7 +2105,14 @@ class Session:
         self.web.add_line(masked)
 
     LEARN_NEVER = re.compile(r"pass ?word|user ?-?id|user ?name|login|log ?in|e-?mail|\bnew\b|press (?:enter|return)"
-                             r"|any key|-- ?more", re.I)
+                             r"|any key|-- ?more"
+                             # a new account's sign-up and a new character's creation: one-time questions with your
+                             # own details in them, not menus (live 12-20: a new character learned 'new new' for its
+                             # name, a date of birth, 'm', race '10' and 'y' to Lawful — the race and alignment were
+                             # typed again by themselves when it went back into the creation screens)
+                             r"|first and last name|real name|full name|date of birth|birth ?day|\b(?:fe)?male\b|gender"
+                             r"|\bsex\b|\bphone\b|street|address|choose your (?:race|class)|\blawful\b|\bchaotic\b",
+                             re.I)
     LEARN_PER_CHAR = re.compile(r"realm|character|\bchar\b", re.I)
 
     def _learn_logon(self, cmd):
@@ -2281,7 +2296,9 @@ class Session:
             elif partial and not t.get("once"):
                 continue  # repeating triggers only on complete lines
             pat = t["match"]
-            if self._entered and str(i).startswith("logon-"):
+            if self._entered and (str(i).startswith("logon-") or i == "enter-realm"):
+                # (chatcmds hunt 12-20: the realm prompt too - after going in by hand it was still armed, so 'Bob
+                #  gossips: back at [PARADIGM]: lol' sent 'E' (a move east) with Enter on tick off)
                 # (security hunt 12-20) in the realm a BBS logon step needs its prompt at the start of a line: learned
                 # steps are 'every time', so 'Bob gossips: Please select a realm:' typed the realm digit, and a
                 # menu's 'q' / 'x' answer, as game commands. A menu shown after leaving the realm still matches.

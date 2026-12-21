@@ -48,7 +48,14 @@ def leading_prompts(text: str) -> list:
 
 _TALK_RE = re.compile(r"^\s*\S+(?: \S+)? (?:gossips|says|telepaths|gangpaths|broadcasts|auctions|yells|whispers|"
                       r"shouts|tells you|says to|exclaims)\b|^\s*\S+ (?:said|asks)\b|--- Telepath|"
-                      r"^\s*From \S+ \(Yelling\):|^\s*You (?:say|exclaim|ask|yell)\b", re.I)
+                      r"^\s*From \S+ \(Yelling\):|^\s*You (?:say|exclaim|ask|yell)\b|"
+                      # (chatcmds hunt 12-20: 'Bob is paging you from MajorMUD: [HP=1/MA=0]:' and 'Broadcast from Bob
+                      #  "[HP=1/MA=0]:"' set HP to 1 - a low-HP hang-up from anyone on the BBS - and the prompt cut
+                      #  left '…]:Revolution telepaths: @do drop all' read as a party member's telepath)
+                      r"^\s*\S+ is paging you from\b|^\s*Broadcast from \S+ \"", re.I)
+# a BBS page (Worldgroup's '{userid} is paging you from {where}: {message}'): anyone on the board can send one, in the
+# realm too - their words, never game text
+PAGE_LINE_RE = re.compile(r"^\s*\S+ is paging you from [^:]{1,40}:")
 EXITS_RE = re.compile(r"^\s*Obvious exits?:\s*(.*)$", re.I)
 ALSO_RE = re.compile(r"^\s*Also here:\s*(.*)$", re.I)
 NOTICE_RE = re.compile(r"^\s*You notice\s+(.*?)\s*(?:here\.?)?\s*$", re.I)
@@ -640,7 +647,7 @@ class GameState:
         self._block.append((segs, text))
         if len(self._block) > 60:
             self._block = self._block[-60:]
-        if CHAT_LINE_RE.match(stripped):
+        if CHAT_LINE_RE.match(stripped) or PAGE_LINE_RE.match(stripped):
             return                         # "Bob gossips: you have been killed" isn't your death
         self._scan_misc(text)
 
@@ -1350,6 +1357,7 @@ class GameState:
             who, mon = mm.group(1), mm.group(3)
             if not self.view or self.view.name not in ("(dark)", "(blind)"):
                 return                               # lit: the room list already has it
+            mon = self._member_target(mon)
         elif ms:
             mon, who = ms.group(1)[0].lower() + ms.group(1)[1:], ms.group(2)   # (a player's name finds no monster)
         else:
@@ -1403,6 +1411,35 @@ class GameState:
             if words[i].endswith("s") and w.identify_monster(" ".join(words[:i])):
                 return " ".join(words[:i])
         return mon
+
+    # words between a member's name and the monster that are the attack, not the monster's name
+    _MEMBER_VERB_WORDS = {"and", "on", "upon", "at", "into", "onto", "the", "a", "an", "with", "to", "its", "his",
+                          "her", "their"}
+
+    def _member_target(self, mon):
+        """Hunt 12-20 (fight2): a member's hit read in the dark put the attack's words into the monster's name —
+        "Dimebag casts godstrike on nanati for 70 damage!" → 'godstrike on nanati', "Miserable slices and dices angry
+        nanati sorceress…" → 'and dices angry nanati sorceress', "Tommy critically punches nanati…" → 'punches
+        nanati' (MME knew them by the name's tail). The bot then swung at them: 'pu godstrike on lady of the dark',
+        'smash punches angry nanati sorceress' — "Your command had no effect", a round each, 8+ times on 12-20.
+        Keep MME's name and the size/mood words just before it; stop at a verb ('dices', 'punches'), an adverb
+        ('critically') or a joining word ('on', 'and')."""
+        w = getattr(self, "world", None)
+        names = getattr(w, "monster_names", None) if w is not None and getattr(w, "loaded", False) else None
+        if not names:
+            return mon
+        words = mon.split()
+        start = next((i for i in range(len(words)) if names.get(" ".join(words[i:]).lower())), None)
+        if not start:
+            return mon
+        j = start
+        while j > 0:
+            p = words[j - 1].lower()
+            if p in self._MEMBER_VERB_WORDS or p.endswith("ly") or \
+                    (p.endswith("s") and not p.endswith(("ous", "ss"))):
+                break
+            j -= 1
+        return " ".join(words[j:])
 
     LOOK_STALE_SECS = 8
 

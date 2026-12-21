@@ -17,7 +17,7 @@ import time
 
 SEE_TRY_RE = re.compile(r"^You see (\w+) attempt to bash the door to the (\w+)\.", re.I)
 SEE_OPEN_RE = re.compile(r"^You see (\w+) bash the door to the (\w+)\.", re.I)
-DONE_RE = re.compile(r"^(?:You bashed the door open|The door is already open|There is no (?:door|exit))", re.I)
+DONE_RE = re.compile(r"^(?:You bashed the door open|The door (?:is|was) already open|There is no (?:door|exit))", re.I)
 FAIL_RE = re.compile(r"^Your attempts to bash through fail", re.I)
 DIRS = {"north": "n", "south": "s", "east": "e", "west": "w", "northeast": "ne", "northwest": "nw",
         "southeast": "se", "southwest": "sw", "up": "u", "down": "d", "above": "u", "below": "d"}

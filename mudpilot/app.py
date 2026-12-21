@@ -2212,6 +2212,7 @@ class App:
         ttk.Label(lg, text="Every time", style="Muted.TLabel").grid(row=0, column=2, sticky="w")
         self.logon_vars = []
         cur = list(self.s.settings.logon_steps or [])
+        self._logon_extra = [dict(x) for x in cur[6:]]   # (minors 12-20: steps past the boxes were lost on an edit)
         for i in range(6):
             d = cur[i] if i < len(cur) else {}
             mv, sv, ev = tk.StringVar(value=d.get("match", "")), tk.StringVar(value=d.get("send", "")), \
@@ -2227,6 +2228,9 @@ class App:
         ttk.Button(lb, text="Paradigm: pick P at the menu", command=self._logon_paradigm).pack(side="left")
         ttk.Label(lb, text="  e.g. Please enter your selection:  →  P   ·   ^M between commands sends several lines",
                   style="Muted.TLabel").pack(side="left")
+        self.logon_more = ttk.Label(lg, text="", style="Muted.TLabel")
+        self.logon_more.grid(row=7, column=0, columnspan=3, sticky="w")
+        self._logon_more_note()
         er = ttk.Frame(lg)
         er.grid(row=9, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Checkbutton(er, text="Enter the realm at", variable=self._var("auto_enter_realm")).pack(side="left")
@@ -2265,7 +2269,17 @@ class App:
                 mv.set(d.get("match", "")), sv.set(d.get("send", "")), ev.set(bool(d.get("every")))
             finally:
                 self._logon_loading = False
+        if hasattr(self, "logon_vars"):
+            self._logon_extra = [dict(x) for x in cur[len(self.logon_vars):]]
+            self._logon_more_note()
         self.s.settings.logon_steps = cur
+
+    def _logon_more_note(self):
+        n = len(getattr(self, "_logon_extra", None) or [])
+        try:
+            self.logon_more.configure(text=f"+ {n} more step(s) after these (kept; not shown here)" if n else "")
+        except (AttributeError, tk.TclError):
+            pass
 
     def _bbs_use(self, link=None):
         from . import bbslist
@@ -2371,6 +2385,7 @@ class App:
         for mv, sv, ev in self.logon_vars:
             if mv.get().strip() and sv.get().strip():
                 rows.append({"match": mv.get().strip(), "send": sv.get().strip(), "every": bool(ev.get())})
+        rows += [dict(x) for x in (getattr(self, "_logon_extra", None) or [])]   # (the steps past the 6 boxes stay)
         self.s.settings.logon_steps = rows
         if self._save_after:
             self.root.after_cancel(self._save_after)
@@ -2382,6 +2397,9 @@ class App:
         for mv, sv, ev in self.logon_vars:
             if mv.get().strip().lower() == "please enter your selection:":
                 return
+        if any((x.get("match") or "").strip().lower() == "please enter your selection:"
+               for x in (getattr(self, "_logon_extra", None) or [])):
+            return
         for mv, sv, ev in self.logon_vars:
             if not mv.get().strip():
                 mv.set("Please enter your selection:")
@@ -2676,24 +2694,53 @@ class App:
 
     def _bank_dropdown(self, parent):
         """Pick the bank by name; it's saved as its room ('17/2435'), blank for the nearest."""
+        store = self._var("bank_room")
+        shown = tk.StringVar()
+        cb = ttk.Combobox(parent, textvariable=shown, state="readonly")
+        self._bank_box = (cb, shown)
+        self._bank_fill()
+
+        def picked(_e=None):
+            v = shown.get()
+            store.set("" if v == self.NEAREST_BANK else (getattr(self, "_bank_by_label", None) or {}).get(v, v))
+        cb.bind("<<ComboboxSelected>>", picked)
+        return cb
+
+    def _bank_fill(self):
+        """The bank list from the board loaded now (minors 12-20: it kept the first board's banks after a switch)."""
+        cb, shown = getattr(self, "_bank_box", (None, None))
+        if cb is None:
+            return
         try:
             banks = self.s.trips.bank_choices()
         except Exception:
             banks = []
         by_label = {lbl: f"{r[0]}/{r[1]}" for lbl, r in banks}
         by_room = {v: k for k, v in by_label.items()}
-        store = self._var("bank_room")
-        cur = (store.get() or "").strip()
-        shown = tk.StringVar(value=self.NEAREST_BANK if not cur else by_room.get(cur, cur))
+        self._bank_by_label = by_label
+        cur = (str(getattr(self.s.settings, "bank_room", "") or "")).strip()
         values = [self.NEAREST_BANK] + list(by_label) + ([cur] if cur and cur not in by_room else [])
         width = max(len(v) for v in values) + 2
-        cb = ttk.Combobox(parent, textvariable=shown, values=values, width=min(width, 40), state="readonly")
+        try:
+            cb.configure(values=values, width=min(width, 40))
+            shown.set(self.NEAREST_BANK if not cur else by_room.get(cur, cur))
+        except tk.TclError:
+            self._bank_box = (None, None)            # (the Settings window is gone)
 
-        def picked(_e=None):
-            v = shown.get()
-            store.set("" if v == self.NEAREST_BANK else by_label.get(v, v))
-        cb.bind("<<ComboboxSelected>>", picked)
-        return cb
+    def _loop_lists_fill(self):
+        """Every loop dropdown from the paths loaded now: the General tab's start loop, the Loot tab's 'then loop'
+        and its bank (minors 12-20: a board switch left the old board's loops and banks in them)."""
+        loops = sorted({p.title for p in self.s.paths if p.is_loop}, key=str.lower)
+        for name, vals in (("task_loop", sorted(p.title for p in self.s.paths if p.is_loop)),
+                           ("dig_loop_box", [""] + loops)):
+            w = getattr(self, name, None)
+            if w is None:
+                continue
+            try:
+                w.configure(values=vals)
+            except tk.TclError:
+                setattr(self, name, None)
+        self._bank_fill()
 
     def _loot_tab(self, nb):
         """Cash rules, auto-grab items, drop smaller coins, stash room (each lap)."""
@@ -2868,7 +2915,8 @@ class App:
         self._check(t2d, "dig_open_chests", "Out of spades (treasure digging): open the chests, drop what's under "
                                             "that gold line, then loop").pack(side="left")
         loops = [""] + sorted({p.title for p in self.s.paths if p.is_loop}, key=str.lower)
-        ttk.Combobox(t2d, textvariable=self._var("dig_then_loop"), values=loops, width=26).pack(side="left", padx=4)
+        self.dig_loop_box = ttk.Combobox(t2d, textvariable=self._var("dig_then_loop"), values=loops, width=26)
+        self.dig_loop_box.pack(side="left", padx=4)
         ttk.Label(t2d, text="(blank = stop there)", style="Muted.TLabel").pack(side="left")
         t3 = ttk.Frame(tp)
         t3.pack(fill="x", pady=(4, 0))
@@ -2946,6 +2994,8 @@ class App:
         self._gm_show()
 
     def _cash_save(self):
+        if getattr(self, "_cash_loading", False):
+            return
         st = self.s.settings
         st.stash_coins = []
         for k, (gv, sv, stv) in self.cash_vars.items():
@@ -3274,6 +3324,10 @@ class App:
         self._check(stl, "light_dim_rooms", "Provide light in dimly lit rooms").grid(row=5, column=0, columnspan=3, sticky="w")
         self._check(stl, "auto_light_items", "Ready a carried light (torch, lantern…) before dark rooms, put it away in "
                     "lit ones; relight and buy more when it burns out").grid(row=6, column=0, columnspan=3, sticky="w")
+        self._row(stl, 9, "Torches: down to", "light_restock_at", to=50, width=4,
+                  hint="…buy more (lights that burn out within the hour) — 0 = off")
+        self._row(stl, 10, "…buy this many", "light_restock_qty", to=99, width=4,
+                  hint="at the end of a lap or before a Go to, from the nearest shop that sells them")
         self._check(stl, "dark_hold", "Stop walking when a lit room goes dark (a darkness spell — monsters you can't "
                     "see)").grid(row=7, column=0, columnspan=3, sticky="w")
         self._row(stl, 8, "…wait at most (s)", "dark_hold_secs", frm=5, to=600,
@@ -4261,8 +4315,46 @@ Good to know
         self.refresh_remote()
         for c, v in getattr(self, "rc_vars", {}).items():
             v.set(new.remote_channels.get(c, False))
+        self._reload_settings_boxes()
         self._refresh_config_title()
         self.add_log(f"Character profile: {name}")
+
+    def _reload_settings_boxes(self):
+        """(ui2 hunt 12-20) Another character: the Settings boxes that aren't plain settings variables show its values
+        too. They kept the last character's — and one edit wrote them all into this one: the BBS tab's logon steps (its
+        character pick gone), the Loot tab's cash rows, the PvP tab's curse rows."""
+        try:
+            self._sync_vars()                        # (mode defaults, PvP curse rows)
+        except tk.TclError:
+            pass
+        try:
+            self._logon_refresh()
+        except tk.TclError:
+            pass
+        st = self.s.settings
+        self._cash_loading = True
+        try:
+            for k, (gv, sv, stv) in (getattr(self, "cash_vars", None) or {}).items():
+                r = (st.cash_rules or {}).get(k) or {}
+                gv.set(bool(r.get("get", True)))
+                sv.set(str(r.get("skip_at", 0)))
+                stv.set(k in (st.stash_coins or []))
+        except tk.TclError:
+            pass
+        finally:
+            self._cash_loading = False
+        try:
+            if getattr(self, "bbs_follow", None) is not None:
+                from . import bbslist
+                self.bbs_follow.set(bool(getattr(st, "bbs_name", "")))
+                self.bbs_pick.set(getattr(st, "bbs_name", "") or bbslist.name_for_host(st.host))
+        except tk.TclError:
+            pass
+        try:
+            self._gm_show()
+        except (tk.TclError, AttributeError):
+            pass
+        self._bank_fill()                            # (this character's bank)
 
     def set_board(self, board, announce=True):
         """Point the current character at a board and load that board's MME data/paths/timers."""
@@ -4310,10 +4402,14 @@ Good to know
             pass
 
     def _after_board_change(self):
+        rr = getattr(self.s, "routerec", None)
+        if rr is not None and rr.active:
+            rr.cancel()      # (ui2 hunt 12-20: a Record/Draw kept going on the new board's map and saved the old one's rooms)
         self._sp_key = None
         self._map_seq = -1
         self._sp_seq = None
         self.refresh_paths()
+        self._loop_lists_fill()
         self.refresh_bosses()
         self.map.redraw()
         w = self.s.world
@@ -4403,7 +4499,11 @@ Good to know
             # (no BBS picked: address left blank for Connect — 12-20: copying the current character's address and
             #  port is how a new character came out with one BBS's address and another's port)
             fresh.profile = name
-            self.s.settings = fresh
+            # (ui2 hunt 12-20: this was 'self.s.settings = fresh' — switch_profile then compared the new board with
+            #  itself, so a saved BBS on another board left the old board's map, paths and Game Data loaded)
+            fresh.save()
+            self.switch_profile(name, save_current=False)
+            return
         self.s.settings.save()
         self.switch_profile(name, save_current=False)
 
@@ -7165,8 +7265,7 @@ Good to know
 
     def _paths_changed(self):
         self.refresh_paths()
-        if hasattr(self, "task_loop"):
-            self.task_loop.configure(values=sorted(p.title for p in self.s.paths if p.is_loop))
+        self._loop_lists_fill()
 
     def refresh_paths(self):
         if not hasattr(self, "tree"):
@@ -7813,8 +7912,13 @@ Good to know
             if r["spots"]:
                 tv.selection_set("0")
 
+        busy = []                                     # (minors 12-20: Search again twice ran two searches at once)
+
         def run():
             import threading
+            if busy:
+                return
+            busy.append(1)
             sf.cancel = False
             prog.configure(text="Searching…")
 
@@ -7841,11 +7945,13 @@ Good to know
                         if kind == "msg":
                             prog.configure(text=v)
                         else:
+                            busy.clear()
                             done(v)
                             return
                 except queue.Empty:
                     pass
                 except tk.TclError:
+                    busy.clear()
                     sf.cancel = True                  # window closed
                     return
                 d.after(150, pump)

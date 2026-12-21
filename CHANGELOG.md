@@ -2,6 +2,89 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.302
+- **Lights:** MudPilot keeps using the light you're holding (a moon-lamp isn't swapped for a torch), and when you're
+  down to 2 torches it buys 10 more at the end of a lap or before a Go to (Settings → Moving: 'Torches: down to' /
+  'buy this many').
+- **Chat window:** ';' always sends several commands (the 'Split ;' box is gone), the same as the main command line;
+  ';;' types a real ';'.
+
+Party staying together:
+- **Low-HP escapes in a party:** a member who escapes by sys goto is fetched again. The leader used to think they were
+  still in the room and fight on without them.
+- **After the leader's low-HP escape** (`sys goto`), members now follow its "come to me" message. When it came
+  before the next 'par', or the last room they'd looked at still listed the leader, they stayed behind (a member
+  sat in a trap area for 3½ minutes).
+- **A restart mid-step** no longer puts the loop one room behind ("Off path") when two rooms look alike.
+
+Doors:
+- **A member's failed bash** is no longer read as the door opening, and "The door was already open." is understood
+  (the leader kept sending 'open' for 45 s at an open door).
+
+Gear:
+- **Two-handed weapon back after a backstab:** an off-hand item you wear comes off first; if the game still refuses,
+  MudPilot remembers the weapon is two-handed (it kept fighting with the backstab blade).
+- **Regen gear skips items your class or race can't wear** (one character sent about 1,000 refused gear commands a
+  day).
+- **Stock boards:** "(Two handed)" and "(Weapon Hand)" are one weapon slot for Gear modes, regen gear and item
+  spells; the weapon goes on first, the off-hand comes off before a two-hander, and regen gear never swaps your
+  weapon. A weapon swap no longer sends 'remove' first (a refused wield left you bare-handed — all boards).
+- **Backstab blade not in your pack:** MudPilot backstabs with what's in hand instead of re-sending 'eq' every 5 s.
+
+Loot:
+- **Piles of one item** (4 black diamonds) get one 'get' per item, up to 5 a look, instead of one 'get' and
+  "couldn't pick up — leaving it here".
+- **Coins dropped to make room** aren't picked straight back up, and aren't dropped twice in one look.
+- **Auto-share** no longer sends 'share 0'.
+
+Logon:
+- **Creating a new character** no longer teaches logon steps with its sign-up answers (name, birth date, race…),
+  which then typed themselves on the creation screens.
+
+Windows:
+- **New character on another board's saved BBS** loads that board's map, paths and Game Data.
+- **Switching character with Settings open** no longer carries the last character's logon steps, Loot cash rows
+  or PvP curse rows into the new one.
+- **@ commands for "all my characters"** on a character with no BBS address are kept for that character.
+- **Game Data and Record Path follow a board switch** (Paths → Run could start the wrong path).
+- **Settings → BBS no longer deletes logon steps past the 6th box** when you edit one; a note says how many more
+  there are.
+- **Loot and General tab lists** (bank, then-loop, start loop) refill after a board switch or path import.
+- **Best spots "Search again"** clicked twice no longer runs two searches.
+- **A Players entry with no name** no longer breaks the Players list.
+- **A hand-typed 'eq'** logs and keeps the item the game says you put on (not the word you typed), and nothing when
+  the game refuses it.
+
+Background route planning:
+- **A bot Go to asked for while another route is being planned** (a comeback fetch, an errand) waits for it instead
+  of reporting "no route" (comeback gave up on members standing on a reachable pier).
+- **Stop during a Go to's last checks** really stops it.
+- **An update restart waits for a route being planned,** so the character resumes its Go to after the restart.
+- **An error in the route question** no longer leaves every later command silently dropped until a restart.
+- **A remote @goto's y/n question** is released by the window's Stop, a loop pick or a typed move (it held 90 s).
+
+Fights:
+- **In the dark, a member's hit line no longer becomes a monster name** ('godstrike on …', 'punches …'): attacks
+  at those names were wasted rounds ("Your command had no effect") and the made-up names counted as extra monsters.
+- **Good bosses the game won't let you attack** are no longer walked round or stopped for once the game has refused
+  a good monster.
+- **A manual fight ends when you hang up and come back,** instead of taking the monster back over.
+
+Updates:
+- **A brief "Access is denied" while installing an update** is retried, instead of opening the old version and
+  needing a second restart.
+- **A zip of the other build kind** (source vs compiled) is refused without being added to the skip list, so it no
+  longer blocks good updates for everyone on that install.
+- **A character waiting in a lair room** now follows another MudPilot's update after 10 minutes as intended (the
+  clock kept restarting).
+
+Security:
+- **BBS pages and broadcasts are treated as talk:** a page with a fake prompt in it ("[HP=1/MA=0]:") could set your
+  HP and trigger a low-HP hang-up, or pose as a party member's telepath and run trusted @ commands. Page text no
+  longer sets holds, blindness, combat or HP either.
+- **Chat can't end a real hold** ("X gossips: You can move again" told the party @ok while still held).
+- **The enter-realm answer only fires on a real prompt**, not on chat that quotes it.
+
 ## 0.8.301
 - **One saved BBS for all your characters:** New character… asks which saved BBS it plays on and fills in the address,
   port, BBS menus and that BBS's map, Game Data and Players. Settings → BBS → "Use the saved BBS" keeps one copy for
