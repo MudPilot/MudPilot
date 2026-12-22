@@ -155,6 +155,10 @@ AWAKE_RE = re.compile(r"\b(?:animates|comes? to life|springs? to life|awakens|st
 # a monster we can't see (dark room) that's in the fight: "Revolution moves to attack tall dark-elf sentry.",
 # "The angry dark-elf sentry swings at Revolution with their falchion!", "The obsidian statue slashes Buddy for 2 damage!"
 JOIN_ATTACK_RE = re.compile(r"^([A-Z][a-z]+) moves to attack (?:the |an? )?([a-z][\w' -]*?)[.!]?$")
+# a monster's death line: "The dark cultist collapses without a sound." (report 12-22: the realm names it by its base
+# name, with no "fierce" / "fat" in front)
+MON_DEATH_RE = re.compile(r"^The ([a-z][\w' -]*?) (?:collapses|dies|falls to the ground|falls dead|breathes its last|"
+                          r"turns to dust|crumbles|disintegrates|is destroyed)\b")
 MON_HITS_RE = re.compile(r"^The ([a-z][\w' -]*?) [a-z]+(?: at)? (you|[A-Z][a-z]+)r?\b")   # ('your feet': 0.8.200)
 # a monster's spell has no 'The' and starts with a capital (White Corridor 12-13, sim_1213): "Nanati sorceress fires an
 # eldritch bolt at Tommy for 88 damage!", "Big nanati sorceress fires a sunbolt at you for 41 damage!"
@@ -1105,6 +1109,12 @@ class GameState:
             low = line.lower()
             if used or ("for " in low and " damage" in low) or EXP_RE.search(line):
                 continue
+            gone = getattr(self, "_death_gone", None)   # (0.8.307) _member_kill already took this one off the list
+            if gone and gone[0] is entry:
+                entry[1] = True
+                self._death_gone = None
+                self.last_kill_rec = gone[2]
+                return gone[2]["name"] if gone[2] else gone[1]
             for i, (shown, rec) in enumerate(mons):
                 nm = (rec["name"] if rec else shown).lower()
                 if shown.lower() in low or nm in low:
@@ -1113,6 +1123,42 @@ class GameState:
                     self.last_kill_rec = rec        # the boss tracker needs which one (it's off the list now)
                     return rec["name"] if rec else shown
         return None
+
+    def _member_kill(self, text):
+        """Report 12-22 (stock board, a warlock + a priest): the warlock's opening flash fizzled; the priest killed the
+        fierce dark cultist meanwhile — "The dark cultist collapses without a sound." The warlock wasn't in the fight,
+        so no 'You gain … experience' came to take it off the list (_kill_credit), and its next attack went at the
+        dead one twice: "Your command had no effect", a lost round. Out of combat, a monster's death line takes it
+        off the room list now: the one named in the latest damage line ('Grimor pounds fierce dark cultist'), or the
+        only one the name fits. More than one fits and no hit says which: look again instead."""
+        m = MON_DEATH_RE.match(text.strip())
+        if not m or '"' in text or self.in_combat:
+            return
+        v = self.view
+        if v is None or not v.monsters:
+            return
+        dead = m.group(1).lower()
+        fits = [i for i, (sh, rec) in enumerate(v.monsters)
+                if re.search(rf"\b{re.escape(dead)}\b", sh.lower()) or (rec and (rec.get("name") or "").lower() == dead)]
+        self.need_refresh = True
+        if not fits:
+            return
+        pick = fits[0] if len(fits) == 1 else None
+        if pick is None:
+            for line, _used in reversed(self._recent[-4:-1]):     # (the round's hit, just above it)
+                low = line.lower()
+                if " damage" not in low or " for " not in low:
+                    continue
+                hit = [i for i in fits if re.search(rf"\b{re.escape(v.monsters[i][0].lower())}\b", low)]
+                if hit:
+                    pick = max(hit, key=lambda i: len(v.monsters[i][0]))
+                    break
+        if pick is None:
+            return
+        # an exp line may still follow (our own spell's kill out of melee): _kill_credit credits this one
+        self._death_gone = (self._recent[-1] if self._recent else None, v.monsters[pick][0], v.monsters[pick][1])
+        v.monsters = [x for i, x in enumerate(v.monsters) if i != pick]
+        self.view_seq += 1
 
     INV_GOT_RE = re.compile(r"^You (?:took|picked up|get|receive[sd]?) (?:(\d+) )?(.+?)\.?$", re.I)
     INV_LOST_RE = re.compile(r"^You (?:dropped|drop|gave|give|sold|sell|hid|hide|put) (?:(\d+) )?(.+?)"
@@ -1176,6 +1222,7 @@ class GameState:
         if re.match(r"^\s*You don'?t see (?!any|anything|that)\S.* here[.!]?\s*$", text, re.I) and self.view:
             # the target's gone (dead, fled, someone else killed it): look again rather than attack thin air
             self.need_refresh = True
+        self._member_kill(text)
         m = EXP_RE.search(text)
         if m:
             n = int(m.group(1).replace(",", ""))

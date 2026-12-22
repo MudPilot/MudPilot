@@ -400,6 +400,11 @@ class Picker(tk.Toplevel):
                         #  before we go in swinging") the room next door on the way in, worked out when picked
                         iid = self.tree.insert(gid, "end", text=f"      ↳ outside {m['name']}'s room (stop next door)")
                         self._items[iid] = ("outside", k)
+                        # (Dan, 12-22: "i dont see find for master assassin" — @find was typed-only) search the
+                        # rooms round its home, look before each step, stop outside the room it's in
+                        iid = self.tree.insert(gid, "end", text=f"      ↳ find {m['name']} (search round here, "
+                                                                f"stop outside it)")
+                        self._items[iid] = ("find", (m["name"], k, m.get("num")))
         # Goto: searching also finds any MME room, even ones MegaMUD never named
         extra = 0
         if self.mode == "goto" and len(q) >= 3 and self.s.world.loaded:
@@ -551,7 +556,10 @@ class Picker(tk.Toplevel):
                       + (f" (searched '{self.q.get().strip()}')" if self.q.get().strip() else ""))
         except Exception:
             pass
-        if kind == "outside":
+        if kind == "find":
+            name, k, num = val
+            self.s.log("Find: " + self.s.monfind.start(f"{name} at {k[0]}/{k[1]}", by="you (Goto)", num=num))
+        elif kind == "outside":
             r = self.s.world.room(tuple(val))
             self.app.add_log(f"Go to the room outside {val[0]}/{val[1]} {r.name if r else ''}")
             self.app.plan_route(lambda ask: bot.goto_outside(tuple(val), ask=ask),

@@ -3254,7 +3254,9 @@ class Automation:
                 if self.called_off(target):
                     return False
                 self.log(f"Go to {target[0]}/{target[1]} — started by {by.split(' ← ')[0]}")
-                self._goto_auto = tuple(target)       # not yours: no sys goto (tokens.shortcut)
+                # not yours: no sys goto (tokens.shortcut). A Find or a Multi Go to you started is yours (Dan, 12-22:
+                # "use sys goto's instead of walking if it speeds things up")
+                self._goto_auto = None if by.startswith(("monfind.", "multigoto.")) else tuple(target)
             else:
                 self._goto_auto = None
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
@@ -4865,8 +4867,16 @@ class Automation:
             self.fight(mobs)
             return
         held_ = self._held_now()
+        if cfg.auto_combat:
+            self._combat_off_at = 0.0
+        elif not getattr(self, "_combat_off_at", 0):
+            self._combat_off_at = now                 # when Combat went off (or the first tick with it off)
+        # (Dan, 12-22: Combat off mid-fight → it fought the monster to death before walking on. The 5 s counted from
+        #  entering the room, which a fight had already used up — so 'not moving on' fired the moment it went off.
+        #  Count from whichever is later: entering the room or switching Combat off)
+        since_ = max(getattr(self, "_room_at", (None, now))[1], getattr(self, "_combat_off_at", 0) or 0)
         stuck_hit = bool(not cfg.auto_combat and mobs and (now - self._attacked_at) < 6 and not held_ and
-                         now - getattr(self, "_room_at", (None, now))[1] >= 5 and not self._step_in_flight())
+                         now - since_ >= 5 and not self._step_in_flight())
         held_fight = bool(not cfg.auto_combat and mobs and being_hit and (held_ or stuck_hit))
         if held_fight and self.ready("held_fight_said", 30):
             # 0.8.224 (Dan): held / engulfed with Combat off — you can't walk away, so fight back.
@@ -4897,6 +4907,8 @@ class Automation:
         elif st.in_combat and self.ready("combat_off_said", 20):
             # Combat switched off mid-fight while walking: don't stand there finishing it — walk on out
             self.log("Combat is off — walking on out of the fight")
+            if cfg.break_before_running and cfg.break_cmd and self.ready("combat_off_break", 10):
+                self.send(cfg.break_cmd)              # (Settings → Running: Break combat before running; off by default)
         if not mobs:
             self._pre_done = False
             self._pre_tries = 0
@@ -9386,7 +9398,8 @@ class Automation:
         self.redress.note_line(text)
         self.errands.note_line(text)
         self.lights.note_line(text)
-        if self.__dict__.get("_token_router") is None and getattr(self.cfg, "sys_gotos", False):
+        if self.__dict__.get("_token_router") is None and (getattr(self.cfg, "sys_gotos", False) or
+                                                          (text or "").lower().lstrip().startswith("sys goto")):
             from .tokens import router as _tok_router
             _tok_router(self)                     # (sys goto's: learn where each lands from the first use)
         if self.__dict__.get("_token_router") is not None:

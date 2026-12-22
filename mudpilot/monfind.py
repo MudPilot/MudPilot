@@ -61,8 +61,9 @@ class MonsterFind:
         name = q if q in names else names[0]
         return name, [m for m in hit if m["name"].lower() == name]
 
-    def start(self, text, by="you") -> str:
-        """'master assassin' / 'master assassin 15' (radius) / 'master assassin at 7/1283 20'."""
+    def start(self, text, by="you", num=None) -> str:
+        """'master assassin' / 'master assassin 15' (radius) / 'master assassin at 7/1283 20'. `num`: that one monster
+        only (Bosses tab / Goto — two master assassins share the name, 12-22)."""
         st, w, b = self.s.state, self.s.world, self.s.bot
         t = (text or "").strip()
         center = None
@@ -76,6 +77,8 @@ class MonsterFind:
             radius = max(1, min(40, int(m.group(1))))
             t = t[:len(t) - len(m.group(0)) + 1].strip()
         name, recs = self._resolve(t)
+        if num is not None and name:
+            recs = [m_ for m_ in recs if m_.get("num") == num] or recs
         if not name:
             return ("which one? " + ", ".join(recs[:5])) if recs else f"no monster called '{t}'"
         here = st.room

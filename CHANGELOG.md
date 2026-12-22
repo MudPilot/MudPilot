@@ -2,6 +2,31 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.307
+- **A monster a party member kills while you're not in the fight comes off the room list:** "The dark cultist
+  collapses without a sound" gave no exp line (you weren't fighting yet), so your next attack named the dead one —
+  "Your command had no effect", a lost round. The death line now takes off the one just hit (by its full name), or
+  looks again when it can't tell which.
+- **New: Window → Equipment.** Every slot in a row — what you wear, or **Empty** so missing slots stand out — with a
+  drop-down per slot to try other pieces: totals (AC, DR, MR, HP/mana regen, resists) and your encumbrance follow
+  what you pick, against what you wear now. **Current / Best / My picks:** Best fills in the best piece per slot for AC, DR, MR, HP
+  regen, mana regen or a resist that your class, race, level and strength can use. Where your board wears a piece
+  somewhere else than the map data says (masks on the face, not the ears) it goes by what your own gear shows.
+  Filters: All / Empty / Changed, limited items on or off.
+- **Find a boss from the Bosses tab or Goto.** New **Find (stop outside)** button on the Bosses tab, and a
+  "↳ find <monster>" row under each boss in Goto: searches the rooms round where it was last seen (or its spawn room),
+  looks before each step and stops outside its room, as '@find' does. It goes by the row you pick, so when two
+  bosses share a name (two master assassins) it looks for that one.
+- **Go to uses sys goto's once it's seen them work.** On a realm with 'sys goto' (sil, kha…), Go to used them only
+  with Settings → Moving → "This realm has goto's" ticked, which is off by default, so a trip could walk 140 rooms
+  where 'sys goto kha' lands 17 away. Now, once a sys goto has worked on that realm (or MudPilot already learned
+  where one lands), Go to plans with them whenever they save a long walk. The low-HP 'sys goto' escape still goes by
+  the box. A Find or Multi Go to you started may use them too.
+- **Combat off mid-fight walks out at once.** Switching Combat off during a fight on a walk read as "being hit and not
+  moving on" straight away (the fight had already used up the 5 s), so MudPilot fought the monster to death before
+  walking on. It now leaves on the next step, and only fights back if it's still stuck being hit 5 s after Combat
+  went off. Settings → Running and searching → **Break combat before running** (off by default) now also applies here.
+
 ## 0.8.306
 - **@find <monster> [radius] [at map/room]:** searches the rooms round a monster's home for it (one dragged off
   somewhere), looking into each room before stepping in. Stops outside the room it's in, doesn't fight it, and

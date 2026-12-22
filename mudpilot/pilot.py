@@ -27,6 +27,7 @@ from __future__ import annotations
 import time
 
 from .megamud_files import STEPF, Step, path_from_route
+from .tokens import sys_enabled as _sys_enabled
 
 DONE_SECS = 180.0      # a remote action (push block) counts as done for this long
 ASK_SECS = 5.0         # how long a 'pro' gets to answer before we go by the room tracker
@@ -398,7 +399,7 @@ class Pilot:
                 steps, gate_pre, _ = tour
                 cur, assume = pend["key"][0], {pend["key"]}
         route = self._route(cur, self.target)
-        if not pend and (getattr(self.a.cfg, "route_tokens", False) or getattr(self.a.cfg, "sys_gotos", False)):
+        if not pend and (getattr(self.a.cfg, "route_tokens", False) or _sys_enabled(self.a.cfg)):
             # 0.8.201 (Dan): a teleport token you carry, when it saves a lot of walking (tokens.py)
             from .tokens import router
             tr = router(self.a)

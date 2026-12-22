@@ -37,6 +37,7 @@ def run(secs_here):
     now = time.time()
     b._attacked_at = now
     b._room_at = (room, now - secs_here)
+    b._combat_off_at = now - 600                # (Combat went off long ago — 12-22: the clock counts from then too)
     for _ in range(3):
         b.tick()
     return [c for c in sent if c.strip()]

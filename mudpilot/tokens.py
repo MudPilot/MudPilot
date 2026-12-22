@@ -43,6 +43,79 @@ def sys_known(cmd):
     """The landing room's name for a sys goto (by abbreviation too), or None."""
     return next((nm for k, nm in SYS_GOTO_KNOWN.items() if sys_same(k, cmd)), None)
 SYS_GOTO_RE = re.compile(r"^sys goto (\w+)\s*$", re.I)
+
+
+def _realm(cfg) -> str:
+    return f"{(getattr(cfg, 'host', '') or '').strip().lower()}:{getattr(cfg, 'port', 23)}"
+
+
+def _realms_file():
+    import os
+    from . import config
+    return os.path.join(config.DATA_DIR, "sys_goto_realms.json")
+
+
+_REALMS = None
+
+
+def proven_realms() -> set:
+    global _REALMS
+    if _REALMS is None:
+        import json
+        try:
+            with open(_realms_file(), encoding="utf-8") as f:
+                v = json.load(f)
+            _REALMS = {str(x) for x in v} if isinstance(v, list) else set()
+        except (OSError, ValueError, TypeError):
+            _REALMS = set()
+    return _REALMS
+
+
+def sys_enabled(cfg) -> bool:
+    """Go to plans with sys goto's: the setting's on, or one has worked on this realm before (Dan, 12-22: Hog walked
+    140 rooms to Gnome Village where 'sys goto kha' lands 17 away — the box was off). The low-HP escape and @sys
+    still go by the setting only."""
+    if getattr(cfg, "sys_gotos", False):
+        return True
+    if not getattr(cfg, "host", ""):
+        return False
+    if _realm(cfg) in proven_realms():
+        return True
+    global _OLD_CHECKED
+    if not _OLD_CHECKED:
+        # landings learned before this (sys_gotos.json in this character's folder): a sys goto has worked here
+        _OLD_CHECKED = True
+        import json, os
+        from . import config
+        try:
+            with open(os.path.join(config.DATA_DIR, "sys_gotos.json"), encoding="utf-8") as f:
+                old = json.load(f)
+            if isinstance(old, dict) and old:
+                note_proven(cfg)
+                return True
+        except (OSError, ValueError, TypeError):
+            pass
+    return False
+
+
+_OLD_CHECKED = False
+
+
+def note_proven(cfg) -> bool:
+    """A sys goto just took us somewhere: this realm has them. True the first time."""
+    if not getattr(cfg, "host", ""):
+        return False
+    rs = proven_realms()
+    k = _realm(cfg)
+    if k in rs:
+        return False
+    rs.add(k)
+    try:
+        from . import jsonfile
+        jsonfile.save(_realms_file(), sorted(rs))
+    except OSError:
+        pass
+    return True
 SYS_ROOMS = 2            # a sys goto is instant (no spell round): about a look's worth
 TOKEN_ROOMS = 5          # what one use costs, in rooms of walking (a spell round + the look where you land)
 FAIL_MINS = 30           # a token that didn't work is left alone this long
@@ -198,6 +271,9 @@ class TokenRouter:
         nm = sys_known(cmd)
         if nm and r is not None and r.name != nm:
             return                                   # not where it goes (a room we moved on to)
+        if note_proven(self.a.cfg) and not getattr(self.a.cfg, "sys_gotos", False):
+            self.a.log("Go to: this realm has sys goto's — Go to will use them when they save a long walk "
+                       "(Settings → This realm has goto's turns on the low-HP escape too)")
         for k in [k for k in self._sys_loaded if sys_same(k, cmd) and k != cmd]:
             self._sys_loaded.pop(k)                  # ('khaz' learned again as 'kha': one entry)
         if self._sys_loaded.get(cmd) == tuple(room):
@@ -224,7 +300,7 @@ class TokenRouter:
         tab = token_table(w)
         held = a.held_items() or set()
         out = [(n, tab[n]) for n in sorted(held) if n in tab]
-        if getattr(a.cfg, "sys_gotos", False):
+        if sys_enabled(a.cfg):
             for c, to in self.sys_dests().items():
                 out.append((f"sys:{c}", {"name": f"sys goto {c}", "cmd": f"sys goto {c}", "to": to, "level": 0,
                                          "price": 0, "uses": 0, "nomonsters": False, "sys": True}))
@@ -280,7 +356,7 @@ class TokenRouter:
     def usable(self, here) -> list:
         a, now = self.a, time.time()
         self._settle()
-        if not (getattr(a.cfg, "route_tokens", False) or getattr(a.cfg, "sys_gotos", False)) or not here:
+        if not (getattr(a.cfg, "route_tokens", False) or sys_enabled(a.cfg)) or not here:
             return []
         solo = self._solo()
         if not solo and not self._leading():

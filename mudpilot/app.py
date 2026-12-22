@@ -421,6 +421,7 @@ class App:
             "1000x640"))
         wm.add_command(label="Peruse books (Golden Spire Secret Library)",
                        command=lambda: self.s.bot.log(self.s.bot.peruse.start()))
+        wm.add_command(label="Equipment (slots, best gear)", command=self.open_equipment)
         wm.add_command(label="Inventory calculator", command=self.open_calc)
         wm.add_command(label="Party", command=self.open_party, accelerator="Alt+P")
         wm.add_command(label="Map in its own window", command=self.open_map_window)
@@ -4261,6 +4262,10 @@ Good to know
     def open_chat_window(self):
         popout(self, "Conversations", lambda w: ChatPane(w, self), "720x480")
 
+    def open_equipment(self):
+        from .equipment import EquipmentPane
+        popout(self, "Equipment", lambda w: EquipmentPane(w, self), "1180x790")
+
     def open_calc(self):
         popout(self, "Inventory calculator", lambda w: CalcWindowPane(w, self), "1020x700")
 
@@ -5181,6 +5186,7 @@ Good to know
         for text, cmd, style in (("Killed now", self._boss_killed, None), ("Seen alive", self._boss_alive, None),
                                  ("Go to spawn", self._boss_goto, "Accent.TButton"),
                                  ("Hunt now", self._boss_hunt_now, "Accent.TButton"),
+                                 ("Find (stop outside)", self._boss_find, None),
                                  ("Set kill time…", lambda: self._boss_set_time("kill"), None),
                                  ("Set next spawn…", lambda: self._boss_set_time("next"), None),
                                  ("Respawn time…", self._boss_set_respawn, None),
@@ -5369,6 +5375,23 @@ Good to know
         finally:
             mm.grab_release()
         return "break"
+
+    def _boss_find(self):
+        """(Dan, 12-22) Find this row's boss: search the rooms round where it was last seen (else its spawn room),
+        look before each step, stop outside it. By its number — two master assassins share the name, and this one
+        is the row you picked (its Room column)."""
+        m = self._sel_boss()
+        if not m:
+            return
+        r = self.s.bosses.data.get(str(m["num"]), {})
+        room = r.get("seen_room") or (list(m["spawn_rooms"][0]) if m.get("spawn_rooms") else None)
+        at = f" at {room[0]}/{room[1]}" if room else ""
+        try:
+            from . import uilog
+            uilog.you(f"clicked 'Find' for {m['name']} #{m['num']}{at}")
+        except Exception:
+            pass
+        self.add_log("Find: " + self.s.monfind.start(f"{m['name']}{at}", by="you (Bosses tab)", num=m["num"]))
 
     def _boss_goto(self):
         m = self._sel_boss()
