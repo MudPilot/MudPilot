@@ -1190,7 +1190,8 @@ class Automation:
                     r_ = w.room(rm)
                     near |= {tuple(e.to) for e in (r_.exits.values() if r_ else []) if getattr(e, "to", None)}
                 fetchable = [n for n in soft if srcs[n] and (not picks or (
-                    (srcs[n]["kind"] == "ask" or srcs[n].get("summon")) and tuple(srcs[n].get("room") or ()) in near))]
+                    ((srcs[n]["kind"] == "ask" and not srcs[n].get("chain")) or srcs[n].get("summon"))
+                    and tuple(srcs[n].get("room") or ()) in near))]
                 hard, soft = hard + fetchable, [n for n in soft if n not in fetchable]
             if getattr(self.cfg, "hazard_counters", False) and not ea:
                 # 0.8.201 (Dan): a cheap item that stops the rooms that hurt on the way (hazards.py; capped, off by default)
@@ -1765,6 +1766,9 @@ class Automation:
     def _risky_source(self, src) -> bool:
         """An optional fetch (a shortcut) from a monster that's a boss or would hurt the party badly — walk round
         instead (Dan: fine to get the king crab claw, as long as the crab isn't a risky room to walk into)."""
+        if src.get("chain"):
+            # (12-21: an NPC trade whose items are fetched first — the glowing key's brooch off the captain of the guard)
+            return any(self._risky_source(c) for c in src["chain"] if isinstance(c, dict))
         if src.get("kind") != "monster":
             return False
         w = self.s.world
@@ -2102,6 +2106,9 @@ class Automation:
         """Rooms-equivalent of getting item #n on the way to target: the detour (source_for's dist: here → where
         it comes from → target), plus the extra kills a rare drop takes (~25 rooms a kill — a 10% black star key
         is ~10 cultists). None = can't be had."""
+        if self._member_has(n):
+            # (Dan, 12-21: "use a party member's key") — the errand's '@have' round gets it handed over: no detour
+            return 0.0
         src = self.errands.source_for(n, tuple(target))
         if not src:
             return None
@@ -2116,9 +2123,83 @@ class Automation:
             # 225 — still beats the 282-room way round (Dan: ask the party, else get one); a flat 300-room floor
             # for rare drops flipped that, so there's none
             extra = (100.0 / max(pct, 1.0) - 1) * self.KILL_ROOMS
+            farm = self._farm_extra(src, pct)
+            if farm is not None:
+                extra = min(extra, farm)
         return float(src.get("dist") or 0) + extra
 
     KILL_ROOMS = 25           # a kill (fight, loot, on to the next lair) ≈ this many rooms of walking
+    FARM_FIGHT_ROOMS = 1      # a farmed kill of an easy dropper: the fight (it's exp, not lost time) ≈ this many rooms
+    FARM_LAP_MIN = 20         # a farm lap counts as at least this many rooms (time for its lairs to refill)
+
+    def _farm_extra(self, src, pct):
+        """Rooms-equivalent of the kills a farm round a dropper's lairs takes beyond the walk there (Dan, 12-21:
+        "it's easy to get a black star key, it just needs to kill a few cultists"): the laps the drop % needs — the
+        lairs' Max monsters a lap — times the lap's walk, plus a room a kill. The Slum's four cultist lairs (5
+        cultists, a 29-room lap) for the 7% black star key: ~2.9 laps ≈ 97 rooms, not 25 a kill (332). None when the
+        source isn't a farm round 2+ lairs or its lairs can't be read."""
+        rooms = [tuple(r) for r in (src.get("rooms") or [])]
+        mon = src.get("mon") or {}
+        if src.get("kind") != "farm" or len(rooms) < 2 or not mon:
+            return None
+        w = self.s.world
+        num = mon.get("num") or mon.get("id")
+        per_lap = 0
+        for k in rooms:
+            r = w.room(k)
+            m = re.match(r"\(Max (\d+)\):\s*([\d,]+)", (r.lair if r else "") or "")
+            if not m:
+                continue
+            ids = [int(x) for x in m.group(2).split(",") if x.strip().isdigit()]
+            if num is not None and int(num) not in ids:
+                continue
+            # (a lair shared with other monsters: its Max is split between them)
+            per_lap += int(m.group(1)) / max(1, len(ids))
+        if per_lap <= 0:
+            return None
+        lvl = self.route_level()
+        memo = self.__dict__.setdefault("_farm_lap_memo", {})
+        mk = (tuple(rooms), lvl)
+        lap = memo.get(mk)
+        if lap is None:                              # (the lap's walk: worked out once per tour — way_cost asks often)
+            lap = 0
+            for a, b in zip(rooms, rooms[1:] + rooms[:1]):
+                try:
+                    d = w.dist_map(a, level=lvl, have=set(self.held_items() or set()), max_dist=200)
+                except Exception:
+                    d = {}
+                if b not in (d or {}):
+                    lap = -1
+                    break
+                lap += d[b]
+            if len(memo) > 200:
+                memo.clear()
+            memo[mk] = lap
+        if lap < 0:
+            return None
+        kills = 100.0 / max(pct, 1.0)
+        return kills / per_lap * max(lap, self.FARM_LAP_MIN) + kills * self.FARM_FIGHT_ROOMS
+
+    def _member_has(self, n) -> bool:
+        """A party member is known to carry item #n: their MudPilot's kit (party sync) or a recent '@have' yes."""
+        me = (self.cfg.my_name or "").lower()
+        members = [m for m in (self.st.party or {}) if m.lower() != me]
+        if not members:
+            return False
+        try:
+            info = {k.lower(): v for k, v in self.s.partysync.info().items()}
+        except Exception:
+            info = {}
+        known = getattr(getattr(self, "errands", None), "known_have", {}) or {}
+        now = time.time()
+        for m in members:
+            kit = info.get(m.lower(), {}).get("kit")
+            if isinstance(kit, (list, tuple, set, frozenset)) and n in kit:
+                return True
+            yes = known.get((m.lower(), n))
+            if yes and yes[0] and now - yes[1] < 3600:
+                return True
+        return False
 
     def way_cost(self, here, route, target, have) -> float:
         """What a way really costs: its length, or what fetching its items takes if that's more, plus ~100 rooms
@@ -2736,6 +2817,14 @@ class Automation:
             if self.ready("npp_only_said", 60):
                 self.log(f"The only way there is through {area} — going (avoided only when there's another way)")
             return direct
+        if mode == "ask" and ask is not None and scenic is not None and \
+                len(scenic) - len(direct) < max(self.ASK_MIN_SAVE, len(direct) * self.ASK_MIN_SAVE_PCT / 100):
+            # (Dan, 12-21: "i just got prompted to save 1 room… count down 10 seconds to possibly save 1.8 seconds and
+            #  kill everybody") the safe way is about as short: take it, no question
+            if self.ready("avoid_small_save", 60):
+                self.log(f"The short way goes through {area} but only saves {len(scenic) - len(direct)} room(s) — "
+                         f"going the safe way without asking")
+            ask = None
         if mode == "ask" and ask is not None:
             # someone's here to answer (a fresh Go to) — ask, whatever was said before
             if ask(len(direct), len(scenic) if scenic is not None else None, area):
@@ -2747,14 +2836,17 @@ class Automation:
                 return keyed
             if scenic is None:
                 self._avoid_blocked = (area, tkey)
-            return scenic
+            return self._shortcut_route(here, target, lvl, avoid, have, scenic)
         # no one to ask (a re-plan on the way, or unattended): a remembered 'no' means don't pop the question
         # again — take the scenic route, or stop if there's none (Dan: the popup wouldn't stop)
         if scenic is None:
             if not (now - denied.get(area.lower(), 0) < 3 * 3600):
                 self.log(f"Only way there is through {area} — avoided, so not going (Settings → Moving → Routing)")
             self._avoid_blocked = (area, tkey)
-        return scenic
+        # (Dan, 12-21, Omni 18:15: No to Black Wasteland, then 397 steps through the Stone Tunnel ankheg lair — the way
+        #  round avoided areas never weighed a key the party could fetch: the Black House door's black star key,
+        #  169 rooms. The same shortcut check a way with no avoided area gets)
+        return self._shortcut_route(here, target, lvl, avoid, have, scenic)
 
     def replan(self, target, then=None, ask=None, retry=True, looked=False):
         """A Go to tried again by itself (after 'abil' / 'who'): worked out off the window's thread like one you
@@ -2762,6 +2854,11 @@ class Automation:
         from . import bgplan
         bgplan.plan(self.s, lambda a: self.goto(target, then=then, ask=ask, _retry=retry, _looked=looked),
                     after=getattr(self.s, "tk_after", None))
+
+    # an avoided area's short way is only offered (the y/n with its 10 s count) when it saves at least this many rooms
+    # AND this % of the trip — otherwise the safe way, no question (Dan, 12-21: asked to save 1 room)
+    ASK_MIN_SAVE = 20
+    ASK_MIN_SAVE_PCT = 25
 
     BG_WAIT_SECS = 120      # goto_bg: longest a Go to waits for another one still being worked out
 
@@ -4094,7 +4191,10 @@ class Automation:
         self._opening_dir = None
         lc = getattr(self.s, "lair_camp", None)
         if lc is not None:
-            lc.note_stop(why)          # your Stop, a hang-up, Hands off, a death, Disconnect end Camp lairs (0.8.201)
+            lc.note_stop(why)
+        mf = getattr(self.s, "monfind", None)
+        if mf is not None and not why.startswith("Stopped: searching for") and not why.startswith("Stopped: found"):
+            mf.note_stop(why)          # your Stop / Hands off / a hang-up ends a Find monster search          # your Stop, a hang-up, Hands off, a death, Disconnect end Camp lairs (0.8.201)
         if getattr(self, "_guard_hunt", False):
             self._guard_hunt, self.hunt_target = False, None     # (the guard of a portal on the walk we stop)
         if why.startswith("Stopped by you") and not self.walking and (self.st.resting or self.cfg.auto_rest):
@@ -5901,6 +6001,9 @@ class Automation:
         Evil → fair game. Anything that attacks you is fought back regardless.
         Your own Enemy / Neutral / Friend for it (Game Data → Monsters, '@enemy <name>') comes first."""
         from .gamerules import eff
+        mf = getattr(self.s, "monfind", None)
+        if mf is not None and mf.holds_off(rec.get("name")):
+            return False                 # @find: located, not fought (it's still fought back if it attacks)
         att = eff(self.cfg, "monster_attitude").get((rec.get("name") or "").lower())
         if att == "enemy":
             return True
@@ -5937,7 +6040,23 @@ class Automation:
             return False
         from .board_fixes import quest_npc
         t = quest_npc(self.s.world, self.st.room)
-        return bool(t and rec.get("num") == t[1]) and not self._npc_twin(rec)
+        if t and rec.get("num") == t[1]:
+            return not self._npc_twin(rec)
+        # (Dan, 12-21: Omni killed the sleazy shopkeeper in Dark-Elf City — MME calls him evil, so he was fair game; he
+        #  hands out the glowing key for the opal brooch, and dead he can't. An NPC MME says gives an item (talk / ask /
+        #  trade: world.npc_gives) and that's worth no exp is never started on — unless you've marked it Enemy)
+        if (rec.get("exp") or 0) <= 0 and rec.get("num") in self._giver_npcs() and not self._marked_enemy(rec):
+            return not self._npc_twin(rec)
+        return False
+
+    def _giver_npcs(self) -> set:
+        w = self.s.world
+        c = getattr(w, "_giver_npc_cache", None)
+        if c is None or c[0] is not getattr(w, "npc_gives", None):
+            nums = {g.get("monster") for lst in (getattr(w, "npc_gives", None) or {}).values() for g in (lst or [])
+                    if isinstance(g, dict) and g.get("monster")}
+            c = w._giver_npc_cache = (getattr(w, "npc_gives", None), nums)
+        return c[1]
 
     NPC_TURNED_SECS = 30
 
@@ -6070,6 +6189,10 @@ class Automation:
             return
         pv = self.__dict__.setdefault("_provoked_at", {})
         now = time.time()
+        if len(pv) > 400:
+            # (memgrow 12-21: one entry per monster and room ever hit, kept for good; only the last PROVOKE_SECS count)
+            for k in [k for k, t in pv.items() if now - t >= self.PROVOKE_SECS]:
+                del pv[k]
         if re.search(r"\beveryone\b|sweeping gesture|your foes|\bgestures\b|\bchants\b|\binvokes\b", low):
             pv[("*", st.room)] = now
         for m in st.view.monsters:

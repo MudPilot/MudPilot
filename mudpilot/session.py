@@ -176,6 +176,8 @@ class Session:
         self.lairclock = LairClock(self)
         from .lair_camp import LairCamp
         self.lair_camp = LairCamp(self)          # Camp lairs: off until you start it (0.8.201, lair_camp.py)
+        from .monfind import MonsterFind
+        self.monfind = MonsterFind(self)         # @find <monster>: search an area, look before each step, stop outside
         from .hangupitems import HangupItems
         self.hangup_items = HangupItems(self)    # pick up what a penalised hang-up dropped (0.8.201, hangupitems.py)
         from .watchdog import Watchdog
@@ -628,46 +630,42 @@ class Session:
             pass
         self.log(f"Attack last off — you've handed it to {to}")
 
-    HIDE_CONFIRM_SECS = 20
+
+    HIDE_COIN_RE = re.compile(r"^\s*hide\s+(?:\d+\s+)?(?:copper|silver|gold|platinum|runic)\b", re.I)
 
     def _hide_unsure(self, cmd) -> bool:
-        """You typed 'hide <item>' in a room MudPilot can't be sure of (Dan, 12-19: a stash 'in 2/873' on Omni was
-        all gone — the Dragon's Teeth Hills have 33 rooms with the same name, description and exits, the board has
-        no 'pro', and that day the party's three trackers named three different rooms). Held once with a warning;
-        the same command again within HIDE_CONFIRM_SECS goes through. True = held."""
-        now = time.time()
-        hold = getattr(self, "_hide_hold", None)
-        if hold and hold[0] == cmd.strip().lower() and now - hold[1] < self.HIDE_CONFIRM_SECS:
-            self._hide_hold = None
+        """You typed 'hide <item>'. (Dan, 12-21: "it just dings, throws a quick message in the log then won't stash —
+        get rid of that. Maybe a pop up but only if you're stashing valuable items, not cash, and only if it thinks
+        it's in the wrong room; if it thinks it's in the right room just let it stash.")
+        Goes straight through for coins, or whenever MudPilot has the room (one candidate — even a look-alike). Only
+        an item hidden where MudPilot doesn't know the room (none, or several it could be) asks first: Yes/No popup.
+        True = don't send it (you said No)."""
+        if self.HIDE_COIN_RE.match(cmd or ""):
             return False
         st, w = self.state, self.world
-        cands = list(st.candidates or [])
-        why = ""
         try:
-            if len(cands) != 1:
-                why = "MudPilot doesn't know which room this is" if not cands else \
-                      f"this could be any of {len(cands)} rooms"
-            else:
-                bot = getattr(self, "bot", None)
-                no_pro = not (getattr(self.settings, "locate_cmd", "") or "").strip() or (bot and bot.locate_off())
-                if no_pro and w.look_alike(cands[0]):
-                    r = w.rooms.get(tuple(cands[0]))
-                    n = sum(1 for k in w.by_name.get(r.name.lower(), [])
-                            if w.match_room(k, r.name, {d for d, e in r.exits.items() if e.visible})) if r else 0
-                    why = (f"{r.name if r else 'this room'} has {n} rooms that look exactly alike and this board has no "
-                           f"room-number command — MudPilot thinks it's {cands[0][0]}/{cands[0][1]} but can't be sure")
+            cands = list(st.candidates or [])
+            if len(cands) == 1:
+                return False
+            why = "MudPilot doesn't know which room this is" if not cands else \
+                f"this could be any of {len(cands)} rooms"
+            names = []
+            for k in cands[:4]:
+                r = w.rooms.get(tuple(k)) if w else None
+                names.append(f"{k[0]}/{k[1]}" + (f" {r.name}" if r else ""))
         except Exception:
             return False                          # (never in the way of what you typed because of a check)
-        if not why:
-            return False
-        self._hide_hold = (cmd.strip().lower(), now)
-        self.log(f"Not hidden yet: {why}. Type '{cmd.strip()}' again within {self.HIDE_CONFIRM_SECS} s to hide it here "
-                 "anyway")
+        ask = getattr(self, "ask_hide", None)
+        if ask is None:
+            return False                          # (no window to ask in: hide it)
+        q = (f"Hide here?\n\n{why}" + (" (" + "; ".join(names) + ("…" if len(cands) > 4 else "") + ")" if names else "")
+             + f".\n\nYes = '{cmd.strip()}' here, No = don't hide it.")
         try:
-            self.on_alert(f"Check the room before hiding: {why}")
+            yes = bool(ask(q))
         except Exception:
-            pass
-        return True
+            return False
+        self.log(f"Hide: you said {'Yes' if yes else 'No'} — {why}")
+        return not yes
 
     def send(self, cmd: str, from_bot: bool = False):
         if not self.telnet.connected:
@@ -686,6 +684,13 @@ class Session:
                 self.remote.c_sys("you", ms_.group(1).lower())
             except Exception:
                 pass
+        mf_ = re.match(r"^\s*@find(?:\s+(.*))?$", cmd or "", re.I) if not from_bot else None
+        if mf_:
+            # (Dan 12-21) typed in your own window: search for a monster without fighting it — never sent to the game
+            a_ = (mf_.group(1) or "").strip()
+            self.log(self.monfind.stop("Stopped by you") if a_.lower() in ("off", "stop") else
+                     self.monfind.text() if not a_ else self.monfind.start(a_, by="you"))
+            return
         if from_bot and getattr(self, "_at_login", False) and not self._entered:
             # still at the BBS login / menus since connecting: nothing automatic goes out (login_reconnect hunt
             # 2026-12-06: a comeback search left over from before a hang-up sent 'pro' between the user name and the
@@ -1173,6 +1178,12 @@ class Session:
             self.control.tick()
         except Exception as ex:
             self.log(f"Control folder: {ex}")
+        if now - getattr(self, "_pruned_at", 0.0) >= 60:
+            self._pruned_at = now               # (memgrow 12-21) expired routes / failed searches let go once a minute
+            try:
+                self.world.prune_expired(now)
+            except Exception:
+                pass
         try:
             self.web.tick()
         except Exception as ex:
@@ -1282,6 +1293,11 @@ class Session:
             self.multigoto.run = None
             self.log(f"Multi Go to stopped ({ex})")
         self.lair_camp.tick()
+        try:
+            self.monfind.tick()
+        except Exception as ex:
+            self.monfind.run = None
+            self.log(f"Find monster stopped ({ex})")
         self.gearmodes.tick()
         self.trips.tick()
         self.scrolls.tick()

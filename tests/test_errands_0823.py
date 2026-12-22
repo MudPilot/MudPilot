@@ -70,15 +70,23 @@ finally:
 moldy = next(n for n, it in w.items.items() if it.get("name") == "moldy key")
 who = w.npc_holder(moldy)
 check(f"moldy key: carried by the sleazy shopkeeper ({who})", "sleazy shopkeeper" in who and "8/486" in who)
-check("…not a source MudPilot fetches from (no NPC killing)", b.errands.source_for(moldy) is None)
+# (12-21, test_glowing_key_trade: MME's 'ask shopkeeper orb' trade is a source now — the dark blue orb fetched first,
+#  then asked for. Still never by killing him)
+src_ = b.errands.source_for(moldy)
+check(f"…not got by killing him: only his 'ask shopkeeper orb' trade ({src_ and (src_['kind'], src_.get('cmd'))})",
+      src_ is None or (src_["kind"] == "ask" and src_.get("cmd") == "ask shopkeeper orb"))
 check("a sold item has no NPC holder (waterskin)", w.npc_holder(283) == "")
 from mudpilot.megamud_files import path_from_route
 g.candidates = [(8, 453)]
 mp = path_from_route(w, (8, 453), [w.rooms[(8, 633)].exits["D"]] if "D" in w.rooms[(8, 633)].exits else [],
                      name="Go to 8/594 Closet")
 okp, why = b.errands.plan(mp, False, [moldy])
-check(f"errand refusal names who has it ({okp}, {why})", not okp and "sleazy shopkeeper" in why
-      and "moldy key" in why and "won't kill" in why)
+todo_ = [(t["kind"], t.get("cmd")) for t in (b.errands.active or {}).get("todo", [])]
+check(f"errand: the shopkeeper's trade, or a refusal naming him — never a kill ({okp}, {why}, {todo_})",
+      (okp and ("ask", "ask shopkeeper orb") in todo_ and not any(k == "monster" and "shopkeeper" in str(c)
+                                                                 for k, c in todo_))
+      or (not okp and "sleazy shopkeeper" in why and "moldy key" in why))
+b.errands.active = None
 bl = w.why_no_route((8, 531), w.rooms[(8, 531)].exits["W"].to, level=60, have=set())
 check(f"why_no_route: the Dark-Elf Tower door needs the glowing key from the sleazy shopkeeper ({bl[:1]})",
       any("glowing key from the sleazy shopkeeper (8/486)" in (x[2] or "") for x in bl))

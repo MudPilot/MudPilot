@@ -140,6 +140,22 @@ def worn_list_of(carrying):
 
 
 LOG_PANE_KEEP = 10000     # lines the Log pane (and a Conversations pane) keeps; the log file has the rest
+# (memgrow 12-21) a pane left scrolled back keeps up to 3x its lines so the view doesn't move under you — but one left
+# that way and forgotten (looked at over AnyDesk, then left) grew the MUD screen to 60,000 lines, ~2 MB of Tk memory
+# per 1,000. Untouched this long while scrolled back, it's trimmed like a pane that's following.
+SCROLLED_BACK_IDLE = 10 * 60
+# (memgrow 12-21) the MUD screen costs ~1-2 MB of Tk memory per 1,000 lines (colour tags), so the Back-scroll setting
+# stops at this: a typed 1,000,000 used to mean 1-2 GB. The 20,000 default is ~20-40 MB.
+SCROLLBACK_MAX = 50000
+
+
+def scrollback_keep(settings) -> int:
+    """Lines the MUD screen keeps: the Back-scroll setting, 500 .. SCROLLBACK_MAX."""
+    try:
+        n = int(getattr(settings, "scrollback_lines", 0) or 5000)
+    except (TypeError, ValueError):
+        n = 5000
+    return min(max(n, 500), SCROLLBACK_MAX)
 
 
 def trim_lines(txt, keep, follow=True) -> int:
@@ -275,6 +291,7 @@ class App:
         st = self.s.settings
         self.exit_code = 0
         self.s.control.on_restart = lambda: self.root.after(0, self._restart_quit)
+        self.s.control.app = self                   # memsnap.request counts the window's text widgets too (12-21)
         if st.update_check:
             self.root.after(8000, lambda: self.check_updates(quiet=True))
         self.root.after(UPDATE_EVERY_MS, self._update_every)
@@ -3462,9 +3479,9 @@ class App:
         for i, (k, t) in enumerate(opts):
             self._check(left, k, t).grid(row=i, column=0, sticky="w", pady=1)
         self._var("cp437_terminal").trace_add("write", lambda *a: self.root.after(0, self.apply_fonts))
-        rows = (("Back-scroll", "scrollback_lines", "lines"), ("Delete players inactive", "delete_players_days", "days (0 = never)"))
+        rows = (("Back-scroll", "scrollback_lines", f"lines (up to {SCROLLBACK_MAX:,})"), ("Delete players inactive", "delete_players_days", "days (0 = never)"))
         for i, (lbl, k, hint) in enumerate(rows):
-            self._row(right, i, lbl, k, to=1000000 if k == "scrollback_lines" else 999, width=8, hint=hint)
+            self._row(right, i, lbl, k, to=SCROLLBACK_MAX if k == "scrollback_lines" else 999, width=8, hint=hint)
         i = len(rows)
         for lbl, k, w, hint in (("Command splitter", "command_splitter", 4, "splits what you type"),
                                 ("Game entry cmd", "game_entry_cmd", 18, "sent once you're in"),
@@ -5154,6 +5171,7 @@ Good to know
         self.boss_tree.tag_configure("unk", foreground=MUTED)
         self.boss_tree.bind("<Motion>", self._boss_hover, add="+")
         self.boss_tree.bind("<Leave>", lambda e: self._boss_hover_hide(), add="+")
+        self.boss_tree.bind("<Button-3>", self._boss_menu, add="+")      # (Dan 12-21) right-click → Remove
         # the rows under the list go in first, from the bottom up: the list takes what height is left, so a short
         # or narrow window squeezes the list, never the buttons or the Track box
         a = ttk.Frame(f)
@@ -5189,6 +5207,7 @@ Good to know
         self.boss_add.trace_add("write", lambda *_: self._boss_search())
         self.s.bosses.on_change = lambda: self.root.after(0, self.refresh_bosses)
         self.s.on_alert = lambda msg: self.root.after(0, self._alert, msg)
+        self.s.ask_hide = lambda q: messagebox.askyesno("Hide here?", q, parent=self.root)   # (Session._hide_unsure)
         self.s.on_route_warn = lambda msg, secs: self.root.after(0, self._route_warn, msg, secs)
         self.s.on_no_route = lambda msg: self.root.after(0, lambda: messagebox.showinfo(
             "No route", msg.replace(" — blocked by ", "\n\nBlocked by:\n• ").replace("; the ", "\n• the "),
@@ -5326,6 +5345,30 @@ Good to know
         m = self._sel_boss()
         if m:
             self.s.bosses.forget(m["num"])
+            self.s.log(f"Boss list: removed {m['name']} (search + Add brings it back)")
+
+    def _boss_menu(self, e):
+        """Right-click a boss: Remove from the list (stays off after later kills), and the usual buttons."""
+        t = self.boss_tree
+        iid = t.identify_row(e.y)
+        if not iid:
+            return
+        t.selection_set(iid)
+        mon = self.s.world.monsters.get(int(iid)) if iid.isdigit() else None
+        if not mon:
+            return
+        mm = tk.Menu(t, tearoff=0)
+        mm.add_command(label=f"Remove {mon['name']} from the list", command=self._boss_forget)
+        mm.add_separator()
+        mm.add_command(label="Go to spawn", command=self._boss_goto)
+        mm.add_command(label="Hunt now", command=self._boss_hunt_now)
+        mm.add_command(label="Killed now", command=self._boss_killed)
+        mm.add_command(label="Seen alive", command=self._boss_alive)
+        try:
+            mm.tk_popup(e.x_root, e.y_root)
+        finally:
+            mm.grab_release()
+        return "break"
 
     def _boss_goto(self):
         m = self._sel_boss()
@@ -5796,13 +5839,14 @@ Good to know
         self.term.insert("end-1c", "\n")
         self.term.mark_set("partial", "end-1c")
         lines = int(self.term.index("end-1c").split(".")[0])
-        keep = max(int(self.s.settings.scrollback_lines or 5000), 500)
+        keep = scrollback_keep(self.s.settings)
         try:
             self.backscroll.add(segs, keep)
         except Exception:
             pass
-        # while you're scrolled back, don't trim under you (up to 3× the back-scroll), so the view stays put
-        if lines > keep + keep // 5 and (follow or lines > keep * 3):
+        # while you're scrolled back, don't trim under you (up to 3× the back-scroll), so the view stays put — unless
+        # nobody's touched it for SCROLLED_BACK_IDLE (memgrow 12-21: a forgotten scrolled-back screen)
+        if lines > keep + keep // 5 and (follow or lines > keep * 3 or self._back_idle()):
             self.term.delete("1.0", f"{lines - keep}.0")
         self.term.configure(state="disabled")
         self._autoscroll(follow, new=1)
@@ -5890,6 +5934,11 @@ Good to know
         self._see_pending = False
         self._user_scroll_at = time.time()
 
+    def _back_idle(self) -> bool:
+        """The MUD screen has been scrolled back, untouched, for SCROLLED_BACK_IDLE (memgrow 12-21)."""
+        since = max(getattr(self, "_back_since", 0.0), getattr(self, "_user_scroll_at", 0.0))
+        return bool(getattr(self, "_scrolled_back", False)) and since > 0 and time.time() - since > SCROLLED_BACK_IDLE
+
     def _on_term_scroll(self, first, last):
         self._term_sb.set(first, last)
         back = float(last) < 0.9995
@@ -5897,6 +5946,7 @@ Good to know
             return                       # new lines below a queued follow — not a back-scroll (no banner flicker)
         if back != getattr(self, "_scrolled_back", False):
             self._scrolled_back = back
+            self._back_since = time.time() if back else 0.0
             if back:
                 self._backlog = 0
                 self._scroll_show()
@@ -6003,7 +6053,7 @@ Good to know
         ttk.Button(bar, text="▲ Older", command=lambda: find(True)).pack(side="left")
         ttk.Button(bar, text="▼ Newer", command=lambda: find(False)).pack(side="left", padx=4)
         info.pack(side="left", padx=8)
-        ttk.Label(bar, text=f"keeps the last {int(stf.scrollback_lines or 5000):,} lines (Settings → Other → Back-scroll)",
+        ttk.Label(bar, text=f"keeps the last {scrollback_keep(stf):,} lines (Settings → Other → Back-scroll)",
                   style="Muted.TLabel").pack(side="right")
         ent.focus_set()
 
@@ -6011,7 +6061,9 @@ Good to know
         at_bottom = getattr(self, "_log_follow", True)     # only your scrolling changes it (yview lags a redraw)
         self.logbox.configure(state="normal")
         self.logbox.insert("end", msg + "\n", ("chatkw",) if "★ Chat keyword" in msg else ())
-        trim_lines(self.logbox, LOG_PANE_KEEP, at_bottom)
+        # (memgrow 12-21: scrolled back and left untouched for SCROLLED_BACK_IDLE: trimmed as if following)
+        idle = not at_bottom and time.time() - getattr(self, "_log_back_at", time.time()) > SCROLLED_BACK_IDLE
+        trim_lines(self.logbox, LOG_PANE_KEEP, at_bottom or idle)
         if at_bottom:
             self.logbox.see("end")
         self.logbox.configure(state="disabled")
@@ -6030,6 +6082,7 @@ Good to know
 
     def _log_at_bottom_check(self):
         self._log_follow = self.logbox.yview()[1] >= 0.999
+        self._log_back_at = time.time()                    # (you scrolled it: the idle clock starts again)
         if self._log_follow:
             self._log_new = 0
             if self.log_jump.winfo_ismapped():

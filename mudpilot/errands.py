@@ -51,7 +51,7 @@ class Errands:
         return self.bot.s
 
     # ------------------------------------------------------------ planning
-    def source_for(self, num, toward=None, extra=(), frm=None, near=None, without=()):
+    def source_for(self, num, toward=None, extra=(), frm=None, near=None, without=(), _depth=0):
         """Best way to get item #num: {"kind": shop / ask / monster, "room", "what", maybe "cmd" / "summon"} or None.
         Every room of every source counts (MME's raft shop is both Arlysia's docks and Silvermere's pier — taking
         the first sent a raft run 236 rooms to Arlysia); with a destination, by the whole detour there and on.
@@ -114,10 +114,23 @@ class Errands:
             # our own, hidden at the loop (Dan, 2026-11-05: reuse them rather than rebuying — they're heavy)
             r = stash.room()
             cands.append(("stash", r, f"stashed at {r[0]}/{r[1]}", {}))
+        seen_tr = set()
         for a in (getattr(w, "npc_gives", {}) or {}).get(num, []):
             if not w.req_ok(SimpleNamespace(req=a["req"]), self.bot.st.level or None, self.bot.held_items()):
+                # 12-21 (Dan: "the glowing key is made by sleazy shopkeeper with an opal brooch that captain of the guard
+                # drops"): a trade that only lacks items — fetch them first (the party's, else their own source), then
+                # ask. The chain's whole walk is this source's cost
+                tk_ = (a.get("cmd"), tuple(a.get("room") or ()), tuple((a.get("req") or {}).get("items") or ()))
+                if tk_ not in seen_tr:
+                    seen_tr.add(tk_)
+                    tr = self._trade_cand(num, a, here, near, extra, without, _depth)
+                    if tr:
+                        cands.append(tr)
                 continue
-            cands.append(("ask", tuple(a["room"]), f"'{a['cmd']}' at {a['room'][0]}/{a['room'][1]}", {"cmd": a["cmd"]}))
+            its_ = list(dict.fromkeys((a.get("req") or {}).get("items") or []))
+            # (a trade you already hold the items for: still one that waits for its NPC to be there — _trade_ready)
+            cands.append(("ask", tuple(a["room"]), f"'{a['cmd']}' at {a['room'][0]}/{a['room'][1]}",
+                          {"cmd": a["cmd"], **({"trade": its_, "npc": a.get("monster")} if its_ else {})}))
         if not cands:
             return None
         lvl = self.bot.route_level()
@@ -162,6 +175,214 @@ class Errands:
                 #  45 min, 'Idle at one lair'. One room is the plain monster wait: fight it there, 20 min cap)
         return {"num": num, "kind": best[1], "room": best[2], "what": best[3], "dist": best[5], **best[4]}
 
+    TRADE_DEPTH = 2          # a trade's item that itself comes from a trade: this deep, no more
+    NPC_WAIT_MINS = 15       # at the trading NPC's room and he isn't there: wait this long for him (else say when)
+
+    def _trade_cand(self, num, a, here, near, extra, without, depth):
+        """12-21 (Dan: "I was trying to goto dark-elf archmage, it wouldn't go because nobody had a glowing key. The
+        glowing key is made by sleazy shopkeeper with an opal brooch that captain of the guard drops"): an NPC trade
+        ('ask shopkeeper brooch' at 8/486) whose only lack is items. A source_for candidate whose extra carries the
+        fetches to do first ("chain": the party's hand-over, else each item's own source — the captain of the guard
+        at 8/530), "pre_dist" (the walk round them to the NPC, None = just here → NPC) and "fight" (a kill on the
+        way: ranks with monster sources). None when an item can't be had (too strong, no source, out of reach)."""
+        w, bot = self.s.world, self.bot
+        req = a.get("req") or {}
+        items = list(dict.fromkeys(req.get("items") or []))
+        if not items or num in items or depth >= self.TRADE_DEPTH or not a.get("room"):
+            return None
+        busy = self.__dict__.setdefault("_trading", set())
+        if num in busy or busy & set(items):
+            return None                               # (a trade that needs what it's for, round the loop)
+        held = set(bot.held_items() or set()) | set(extra)
+        if not w.req_ok(SimpleNamespace(req=req), bot.st.level or None, held | set(items)):
+            return None                               # (level / quest flag / cash: not an errand's to fetch — _ask_why)
+        room = tuple(a["room"])
+        need = [i for i in items if i not in held]
+        mh = getattr(bot, "_member_has", None)
+        party = [i for i in need if callable(mh) and mh(i)]
+        walk = [i for i in need if i not in party]
+        steps, at, pre, fight, got = [], (tuple(here) if here else None), 0, False, set(held)
+        busy.add(num)
+        try:
+            for i in party:
+                # a member carries it (party sync kit / an '@have' yes): handed over where we stand — its own source
+                # stays as the step, so a hand-over that never comes still gets one ('_from_party' asks first)
+                src = self.source_for(i, None, got, at, near=near, without=set(without) | set(walk),
+                                      _depth=depth + 1)
+                steps.append(dict(src, dist=0, party_has=True) if src else
+                             {"num": i, "kind": "party", "room": None, "what": "from the party", "dist": 0})
+                got.add(i)
+            for k, i in enumerate(walk):
+                last = k == len(walk) - 1
+                src = self.source_for(i, room if last else None, got, at, near=near,
+                                      without=set(without) | set(walk[k + 1:]), _depth=depth + 1)
+                if not src:
+                    return None
+                steps.append(src)
+                pre += float(src.get("dist") or 0)
+                fight = fight or src.get("kind") in ("monster", "farm") or bool(src.get("fight"))
+                if src.get("room"):
+                    at = tuple(src["room"])
+                got.add(i)
+        finally:
+            busy.discard(num)
+        names = " and ".join(w.item_name(i) for i in items)
+        return ("ask", room, f"'{a['cmd']}' at {room[0]}/{room[1]} with the {names}",
+                {"cmd": a["cmd"], "trade": items, "npc": a.get("monster"), "chain": steps,
+                 "pre_dist": pre if walk else None, "fight": fight})
+
+    def _expand(self, src, ask_party=True):
+        """A source as errand steps: a trade's fetches first (each dropped if the traded item turns up — 'key'), then
+        the ask. ask_party: a soft '@have' for the traded item itself in front (someone may carry a glowing key)."""
+        chain = src.get("chain") if src else None
+        if not chain:
+            return [src]
+        num = src["num"]
+        ask = {k: v for k, v in src.items() if k != "chain"}
+        out = []
+        me = (self.s.settings.my_name or "").lower()
+        if ask_party and [n for n in (self.s.state.party or {}) if n.lower() != me]:
+            out.append({"num": num, "kind": "party", "soft": True, "key": num, "room": None,
+                        "what": "from the party", "dist": 0})
+            ask["party_done"] = True                  # (asked by the step in front)
+        for st_ in chain:
+            for x in self._expand(st_, ask_party=False):
+                out.append(dict(x, key=x.get("key") or num))
+        out.append(ask)
+        return out
+
+    @staticmethod
+    def _an(name):
+        return ("an " if (name or "x")[:1].lower() in "aeiou" else "a ") + (name or "?")
+
+    def _get_where(self, i):
+        """'drops from the captain of the guard, 8/530' (+ why it won't do) — where item #i comes from, for a reason."""
+        w, bot = self.s.world, self.bot
+        ob = ((getattr(w, "gear", None) or {}).get(i) or {}).get("obtained") or ""
+        bits = []
+        for m in re.finditer(r"(Shop|Monster) #(\d+)(?:\(([\d.]+)%\))?", ob):
+            n = int(m.group(2))
+            if m.group(1) == "Shop":
+                sh = w.shops.get(n) or {}
+                rm = (sh.get("rooms") or [None])[0]
+                bits.append(f"sold at {sh.get('name') or f'shop #{n}'}" + (f", {rm[0]}/{rm[1]}" if rm else ""))
+                continue
+            mon = w.monsters.get(n) or {}
+            nm = mon.get("name") or f"monster #{n}"
+            nm = nm if nm[:1].isupper() else f"the {nm}"
+            rm = (mon.get("spawn_rooms") or [None])[0]
+            b_ = f"drops from {nm}" + (f", {rm[0]}/{rm[1]}" if rm else "") + \
+                (f" ({m.group(3)}%)" if m.group(3) and float(m.group(3)) < 100 else "")
+            tsf = getattr(bot, "_fight_too_strong", None)
+            est = tsf([mon], here=False) if (mon and callable(tsf)) else 0
+            if isinstance(est, (int, float)) and est > 0:
+                b_ += f" — too strong for you, ~{est:.0f} damage"
+            bits.append(b_)
+        if not bits:
+            a = ((getattr(w, "npc_gives", None) or {}).get(i) or [None])[0]
+            if a:
+                bits.append(f"'{a['cmd']}' at {a['room'][0]}/{a['room'][1]}")
+            elif hasattr(w, "npc_holder") and w.npc_holder(i):
+                bits.append(f"{w.npc_holder(i)} has it")
+        if not bits:
+            return "nowhere known to get one"
+        out = "; or ".join(bits[:2])
+        if not any("too strong" in b_ for b_ in bits):
+            try:
+                if not self.source_for(i):
+                    out += " — not reachable from here"
+            except Exception:
+                pass
+        return out
+
+    def trade_why(self, num):
+        """For an item an NPC trades for items: 'glowing key: ask the sleazy shopkeeper (8/486) with an opal brooch
+        (drops from the captain of the guard, 8/530)' — what's missing and where it comes from. None if no such trade."""
+        w, bot = self.s.world, self.bot
+        held = set(bot.held_items() or set())
+        for a in (getattr(w, "npc_gives", None) or {}).get(num) or []:
+            items = list(dict.fromkeys((a.get("req") or {}).get("items") or []))
+            if not items or num in items:
+                continue
+            mon = w.monsters.get(a.get("monster")) or {}
+            who = mon.get("name") or "the NPC"
+            who = who if who[:1].isupper() else f"the {who}"
+            rm = a.get("room") or ("?", "?")
+            need = [i for i in items if i not in held] or items
+            parts = [f"{self._an(w.item_name(i))} ({self._get_where(i)})" for i in need]
+            return f"{w.item_name(num)}: ask {who} ({rm[0]}/{rm[1]}) with " + " and ".join(parts)
+        return None
+
+    def _npc_left(self, num):
+        """(seconds till NPC #num is back — None if not known, how often it respawns — 0 if not known)."""
+        bt = getattr(self.s, "bosses", None)
+        mon = self.s.world.monsters.get(num) or {}
+        regen = 0.0
+        try:
+            regen = float(bt.respawn_secs(num)) if bt else 0.0
+        except Exception:
+            regen = 0.0
+        regen = regen or float(mon.get("regen_h") or 0) * 3600
+        r = ((getattr(bt, "data", None) or {}).get(str(num)) or {}) if bt else {}
+        dead = r.get("dead_since") or r.get("last_kill")
+        if dead and regen and dead + regen > time.time():
+            return dead + regen - time.time(), regen
+        return None, regen
+
+    def _trade_ready(self, cur, now) -> bool:
+        """At the trading NPC's room: the items in hand and the NPC here? True = holding (waiting / gave up)."""
+        bot, st, w = self.bot, self.bot.st, self.s.world
+        have = bot.held_items() or set()
+        missing = [i for i in cur.get("trade") or [] if i not in have]
+        r = w.room(cur["room"])
+        where = f"{r.name if r else 'the room'} ({cur['room'][0]}/{cur['room'][1]})"
+        if missing:
+            t0 = cur.setdefault("trade_inv", now)
+            if t0 == now:
+                bot.send("i")
+            if now - t0 < 6:
+                bot.status = f"Checking the pack for the {', '.join(w.item_name(i) for i in missing)}"
+                return True
+            return self._give_up(f"Stopped: '{cur['cmd']}' at {where} needs the "
+                                 f"{', '.join(w.item_name(i) for i in missing)}, and it isn't in your pack")
+        npc = w.monsters.get(cur.get("npc")) or {}
+        name = (npc.get("name") or "").lower()
+        v = st.view
+        if not name or v is None or getattr(v, "name", "") in ("(dark)", "(blind)"):
+            return False                              # (can't tell who's here: just ask)
+        if now - ((self.active or {}).get("at") or now) < 1.5 and not cur.get("npc_gone"):
+            return True                               # (just arrived: the room's 'Also here' first)
+        if any(name == (sh or "").lower() or name in (sh or "").lower() or (rec or {}).get("num") == cur.get("npc")
+               for sh, rec in (v.monsters or [])):
+            if cur.pop("npc_gone", None):
+                bot.log(f"The {npc.get('name')} is back — trading")
+            return False
+        left, regen = self._npc_left(cur.get("npc"))
+        every = f"he respawns every ~{max(1, round(regen / 60))} min" if regen else "when he respawns isn't known"
+        if regen >= 3600:
+            every = f"he respawns every ~{regen / 3600:.0f} h"
+        due = time.strftime("%H:%M", time.localtime(now + left)) if left is not None else None
+        nm = npc.get("name") or "NPC"
+        nm = nm if nm[:1].isupper() else f"the {nm}"
+        t0 = cur.setdefault("npc_gone", now)
+        cap = min(self.NPC_WAIT_MINS * 60, left + 90) if left is not None else self.NPC_WAIT_MINS * 60
+        if t0 == now:
+            bot.send("")                              # (look again first: he may just not be in the old view)
+            if left is not None and left > self.NPC_WAIT_MINS * 60:
+                return self._give_up(f"Stopped: {nm} isn't at {where} — killed earlier, back about {due} ({every}). "
+                                     f"Go to again then: the {w.item_name(cur['num'])} comes from '{cur['cmd']}'")
+            bot.log(f"{nm[:1].upper() + nm[1:]} isn't at {where} — waiting up to {max(1, round(cap / 60))} min for him"
+                    f" ({every}{', due back about ' + due if due else ''})")
+        if now - t0 > cap:
+            return self._give_up(f"Stopped: {nm} didn't turn up at {where} in {max(1, round(cap / 60))} min ({every}"
+                                 f"{', due back about ' + due if due else ''}) — Go to again later for the "
+                                 f"{w.item_name(cur['num'])} ('{cur['cmd']}')")
+        if bot.ready("errand_npc_look", 60) and now - t0 > 5:
+            bot.send("")
+        bot.status = (f"Waiting at {where} for {nm} — not here"
+                      + (f", back about {due}" if due else f" ({every})") + f", for the {w.item_name(cur['num'])}")
+        return True
+
     def _near_lairs(self, rooms, ref, here, num, extra=(), without=()):
         """The 12 rooms of a dropper to weigh: nearest by room number on ref's map — the ones you can walk to first
         (2026-12-06 hunt: from Silvermere the 12 lowest-numbered magma golem lairs, 16/1902-1945, are all behind the
@@ -182,7 +403,11 @@ class Errands:
             for have in haves:
                 d = w.dist_map(tuple(here), level=bot.route_level(), have=have, avoid=avoid)
                 if any(k in d for k in rooms):
-                    return sorted(rooms, key=lambda k: (k not in d,) + key(k))[:12]
+                    # (Dan, 12-21, Omni 13:08 from the Blue Tower 1/2327: the 12 nearest by room NUMBER were the Dark
+                    #  Cavern cultist lairs 1/1467-1629 — dark, shared with worse monsters, past the Stone Tunnels — and
+                    #  the Slum's four by the Black House door 1/1137-1224, a short walk away, never got weighed. By
+                    #  the walk when it's known)
+                    return sorted(rooms, key=lambda k: (k not in d, d.get(k, 0)) + key(k))[:12]
         except Exception:
             pass
         return rooms[:12]
@@ -223,7 +448,17 @@ class Errands:
             if here and toward and len(cands) > 1 else None
         for kind, room, what, extra in cands:
             dist = 0
-            if here and d_here is not None:
+            if extra.get("pre_dist") is not None:
+                # an NPC trade with items to fetch first (12-21, the glowing key): the walk round its sources to the
+                # NPC is already counted — here only the way on from the NPC
+                dist = extra["pre_dist"]
+                if toward and tuple(toward) != room:
+                    if d_on is not None:
+                        dist += d_on.get(room, 500)
+                    else:
+                        on = w.route(room, tuple(toward), level=lvl, have=set(have) | {num}, avoid=avoid)
+                        dist += len(on) if on is not None else 500
+            elif here and d_here is not None:
                 if room not in d_here:
                     continue
                 dist = d_here[room]
@@ -238,7 +473,8 @@ class Errands:
                     on = w.route(room, tuple(toward), level=lvl, have=set(have) | {num}, avoid=avoid)
                     dist += len(on) if on is not None else 500
             # no fighting first (shop / ask), then by the walk
-            score = (0 if kind in ("shop", "ask", "stash") else 1, dist + (dear.get(room, 0) if kind == "shop" else 0))
+            score = (0 if kind in ("shop", "ask", "stash") and not extra.get("fight") else 1,
+                     dist + (dear.get(room, 0) if kind == "shop" else 0))
             if kind == "stash":
                 score = (0, max(0, dist - 60))       # yours already: worth a longer walk than a shop
             if best is None or score < best[0]:
@@ -287,6 +523,10 @@ class Errands:
         for t in todo:
             if t["kind"] == "party":
                 bits.append(f"asking the party for the {w.item_name(t['num'])}")
+                continue
+            if t.get("party_has"):
+                # (a member carries it — party sync / '@have': handed over first, its own source only if that fails)
+                bits.append(f"asking the party for the {w.item_name(t['num'])} (a member has one)")
                 continue
             if t["kind"] in ("farm", "recipe"):
                 bits.append(t["what"])
@@ -337,7 +577,7 @@ class Errands:
             if not srcs:
                 break
             _d, _i, n, s_ = min(srcs)
-            direct.append(dict(s_, key=num))
+            direct += [dict(x_, key=x_.get("key") or num) for x_ in self._expand(s_, ask_party=False)]
             left.remove(n)
             at = s_["room"]
         got_ = {t["num"] for t in direct}
@@ -428,7 +668,7 @@ class Errands:
             q = a.get("req") or {}
             have, lvl, cash = set(b.held_items() or ()), int(b.st.level or 0), b.st.wealth
             bits = [f"level {q['level']}+"] if q.get("level") and lvl < q["level"] else []
-            bits += [w.item_name(i) for i in q.get("items") or [] if i not in have]
+            bits += [f"{self._an(w.item_name(i))} ({self._get_where(i)})" for i in q.get("items") or [] if i not in have]
             for ab, v in q.get("abil") or []:
                 yv = b.st.abil_value(ab, "total")
                 bits.append(f"quest flag {ab} ≥ {v} (yours: {yv[0] if yv else 'not known'})")
@@ -438,6 +678,11 @@ class Errands:
                 bits += w.req_who_bits(q)
             except Exception:
                 pass
+            if q.get("items") and len(bits) == len([i for i in q.get("items") or [] if i not in have]):
+                tw = self.trade_why(num)
+                if tw:
+                    # (only items lacking — 12-21, the glowing key: say what's missing and where it comes from)
+                    return w.item_name(num), tw
             rm = a.get("room") or ("?", "?")
             who = w.npc_holder(num) if hasattr(w, "npc_holder") else ""
             return (w.item_name(num), f"'{a.get('cmd')}' at {rm[0]}/{rm[1]} gives the {w.item_name(num)}, but "
@@ -475,7 +720,7 @@ class Errands:
             hurting = num in w.spell_items(self.s.world.room_spells.get(self.s.state.room))                 if self.s.state.room and (getattr(self.s.world, "room_spells", {}) or {}).get(self.s.state.room) else False
             src = self.source_for(num, toward if len(left) == 1 and not hurting else None, got, at, near=near,
                                   without=set(left) - {num})
-            todo.append(src)
+            todo += self._expand(src)               # (a trade: its items' fetches first — 12-21, the glowing key)
             got.add(num)
             left.remove(num)
             at = src["room"]
@@ -867,7 +1112,7 @@ class Errands:
         todo, bad = [], []
         for m, p in short:
             src = self.source_for(p, self._toward(mp))
-            if src and (src["kind"] == "shop" or (src["kind"] == "ask" and src.get("cmd"))):
+            if src and (src["kind"] == "shop" or (src["kind"] == "ask" and src.get("cmd") and not src.get("chain"))):
                 # (12-13: an NPC that hands it over — 'ask alchemist potion' for the levitation potion — works for a
                 #  member too: we ask, then give it to them. It said "no shop sells it" and the party stood)
                 todo.append({**src, "for": m})
@@ -1175,8 +1420,16 @@ class Errands:
             # only the party could have had it, and nobody does
             mp, _loop = a["then"]
             name = w.item_name(cur["num"])
-            return self._give_up(f"Not walking '{mp.title}': you need a {name} — nobody in the party has one, and "
-                                 "there's no known place to get one (quest item?)")
+            tw = self.trade_why(cur["num"])
+            if tw:
+                # (12-21: "you need a glowing key … (quest item?)" — the shopkeeper's trade for the brooch was known; say
+                #  what's missing and where it comes from)
+                return self._give_up(f"Not walking '{mp.title}': you need {self._an(name)} — nobody in the party has "
+                                     f"one. {tw}")
+            who = w.npc_holder(cur["num"]) if hasattr(w, "npc_holder") else ""
+            return self._give_up(f"Not walking '{mp.title}': you need {self._an(name)} — nobody in the party has one, "
+                                 + (f"and {who} has it (MudPilot won't kill an NPC for it)" if who else
+                                    f"and there's nowhere known to get one ({self._get_where(cur['num'])})"))
         if st.in_combat:
             return False
         if st.room != cur["room"]:
@@ -1271,6 +1524,8 @@ class Errands:
                 if not a["todo"]:
                     bot.send("i")
             return True
+        if cur["kind"] == "ask" and cur.get("trade") and self._trade_ready(cur, now):
+            return True                               # (the items in hand, the NPC here — else waiting / gave up)
         if cur["kind"] == "ask":
             # 'ask commander orb' — the gnome commander hands over the bloodstone orb
             if bot.ready("errand_ask", 6):

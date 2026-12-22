@@ -94,7 +94,9 @@ w.forget_routes(); b.stop("t")
 qs = []
 b.goto((15, 1164), ask=lambda *a: qs.append(a) or False)
 check(f"Evolution 13/3012 -> 15/1164: walks, no rooms-that-hurt question (walking {b.walking}, asked {[q[3] if len(q) > 3 else 'area' for q in qs]})",
-      b.walking and not any(len(q) > 3 and q[3] in ("hurt", "hurtpick") for q in qs))
+      (b.walking or bool(getattr(b, "_await_inv", None)) or bool(b.errands.active)) and not any(len(q) > 3 and q[3] in ("hurt", "hurtpick") for q in qs))
+# (12-21, Dan: "always get a black star key and go through black house door rather than go through stone tunnels" —
+#  since 0.8.306 this trip fetches the key (~463 rooms) instead of the 497-room way round: an errand, not a walk, is fine)
 b.stop("t"); st.hangup_hp_pct = 30; g.level = 60
 
 # 3: a shop-sold counter is offered

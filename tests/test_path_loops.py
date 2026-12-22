@@ -41,13 +41,18 @@ fake("shop", 0, 40)
 check("a shop item: just the detour", b._item_cost(1, (1, 1)) == 40)
 er.source_for = real
 
-# ---- the real map: from 1/2738 the 275-room way beats farming the black star key
+# ---- the real map: from 1/2738 (was: the 275-room way beats farming the black star key — Dan, 12-21: "always get a
+# black star key and go through black house door"; the Slum's cultist lairs by the door are nearest by the walk now)
 star = w.item_names["black star key"]["num"]
 g.candidates = [(1, 2738)]
 src = er.source_for(star, toward=(7, 1174))
 check(f"black star key from 1/2738: a farm round ({src and (src['kind'], src.get('dist'), src.get('drop'))})",
       src and src["kind"] == "farm" and "10%" in (src.get("drop") or ""))
-check(f"…priced with its kills ({b._item_cost(star, (7, 1174))})", (b._item_cost(star, (7, 1174)) or 0) >= src["dist"] + 225)
+# (12-21: a farm round 2+ lairs is priced by its laps — the lairs' cultists a lap, the lap's walk — not 25 rooms a
+#  kill; still dearer than the walk alone, never dearer than the old price)
+c_ = b._item_cost(star, (7, 1174)) or 0
+check(f"…priced with its kills ({c_}, {len(src['rooms'])} lairs by the Black House door)", src["dist"] < c_ <= src["dist"] + 225
+      and (1, 1224) in src["rooms"])
 lvl = b.route_level()
 avoid = (frozenset(b.avoid_set()) | b._dry_keep((7, 1174))) or None
 keyed = w.route((1, 2738), (7, 1174), level=lvl, have={star}, avoid=avoid)
@@ -59,8 +64,8 @@ if keyed and plain:
     need = b._route_items((1, 2738), keyed, set())
     check(f"the key way needs the black star key ({need})", star in need)
     best = b._cheapest_way((1, 2738), (7, 1174), keyed)
-    check(f"_cheapest_way takes the keyless way ({len(best)} rooms, key way {len(keyed)})",
-          not b._route_items((1, 2738), best, set()))
+    check(f"_cheapest_way takes the key way ({len(best)} rooms, key way {len(keyed)}, keyless {len(plain)})",
+          star in b._route_items((1, 2738), best, set()))
 
 # ---- (12-11) 1/297 → 7/1406: the way round crosses ~27 lairs that would maul the party, the key way ~1 — farm the
 # key (Dan: "THis is kinda the standard route i'd prefer it just farm a key")
@@ -81,7 +86,9 @@ if keyed and plain and star in b._route_items((1, 297), keyed, set()) and \
     b.danger_room = lambda rm: False
     b.__dict__.pop("_way_memo", None)
     best = b._cheapest_way((1, 297), (7, 1406), keyed)
-    check(f"…with no danger on it the sure way still wins ({len(best)})", not b._route_items((1, 297), best, set()))
+    # (Dan, 12-21: "I would prefer that mudpilot always get a black star key and go through black house door" — the
+    #  125-room key way beats the 167-room way round even with no danger on it now; was: the sure way wins)
+    check(f"…with no danger on it the key way still wins ({len(best)})", star in b._route_items((1, 297), best, set()))
     w.danger_fn, b.danger_room = saved_fn, saved_dr
 else:
     check(f"1/297 → 7/1406 has a key way and a keyless way ({keyed and len(keyed)}, {plain and len(plain)})", False)

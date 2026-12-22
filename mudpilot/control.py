@@ -9,6 +9,9 @@ Only these names mean anything; what's inside a request file is never run or obe
   launcher.log     the launcher's own notes
   update-soon      (0.8.201) a restart for an update is about to come: tell the party first, so a player at the
                    keys (Revolution's) knows it's coming. The message is fixed here; the file's contents are ignored
+  memsnap.request  (12-21) write memsnap.json here: what's big and growing in memory — names and sizes only, never a
+                   password, chat or screen text (memsnap.py). memsnap-trace.request starts tracemalloc so a later
+                   snapshot shows growth by source line; memsnap-stop.request stops it (it also stops by itself)
 A restart request only works when MudPilot was opened by the launcher — otherwise nothing would reopen it.
 """
 from __future__ import annotations
@@ -53,6 +56,10 @@ class ControlBox:
         self._next_status = 0.0
         self._asked_at = 0.0
         self._refused = 0.0
+        self.app = None                     # the window (app.py sets it): memsnap counts its Tk text widgets too
+        self._memsnap = None                # a memory snapshot being taken, one short step per pass (memsnap.py)
+        self._memsnap_at = 0.0
+        self._memsnap_long = 0.0
         try:
             os.makedirs(self.dir, exist_ok=True)
         except OSError:
@@ -235,8 +242,59 @@ class ControlBox:
                 s.send(f"/{m} {self.UPDATE_NOTICE}", from_bot=True)
 
     # ------------------------------------------------------------ per poll
+    def _memsnap_requests(self, now):
+        """memsnap*.request (12-21, Dan: "use one of my guys to capture what we need"): only the names mean anything;
+        a request left over from before this start is dropped unread. One snapshot at a time, at most one per
+        memsnap.MIN_GAP seconds."""
+        from . import memsnap
+        for name, what in (("memsnap-stop.request", "stop"), ("memsnap-trace.request", "trace"),
+                           ("memsnap.request", "snap")):
+            p = self._p(name)
+            try:
+                mt = os.path.getmtime(p)
+            except OSError:
+                continue
+            self._drop(p)
+            if mt < self.started - 5:
+                continue
+            if what == "stop":
+                if memsnap.trace_stop():
+                    self.s.log("Control folder: memory trace stopped")
+            elif what == "trace":
+                if memsnap.trace_start():
+                    self.s.log(f"Control folder: memory trace started ({memsnap.TRACE_FRAMES} frame; stops by itself "
+                               f"after {memsnap.TRACE_MAX_HOURS:g} h or on memsnap-stop.request)")
+            elif self._memsnap is None and now - self._memsnap_at >= memsnap.MIN_GAP:
+                self._memsnap_at = now
+                self._memsnap = memsnap.steps(self.s, self.app)
+        if memsnap.trace_tick():
+            self.s.log("Control folder: memory trace stopped (ran its full time)")
+
+    def _memsnap_step(self):
+        t = time.perf_counter()
+        try:
+            out = next(self._memsnap)
+            self._memsnap_long = max(getattr(self, "_memsnap_long", 0.0), time.perf_counter() - t)
+        except StopIteration:
+            out, self._memsnap = None, None
+        except Exception as ex:
+            self._memsnap = None
+            self.s.log(f"Control folder: memory snapshot failed ({type(ex).__name__})")
+            return
+        if out is not None:
+            self._memsnap = None
+            out.setdefault("took_ms", {})["longest_step"] = round(self._memsnap_long * 1000)
+            self._memsnap_long = 0.0
+            self._write("memsnap.json", out)
+            pm = (out.get("process") or {}).get("private_mb")
+            self.s.log(f"Control folder: memory snapshot written ({out['took_ms'].get('work')} ms of work, longest "
+                       f"pause {out['took_ms']['longest_step']} ms"
+                       + (f", private {pm:.0f} MB" if pm else "") + ")")
+
     def tick(self):
         now = time.time()
+        if self._memsnap is not None:
+            self._memsnap_step()
         if now >= self._next_status:
             self._next_status = now + STATUS_SECS
             self.write_status()
@@ -244,6 +302,10 @@ class ControlBox:
             return
         self._next_check = now + 2
         self._update_notice()
+        try:
+            self._memsnap_requests(now)
+        except Exception as ex:
+            self.s.log(f"Control folder: memory snapshot: {type(ex).__name__}")
         req = self._p("restart.request")
         try:
             mt = os.path.getmtime(req)

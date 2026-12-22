@@ -3227,6 +3227,33 @@ class WorldDB:
                     memo.pop(k, None)
                     total -= n
 
+    def prune_expired(self, now=None) -> int:
+        """(memgrow 12-21) Drop remembered routes / failed searches that can't be served any more (older than
+        MEMO_SECS / FAIL_SECS). They used to go only when the next route or failure was stored, so after a burst of
+        Go to planning a character standing on a plain loop held them for hours (a failed search's note is ~0.5-1.4 MB
+        on Paradigm, a whole-map dist_map ~0.75 MB). Session calls this once a minute. Never waits on a planner thread:
+        if one holds the lock, it'll prune on its own next store. Returns how many entries went."""
+        if not self._plan_lock.acquire(blocking=False):
+            return 0
+        try:
+            now = _time.time() if now is None else now
+            n = 0
+            memo = self.__dict__.get("_memo")
+            if memo:
+                old = [k for k, v in memo.items() if now - v[0] >= self.MEMO_SECS]
+                for k in old:
+                    memo.pop(k, None)
+                n += len(old)
+            fl = self.__dict__.get("_fails")
+            if fl:
+                old = [k for k, v in fl.items() if now - v[0] > self.FAIL_SECS]
+                for k in old:
+                    fl.pop(k, None)
+                n += len(old)
+            return n
+        finally:
+            self._plan_lock.release()
+
     def forget_routes(self):
         """Something changed under the routes (a wall, a door that wouldn't open, the party, a quest step)."""
         self._memo = {}

@@ -64,6 +64,16 @@ class Scripters:
         return out
 
     def _note(self, name, room, now):
+        if now - getattr(self, "_seen_pruned", 0.0) >= 60:
+            # (memgrow 12-21: every other player's every room was kept for good — a busy realm adds thousands an
+            #  hour; only sightings within JUST_THERE are ever read, so ones past SEEN_FOR go)
+            self._seen_pruned = now
+            for nm in list(self.seen):
+                rooms = {r: t for r, t in self.seen[nm].items() if now - t <= SEEN_FOR}
+                if rooms:
+                    self.seen[nm] = rooms
+                else:
+                    del self.seen[nm]
         if room:
             self.seen.setdefault(name, {})[room] = now
         if self.hold and self.hold["name"].lower() == name.lower() and room == self.s.state.room:

@@ -146,6 +146,7 @@ class BossTracker:
     def track(self, mon: dict, respawn_min: float | None = None):
         r = self.rec(mon)
         r["manual"] = True
+        r.pop("hidden", None)                    # (Add brings back one you'd removed)
         if respawn_min:
             r["respawn_min"] = float(respawn_min)
         self.save()
@@ -368,7 +369,15 @@ class BossTracker:
         self.on_change()
 
     def forget(self, num):
-        self.data.pop(str(num), None)
+        """Remove from the list — and it stays off: a later kill doesn't put it back (Dan 12-21: "I dont really farm
+        enough bosses to justify scrolling through 30 of them"). Its timers and kill history are kept (search + Add
+        brings it back with them); Hunt goes off."""
+        r = self.data.get(str(num))
+        if r is None:
+            return
+        r["hidden"] = True
+        r["hunt"] = False
+        r.pop("manual", None)
         self.save()
         self.on_change()
 
@@ -413,7 +422,7 @@ class BossTracker:
         now = time.time()
         for num, r in self.data.items():
             mon = self.s.world.monsters.get(int(num))
-            if not mon:
+            if not mon or r.get("hidden"):
                 continue
             if r.get("manual") or r.get("hunt") or (self.killable(mon) and (r.get("last_kill") or r.get("kills"))
                                                     and not self.stale(num, now)):

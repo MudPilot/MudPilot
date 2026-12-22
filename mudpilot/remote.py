@@ -49,6 +49,7 @@ COMMANDS = {
     "@invite": "invite", "@join": "invite", "@disband": "invite",
     "@do": "execute",
     "@goto": "move", "@loop": "move", "@reloop": "move", "@stop": "move", "@rego": "move", "@summon": "move", "@hunt": "move",
+    "@find": "move",                 # (Dan 12-21) search an area for a monster, look before each step, stop outside
     "@camp": "move",                 # 0.8.201 Camp lairs (lair_camp.py)
     "@auto-all": "settings", "@auto-combat": "settings", "@auto-nuke": "settings", "@auto-cast": "settings", "@auto-heal": "settings",
     "@auto-rest": "settings", "@auto-bless": "settings", "@auto-light": "settings", "@auto-cash": "settings",
@@ -148,6 +149,9 @@ HELP = [
     ("settings", "@medi ★", "Meditate below / up at mana %", "/Miserable @medi min30 max80"),
     ("settings", "@heal ★", "Heal below HP %", "/Miserable @heal 60"),
     ("settings", "@run ★", "Run below HP % (0 = never)", "/Miserable @run 0"),
+    ("move", "@find", "Search the rooms round a monster's home for it, looking into each room first; stops outside "
+                      "the room it's in and doesn't fight it. Radius in steps, 'at map/room' for another centre",
+     "/Miserable @find master assassin 15"),
     ("settings", "@sys", "Low HP: escape with 'sys goto' (on) or hang up and come back (off) — said in the room it "
                          "sets everyone here, you included (before a boss run: @sys off, after: @sys on)",
      "say @sys off"),
@@ -2193,6 +2197,16 @@ class RemoteControl:
                     lambda res, err: self.reply(channel, s, f"error planning the hunt: {err}" if err else res),
                     after=after)
         return f"working out the hunt for {mon['name']} - one moment" if after else ""
+
+    def c_find(self, s, a):
+        """'@find master assassin [radius] [at 7/1283]' / '@find' (how it's going) / '@find off'."""
+        mf = self.s.monfind
+        a = (a or "").strip()
+        if not a:
+            return mf.text()
+        if a.lower() in ("off", "stop"):
+            return mf.stop(f"Stopped by {s}")
+        return mf.start(a, by=s)
 
     def c_camp(self, s, a):
         """0.8.201 (Dan): lair camping from a party member — start / stop / list. Starting is refused on a follower

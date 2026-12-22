@@ -2,6 +2,32 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.306
+- **@find <monster> [radius] [at map/room]:** searches the rooms round a monster's home for it (one dragged off
+  somewhere), looking into each room before stepping in. Stops outside the room it's in, doesn't fight it, and
+  alerts you (window, phone, party). '@find' says how it's going, '@find off' stops it. Works typed in your own
+  window too.
+- **Bosses tab:** right-click a boss → Remove. A removed boss now stays off the list after later kills (it used to
+  come straight back); its kill history is kept, and searching for it + Add brings it back.
+- **Keys over long ways round:** a Go to whose short way crosses an area you said No to now also weighs a key
+  shortcut (it used to take the way round without looking — 346 steps through an ankheg lair instead of 169 through
+  the Black House door). A key a party member carries costs nothing (they hand it over); a key that drops from
+  monsters is farmed in the lairs nearest by walking (not by room number) and priced by laps, so the four Slum
+  cultist lairs by the Black House door are used for the black star key.
+- **Route prompt:** the "short way goes through …" question (with its 10 s count) only comes up when the short way
+  saves at least 20 rooms and a quarter of the trip. Saving a room or two: the safe way, no question.
+- **NPCs that hand out items are left alone:** a 0-exp NPC that gives an item (talk / ask / trade in MME) is never
+  attacked any more, even when MME calls it evil — the party killed the sleazy shopkeeper, who trades the glowing key.
+  Mark it Enemy (Game Data → Monsters / @enemy) if you really want it dead.
+- **Keys you trade an NPC for:** a Go to that needs an item an NPC trades for another item (the glowing key: ask the
+  sleazy shopkeeper with an opal brooch) now gets it — the brooch from a party member or its monster first, then the
+  ask, then on. If the NPC isn't there it waits (up to 15 min, or says when he's due) instead of giving up with
+  "quest item?"; when it can't be done it says exactly what's missing.
+- **Memory:** a few things that slowly grew while playing are now trimmed (old route-planning notes, a MUD screen
+  left scrolled back for 10 minutes, two small lists). Back-scroll is kept between 500 and 50,000 lines.
+- **Typing `hide`:** no more "Not hidden yet… type it again" with a ding. Coins always hide, and so does anything when
+  MudPilot knows the room. Only an item hidden where it doesn't know which room you're in asks first (Yes / No).
+
 ## 0.8.305
 - **Party trips for a rope and grapple (or anything else every walker needs):** when you have to buy one yourself, the party
   is asked first and theirs is bought on the same shopping trip. It used to walk to the shop for yours, walk back,
