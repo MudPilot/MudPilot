@@ -570,6 +570,18 @@ class ControlBox:
                 "status_every": STATUS_SECS})
         except Exception:
             pass
+        try:                                  # (Dan 12-21) exp to the next level + how long, same numbers as @exp
+            st_ = s.state
+            if st_.level and getattr(st_, "exp_line_at", 0):
+                _, can, to, need, rate = s.remote.level_numbers()
+                if can:
+                    out["can_train"] = int(can)
+                if need is not None and need > 0:
+                    out["exp_need"], out["exp_to"] = int(need), int(to)
+                    if rate > 0:
+                        out["lvl_secs"] = int(need / rate * 3600)
+        except Exception:
+            pass
         return out
 
     def _write(self, name, data):

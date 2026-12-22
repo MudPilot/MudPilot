@@ -540,7 +540,7 @@ class WebRemote:
                 **{k: st.get(k) for k in ("name", "connected", "in_game", "status", "walking", "path", "room",
                                           "room_name", "hp_pct", "ma_pct", "hp", "max_hp", "ma", "max_ma",
                                           "in_combat", "exp_hr", "exp_session", "leader", "party", "level",
-                                          "version", "laps")},
+                                          "version", "laps", "exp_need", "exp_to", "lvl_secs", "can_train")},
             })
         out.sort(key=lambda p: (not p["me"], not p["fresh"], p["folder"]))
         return out

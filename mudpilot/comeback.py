@@ -368,6 +368,10 @@ class Comeback:
 
     def feed_line(self, text: str):
         t = text.strip()
+        mu0 = UNFOLLOW_RE.match(t) or DISC_RE.match(t) or REMOVED_RE.match(t)
+        if mu0:
+            # (a line said why they're gone: not a silent drop — _silent_drop_check)
+            self.__dict__.setdefault("_unfollow_seen", {})[mu0.group(1).lower()] = time.time()
         mr = REMOVED_RE.match(t)
         if mr:
             self.dismiss(mr.group(1))
@@ -581,6 +585,15 @@ class Comeback:
             elif leader and room and (getattr(getattr(self.s, "safety", None), "escape_told", None) or ("", None, 0))[:2] \
                     == (leader.lower(), tuple(room)) and time.time() - self.s.safety.escape_told[2] < 900:
                 pass                                 # (told them already, when our sys goto escape landed here)
+            elif leader and self._uninvited_by(leader):
+                # (report 12-21: the leader's player uninvited us on purpose — its MudPilot said so first)
+                self.s.log(f"Comeback: {leader} uninvited me on purpose — not asking them to come back")
+            elif leader and room and self._here(leader) and not self._went_out(leader, time.time() - 2):
+                # (report 12-21, Grimor: "sent comeback after uninvited from party" — the leader was standing right
+                #  here and took us out of the party; @comeback asked them to come to the room they were in. A fresh
+                #  look decides: still here = dropped on purpose, gone (a portal, a run) = ask as before)
+                self._left_here = (leader, time.time())
+                self.s.send("l", from_bot=True)
             elif leader and room:
                 self.s.log(f"Comeback: the party broke — asking {leader} to come back for me")
                 self.s.send(f"/{leader} @comeback {room[0]}/{room[1]}", from_bot=True)
@@ -851,6 +864,37 @@ class Comeback:
         e = getattr(getattr(self.s, "safety", None), "_escape", None)
         return bool(e and not e.get("done") and time.time() - e.get("t", 0) < 30)
 
+    def _uninvited_by(self, leader) -> bool:
+        """'@mpsync uninvited' from `leader` in the last minute: they took us out of the party on purpose."""
+        u = getattr(self, "_uninvited", None)
+        return bool(u and leader and u[0] == leader.lower() and time.time() - u[1] < 60)
+
+    def _went_out(self, name, since) -> bool:
+        mv = (getattr(self.s.state, "member_moves", None) or {}).get((name or "").lower())
+        return bool(mv and mv[1] == "out" and mv[0] >= since)
+
+    def _left_here_tick(self):
+        """The leader we stopped following was in our room: once a fresh look is in (or 5 s), still here = they
+        took us out of the party on purpose (no @comeback); gone = ask them to come back, as before."""
+        lh = getattr(self, "_left_here", None)
+        if not lh:
+            return
+        leader, t0 = lh
+        v = self.s.state.view
+        fresh = bool(v and (v.t or 0) > t0)
+        if not fresh and time.time() - t0 < 5:
+            return
+        self._left_here = None
+        if getattr(self.s.bot.x, "_following", None) or self._uninvited_by(leader):
+            return                                   # (back in a party / told it was meant)
+        if fresh and self._here(leader) and not self._went_out(leader, t0 - 2):
+            self.s.log(f"Comeback: {leader} took me out of the party right here — not asking them to come back")
+            return
+        room = self.s.state.room
+        if room:
+            self.s.log(f"Comeback: the party broke — asking {leader} to come back for me")
+            self.s.send(f"/{leader} @comeback {room[0]}/{room[1]}", from_bot=True)
+
     def _here(self, name):
         v = self.s.state.view
         return bool(v and any(p.split()[0].strip(".,").lower() == name.lower() for p in (v.players or []) if p.split())) \
@@ -1030,6 +1074,55 @@ class Comeback:
             return n
         return None
 
+    def _silent_drop_check(self):
+        """A member gone from a fresh 'par' with no line saying so (Omni party, 12-21 05:39: Tank lay mortally wounded
+        in 7/1340, the leader walked on to fetch Dimebag and Tommy, and the game took Tank out of the party without a
+        word — no 'is no longer following you'. The leader never missed him and looped 3.5 hours without him; he lay
+        alone till a dragon walked in). Treated like a member left behind: go back for them (queued after a fetch)."""
+        st = self.s.state
+        if getattr(st, "_party_reading", False):
+            return
+        seq = getattr(st, "party_seq", 0)
+        cur = [n for n in (st.party or {})]
+        if not cur or seq == getattr(self, "_drop_seq", None):
+            return
+        self._drop_seq = seq
+        prev = getattr(self, "_par_snapshot", None) or []
+        self._par_snapshot = cur
+        if not prev or not self.cfg.party_comeback or not self.leading():
+            return
+        now = time.time()
+        if self.moving_together() or self.teleport_active() or self._training() or \
+                now - getattr(self.s.bot, "_user_stop_at", 0) < 60:
+            return
+        try:
+            if self.s.bot.portal_cmd_just_sent():
+                return
+        except Exception:
+            pass
+        me = (self.cfg.my_name or "").lower()
+        have = {n.lower() for n in cur}
+        told = getattr(self, "_unfollow_seen", None) or {}
+        pu = getattr(self, "_portal_unfollow", None) or {}
+        seen_ = getattr(self, "_seen_member", None) or {}
+        for n in prev:
+            k = n.lower()
+            # (a 'no longer following' / 'just disconnected' line since we last had them: that line's own handling
+            #  already decided — wait, fetch, or leave them be)
+            explained = told.get(k, 0) and told[k] >= seen_.get(k, 0) - 10
+            if k == me or k in have or any(m.lower() == k for m in self.missing) or self.is_dismissed(n) or \
+                    self.stepped_away(n) or explained or now - pu.get(k, 0) < 60 or not self.was_member(n):
+                continue
+            f = self.fetch
+            if f and (f.get("name") or "").lower() == k:
+                continue
+            if self._here(n):
+                # still in the room with us (down, or just dropped out): ask them back in, no walk needed
+                self.s.log(f"Comeback: {n} isn't in the party any more but is here — inviting them back")
+                self.s.send(f"invite {n}", from_bot=True)
+                continue
+            self.left_behind(n, "fell out of the party without a word")
+
     def _rego_check(self):
         """0.8.222 (Dan, 11-20 bug hunt D2): an @rego held for a member who sent @stop but never logged off (no
         "started to follow you" ever comes). Still in the party and following ~2 minutes after the @stop (seen in a
@@ -1074,6 +1167,7 @@ class Comeback:
     def tick(self):
         self._rego_check()
         self._teleport_tick()
+        self._left_here_tick()
         ca = getattr(self, "_comeback_ask", None)
         if ca and (self.s.state.locate_ok > ca[2] or time.time() - ca[1] > 6):
             self._comeback_ask = None               # the room number's in (or never came): now ask the leader
@@ -1091,6 +1185,7 @@ class Comeback:
                 self.s.bot.note_loop_mates()
             except Exception:
                 pass
+        self._silent_drop_check()
         self._note_seen()
         self._prune_back()
         n = self._scattered()

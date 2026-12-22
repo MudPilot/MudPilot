@@ -25,6 +25,8 @@ Wire format (party members only, hidden by the Conversations '@ / bot' filter):
                                     quest, item): come back for me, take the party round it (cohesion_gates 12-20)
     @mpsync leaving                 a follower sent '@reloop' is leaving the party on purpose: its leader dismisses it
                                     (no fetching it back), as if uninvited (review 2026-11-29)
+    @mpsync uninvited               the leader's player uninvited this member on purpose (report 12-21): no
+                                    @comeback for that break
     @mpsync disband                 the leader's player disbanded on purpose (0.8.227.7): no @comeback, and no
                                     automatic regrouping for the same 5 minutes the leader holds off for
     @mpsync qwatch 600              the leader did something that may finish a quest step (say / ask / give...):
@@ -443,6 +445,22 @@ class PartySync:
         for n in [n for n in self.peers if n.lower() in party]:
             s.send(f"/{n} @mpsync disband", from_bot=True)
 
+    def tell_uninvited(self, frag):
+        """Leading, and you uninvited someone ('uninvite grim', or the Party pane's Drop): tell that member's
+        MudPilot first that it's meant, so "You are no longer following X" isn't taken for a broken party and
+        answered with @comeback (report 12-21). Sent ahead of the uninvite, so it lands first."""
+        s, frag = self.s, (frag or "").lower()
+        if not frag or not getattr(s.settings, "party_sync", True) or not s.state.party:
+            return
+        try:
+            if not s.comeback.leading():
+                return
+        except Exception:
+            return
+        party = {n.lower() for n in self.members()}
+        for n in [n for n in self.peers if n.lower() in party and n.lower().startswith(frag)][:1]:
+            s.send(f"/{n} @mpsync uninvited", from_bot=True)
+
     def tell_leaving(self, leader):
         """A follower leaving its leader's party on purpose ('@reloop'): tell the leader's MudPilot first, so it
         doesn't take "X is no longer following you" for a straggler and go fetch it (review 2026-11-29, the
@@ -531,6 +549,13 @@ class PartySync:
                 self.s.comeback.dismiss(sender, why="left the party on purpose (@reloop)")
             except Exception:
                 pass
+            return None
+        if a.startswith("uninvited"):
+            try:
+                self.s.comeback._uninvited = (sender.lower(), time.time())
+            except Exception:
+                pass
+            self.s.log(f"Party sync: {sender} is taking me out of the party on purpose — no @comeback")
             return None
         if a.startswith("disband"):
             # the leader's player disbanded on purpose: not a party that broke — no @comeback, and no automatic

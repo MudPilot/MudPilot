@@ -993,7 +993,7 @@ class Automation:
             out.append(n)
         return out
 
-    def _party_cant_buy(self, mp: MPath, loop) -> bool:
+    def _party_cant_buy(self, mp: MPath, loop, hard=()) -> bool:
         """Leading, before an errand for your own items: what each walker needs that no shop sells (the golden idol)
         is asked of the party first — it did a whole king-crab run, then said nobody could get the idol (party3
         #4). Followers known to carry it (party sync, an earlier '@have') aren't asked. True = holding for answers."""
@@ -1003,8 +1003,13 @@ class Automation:
         if not carry:
             return False
         known, er = self.party_carry(), self.errands
+        # one we're off to buy for ourselves anyway is asked about first too (report 12-21: the leader walked 41 rooms
+        # to the General Store for its own rope and grapple, back, then asked the party and went again for the
+        # member's) — the round's shopping trip then buys ours as well (errands._asking_tick)
+        mine = set(hard or ())
         odd = [c for c in carry if not (frozenset(c) & known)
-               and not any((er.source_for(i) or {}).get("kind") == "shop" for i in c)]
+               and (frozenset(c) & mine
+                    or not any((er.source_for(i) or {}).get("kind") == "shop" for i in c))]
         if not odd or not er.party_check(mp, loop, odd):
             return False
         if er.asking:
@@ -1125,10 +1130,19 @@ class Automation:
                     later = [t_ for t_ in ea["todo"][1:] if t_["num"] in hard and t_["num"] not in now_
                              and not t_.get("moved_up") and t_.get("kind") in ("shop", "monster", "ask", "stash",
                                                                                 "party")]
+                    # (#22, Dan 12-21: raft → king crab claw → raft, 4 Go tos in 20 s — this item was moved up FOR the
+                    #  one this walk now wants first: they need each other, so stop reshuffling and walk it as planned)
+                    back_ = [t_ for t_ in later if t_["num"] in (cur_.get("moved_for") or ())]
+                    if back_:
+                        later = [t_ for t_ in later if t_ not in back_]
+                        self.log(f"{self.s.world.item_name(cur_['num'])} and "
+                                 f"{', '.join(self.s.world.item_name(t_['num']) for t_ in back_)} each need the other "
+                                 f"— not swapping them again, walking it as planned")
                 if later:
                     ids_ = {id(t_) for t_ in later}
                     for t_ in later:
                         t_["moved_up"] = True
+                        t_["moved_for"] = list(t_.get("moved_for") or ()) + [cur_["num"]]
                     ea["todo"] = later + [t_ for t_ in ea["todo"] if id(t_) not in ids_]
                     ea["at"], ea["tries"] = None, 0
                     names_ = ", ".join(self.s.world.item_name(t_["num"]) for t_ in later)
@@ -1216,7 +1230,7 @@ class Automation:
             if hard:
                 names = ", ".join(w.item_name(n) for n in hard)
                 if cfg_auto_get(self.cfg):
-                    if not ea and self._party_cant_buy(mp, loop):
+                    if not ea and self._party_cant_buy(mp, loop, hard):
                         self.walking = False         # (the party's idol first, then your errand — party3 #4)
                         return
                     ok, why = self.errands.plan(mp, loop, hard)
@@ -3056,7 +3070,11 @@ class Automation:
                 for n in [n for n in d if n.lower() == key]:
                     d.pop(n, None)
         if any(n.lower() == key for n in (self.st.party or {})):
-            self.send(f"uninvite {name}")
+            self._dropping = True                    # (you meant it: their MudPilot is told first — session.send)
+            try:
+                self.send(f"uninvite {name}")
+            finally:
+                self._dropping = False
 
     def outside_of(self, room):
         """The room next door to `room` on the way in from here (the last room before it on the route), or a room
@@ -4265,6 +4283,10 @@ class Automation:
         self.stop_note = ""
         if getattr(self, "_too_strong", None) and self._user_started():
             self._forget_too_strong("Rego")
+        ts_ = getattr(self, "_trap_stopped", None)
+        if ts_ and self._user_started():
+            self._trap_go, self._trap_stopped = (ts_, time.time()), None     # (#57: your Rego walks into that trap)
+            self.log("Rego: walking through the trap it stopped for")
         if r.get("target"):
             self.log("Rego: carrying on to where we were going")
             return self._rego_goto(r, r["target"], r.get("after"))
@@ -12178,6 +12200,60 @@ class Automation:
             self.status = f"Regrouping after restart — waiting for {', '.join(missing)}"
         return ", ".join(missing)
 
+    DOWN_MAX_SECS = 600
+
+    def member_downed(self, name):
+        """'Tank drops to the ground!' — a party member is mortally wounded and can't move. Stay with them until a
+        'par' shows them back up: the healers heal them meanwhile, and if the game took them out of the party they're
+        invited back (Dan, 12-21: "heal him and invite him back to party"). Omni 12-21 05:38: the leader aided Tank,
+        then walked on to fetch Dimebag; Tank lay at -2 HP alone, dropped out of the party and was found by a dragon."""
+        d = self.__dict__.setdefault("_downed", {})
+        k, now = name.lower(), time.time()
+        if k not in d:
+            self.log(f"{name} is down — staying with them till they're back up")
+        d[k] = {"name": name, "t": now, "room": tuple(self.st.room) if self.st.room else None, "inv": 0}
+        self._cool["par"] = now - float(self.cfg.party_check_secs or 5) + 1
+        self._par_soon_until = now + 20                # their HP soon, so the heal goes out
+
+    def downed_hold(self):
+        """Names of party members down in this room that the walk waits for, or None. Up = a 'par' since they went
+        down shows them above 0 HP. Out of the party but still lying here = invited back. Gone from the room and the
+        party (hung up, logged off) or we were moved away = the comeback's job, not this."""
+        d = getattr(self, "_downed", None)
+        if not d:
+            return None
+        st, now = self.st, time.time()
+        v = st.view
+        here = {p.split()[0].strip(".,").lower() for p in ((v.players if v else None) or []) if p.split()}
+        party = {n.lower(): rec for n, rec in (st.party or {}).items()}
+        waiting = []
+        for k, r in list(d.items()):
+            name = r["name"]
+            if now - r["t"] > self.DOWN_MAX_SECS:
+                self.log(f"{name} has been down {self.DOWN_MAX_SECS // 60} min — not waiting any longer")
+                d.pop(k, None)
+                continue
+            if r["room"] and st.room and tuple(st.room) != r["room"]:
+                d.pop(k, None)                         # we're somewhere else now (fled, teleported): comeback's job
+                continue
+            rec = party.get(k)
+            if rec and float(rec.get("t") or 0) > r["t"] and not rec.get("guess") and (rec.get("hp") or 0) > 0:
+                self.log(f"{name} is back up ({rec.get('hp')}%) — carrying on")
+                d.pop(k, None)
+                continue
+            if not rec and k not in here:
+                d.pop(k, None)                         # not here and not in the party: hung up / logged off
+                continue
+            if not rec and now - r["inv"] > 15:
+                # the game took them out of the party while they lay here: ask them back in (the join comes
+                # as soon as they can act again)
+                if not r["inv"]:
+                    self.log(f"{name} isn't in the party any more — inviting them back")
+                r["inv"] = now
+                self.send(f"invite {name}")
+            waiting.append(name)
+        return ", ".join(waiting) or None
+
     def walk_holds(self) -> dict:
         """Every reason the walk is waiting right now, by who asked: {source: why}. The walk runs only
         when this is empty — combat ending can't restart a walk a dropped member or a message rule is holding."""
@@ -12204,6 +12280,9 @@ class Automation:
         rg = self.regroup_hold()
         if rg:
             out["regroup"] = f"waiting for {rg} after restart"
+        dn = self.downed_hold()
+        if dn:
+            out["member down (bleeding)"] = f"{dn} is down — staying with them"
         if st.hp is not None and st.max_hp and st.hp <= 0:
             out["mortally wounded"] = "HP 0 or below"        # (0.8.202: at 0 too; max_hp: no prompt read yet)
         if out and self.in_deadly():
@@ -12765,8 +12844,11 @@ class Automation:
             return                                    # the graveyard's weeping statues: wait for the Death Shrieker
         if not rushing and self._danger_ahead(step, mobs):
             return
+        if not rushing and self._trap_wall(step):
+            return
         if not rushing and self._hurt_ahead(step):
             return
+        self._note_trap_step(step)
         if not rushing and self._lair_pace(step, mobs):
             return
         if not rushing and self.s.scripters.holding(mobs):
@@ -15151,6 +15233,53 @@ class Automation:
         #  'Danger ahead — resting to 87% HP first' held the walk there while should_rest refused to sit down: he stood
         #  1-4 min a lap waiting on natural regen)
         return self._step_flag("DONTREST") and not self._fled and not self._dontrest_window([])
+
+    def _trap_wall(self, step) -> bool:
+        """12-20 (Dan, #57): a known trap on this step that would take you under the low-HP escape / hang-up line even
+        at full HP — the Omni party leader walked into a 200-damage wheel trap with 227 max HP, sys-goto'd out and split
+        the party. Take another way when there is one; else stop here and say so (Rego walks in anyway). Resting can't
+        fix it, so it isn't tried. Not with disarming set up (a disarmed trap does nothing) or a 'go anyway' to this
+        trip's damage. True = holding the step (gone round, or stopped)."""
+        cfg, st, w = self.cfg, self.st, self.s.world
+        thr = int(cfg.hangup_hp_pct or 0) if cfg.hangup_low_hp else 0
+        if thr <= 0 or not st.max_hp or st.in_combat or not step.dest or not step.room:
+            return False
+        ex = step_exit(w, step)
+        if ex is None or ex.kind != "trap":
+            return False
+        dmg, what = self._stretch_damage()
+        if not dmg or st.max_hp - dmg >= st.max_hp * thr / 100:
+            return False                             # full HP keeps you over the line: _hurt_ahead rests up for it
+        if cfg.disarm_traps or self._trap_helper():
+            return False                             # (disarmed first: _disarm_gate)
+        mp = self.path
+        goal = mp.steps[-1].dest if mp and mp.steps else None
+        if goal and w.stretch_allowed(goal):
+            return False
+        here = tuple(step.room)
+        key = (here, tuple(step.dest))
+        go = getattr(self, "_trap_go", None)
+        if go and go[0] == key and time.time() - go[1] < 1800:
+            return False                             # you Rego'd past the stop: walk in
+        r = w.room(here)
+        d = next((k for k, e in r.exits.items() if e is ex), None) if r is not None else None
+        why = (f"{what.capitalize()} {DIR_WORDS.get(d, d or '').lower()} of {here[0]}/{here[1]} can do up to {dmg} "
+               f"damage — even at full HP ({st.max_hp}) that's under your {thr}% escape line")
+        if d and self.route_around(here, d, why):
+            return True
+        self._trap_stopped = key
+        self.stop(f"Stopped: {why}, and there's no other way — Rego to walk in anyway")
+        return True
+
+    def _note_trap_step(self, step):
+        """The step about to go through a known trap: safety's low-HP check doesn't escape / hang up for that trap's
+        own hit when nothing's in the room (12-20, Dan #62)."""
+        try:
+            ex = step_exit(self.s.world, step) if step.room and step.dest else None
+            if ex is not None and ex.kind == "trap":
+                self._trap_step = (tuple(step.room), tuple(step.dest), time.time())
+        except Exception:
+            pass
 
     def _hurt_ahead(self, step) -> bool:
         """0.8.190 (Dan): rest to full before a trap or a stretch of rooms that hurt (Volcano magma, a bog, a river

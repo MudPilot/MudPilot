@@ -880,6 +880,19 @@ class Errands:
             bot.give_up(f"Not walking '{gmp.title}': the party needs {', '.join(bad)} — no shop we can get to sells "
                         f"it, get it by hand", gmp, a.get("after"), a.get("target"))
             return True
+        if a.get("recheck") and not a.get("leg"):
+            # asked before our own errand (_party_cant_buy): the leader's own one on the same shopping trip, not a
+            # second walk to the shop after this one (report 12-21, rope and grapple)
+            have_ = bot.held_items()
+            if have_ is not None:
+                mine = []
+                for c in sets:
+                    if c & have_:
+                        continue
+                    src = self.source_for(bot.carry_pick(c), self._toward(mp))
+                    if src and src["kind"] == "shop":
+                        mine.append(src)
+                todo = mine + todo
         outer = self.active
         if a.get("leg") and outer and outer.get("todo"):
             # an errand's own leg (party3 #2): buy theirs first, then on with the errand — it keeps its then / target
@@ -891,8 +904,8 @@ class Errands:
             return True
         self.active = {"todo": todo, "then": (mp, loop), "started": time.time(), "at": None, "tries": 0,
                        "after": a["after"], "target": a["target"]}
-        bot.log("Party items: buying " + "; ".join(f"{w.item_name(t['num'])} for {t['for']} ({t['what']})"
-                                                  for t in todo))
+        bot.log("Party items: buying " + "; ".join(f"{w.item_name(t['num'])} for {t.get('for') or 'you'} "
+                                                  f"({t['what']})" for t in todo))
         a_note = self._detour_note(todo, mp)
         bot.log(a_note)
         self.active["note"] = a_note

@@ -75,8 +75,8 @@ fake.ask_route = lambda *a, **k: False
 fake._var = lambda n: type("V", (), {"set": lambda self, v: None})()
 
 
-def plan_route(fn, where=""):
-    return appmod.App.plan_route(fake, fn, where)
+def plan_route(fn, where="", _seq=None):
+    return appmod.App.plan_route(fake, fn, where, _seq)
 
 
 fake.plan_route = plan_route
@@ -101,19 +101,20 @@ check(f"the dropped Rego never went ({rego_went})", not rego_went)
 check(f"…and the loop's walk to its start went anyway, once it was done (logs {logs})",
       any(f(None) == "loop-start" for f in planned))
 
-# a live plan (nothing dropped): still 'one moment', nothing queued
+# a live plan (nothing dropped): since #61 (12-21) yours wins — that plan is dropped, yours goes when it's done
 release.clear()
 planned.clear(); logs.clear()
 bgplan.plan(s, rego_plan, lambda r, e: None, after=after)
 bgplan.plan = spy
 try:
     plan_route(lambda ask: "second", "there")
-    check(f"a Go to while a live plan's worked out: 'one moment' ({logs})",
-          any("Still working out" in m for m in logs) and not planned)
+    check(f"a Go to while a live plan's worked out: queued, not 'one moment' ({logs})",
+          not any("Still working out" in m for m in logs) and not planned)
+    release.set()
+    pump()
+    check("…and it goes once that plan is done", any(f(None) == "second" for f in planned))
 finally:
     bgplan.plan = real_plan
-release.set()
-pump()
 
 # dropped plan, then Stop before it's done: the queued Go to doesn't go
 release.clear()

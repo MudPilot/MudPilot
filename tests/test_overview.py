@@ -66,7 +66,7 @@ check("fresh row: level/class column", cols[2] == "47 Mage")
 check("fresh row: HP shows current/max", cols[3] == "87% 619/713")
 check("fresh row: where shows room name and number", cols[5] == "Stonecap Grotto (14/6551)")
 check("fresh row: exp/hr formatted", cols[7] == "1.84M")
-check("fresh row: version", cols[9] == "0.8.201")
+check("fresh row: version", cols[11] == "0.8.201")
 
 r = O.read_folder(stale, now)
 check("stale row: grey 'stale' state after 75 s", r["state"] == "stale" and "no word for" in r["doing"])

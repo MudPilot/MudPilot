@@ -678,6 +678,14 @@ class Session:
             # (pageback.py) never sent to the game as typed: it pages the member's BBS user ID
             self.log(self.pageback.bring_back(mb.group(1)))
             return
+        ms_ = re.match(r"^\s*(?:\.|say\s+)?@sys\s+(on|off)\s*$", cmd or "", re.I) if not from_bot else None
+        if ms_:
+            # (Dan, 12-21: "@sys off to the party" before a boss run, "@sys on" after) said in the room it reaches the
+            # members; it's this character's switch too — one line sets the whole party, the leader included
+            try:
+                self.remote.c_sys("you", ms_.group(1).lower())
+            except Exception:
+                pass
         if from_bot and getattr(self, "_at_login", False) and not self._entered:
             # still at the BBS login / menus since connecting: nothing automatic goes out (login_reconnect hunt
             # 2026-12-06: a comeback search left over from before a hang-up sent 'pro' between the user name and the
@@ -775,6 +783,13 @@ class Session:
                      "regroups straight away (type invite / join yourself to)")
             try:
                 self.partysync.tell_disband()
+            except Exception:
+                pass
+        mun_ = re.match(r"^\s*uninvite\s+(\w+)", cmd or "", re.I)
+        if mun_ and (not from_bot or getattr(self.remote, "_in_do", False) or getattr(self.bot, "_dropping", False)):
+            # (report 12-21) uninvited on purpose: tell their MudPilot first, so it doesn't send @comeback
+            try:
+                self.partysync.tell_uninvited(mun_.group(1))
             except Exception:
                 pass
         if not from_bot and re.match(r"^\s*(?:invite|join)\s+\w+", cmd or "", re.I) and \
@@ -2828,6 +2843,21 @@ class Session:
             name = name[:g.start()].strip()   # 'Stone Giant Chieftain-1601095' → the name alone
         return name, k, False
 
+    @staticmethod
+    def _rooms_md_blank(w, raw, h):
+        """A Rooms.md entry the map has no name for (gang houses on stock maps — board_fixes.BLANK_ROOMS): (name, room,
+        True) when the board's room there has no name and the exits part of its MegaMUD code matches the entry's."""
+        from .board_fixes import BLANK_ROOMS
+        name = re.sub(Session.MD_NUM, "", raw or "").strip()
+        k = BLANK_ROOMS.get(name.lower())
+        rm = w.room(k) if k else None
+        if not rm or (rm.name or "").strip() and not rm.name.lower().startswith("blank room"):
+            return None
+        mh, h = str(rm.mega_hash or ""), str(h or "")
+        if len(mh) != 8 or len(h) != 8 or mh[3:].upper() != h[3:].upper():
+            return None
+        return name, k, True
+
     def _exp_from_st(self):
         """Exp needed for the next level from 'st' (total exp + level) and the class/race exp chart, with no 'exp'
         command (Grimor, 2026-12-04: the Stats window said "type exp"). Only fills the numbers the Stats window and
@@ -2877,7 +2907,10 @@ class Session:
                     if got:
                         numbered[got[0].lower()] = got[1]
             for r in rows:
-                got = self._rooms_md_key(w, r["name"], r["hash"], mon_ix, claimed, r["group"], gmaps)
+                # (a gang house first: 'Main Road Shop, Green House' shares its whole code with 15/835 'Blank Room -
+                #  Map 15', off the main road; the house's own room is 15/976)
+                got = self._rooms_md_blank(w, r["name"], r["hash"]) or \
+                    self._rooms_md_key(w, r["name"], r["hash"], mon_ix, claimed, r["group"], gmaps)
                 if not got:
                     continue
                 name, key, by_num = got

@@ -419,6 +419,8 @@ class Extras:
                 self._sent_wait = False
         self._leader_lines(t, now)
         md = re.match(r"^([A-Z][a-z]+) drops to the ground!", t)
+        if md and md.group(1).lower() != self.me() and any(n.lower() == md.group(1).lower() for n in st.party):
+            self.b.member_downed(md.group(1))
         if md and cfg.aid_party and md.group(1).lower() != self.me() and \
                 any(n.lower() == md.group(1).lower() for n in st.party) and \
                 now - getattr(self, "_aided", {}).get(md.group(1).lower(), 0) > 20:

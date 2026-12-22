@@ -58,6 +58,7 @@ COMMANDS = {
     "@enemy": "settings", "@neutral": "settings", "@friend": "settings", "@order": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
     "@frontr": "settings", "@midr": "settings", "@backr": "settings",      # (Dan, 12-10) party rank
+    "@sys": "settings",              # (Dan, 12-21) low-HP 'sys goto' escape on / off (off = hang up instead)
     "@divert": "divert",
     "@update": "update",             # 0.8.227.37 (Dan): a friend on your Remote tab updates you to the newest release
     "@hangup": "hangup", "@relog": "hangup", "@hang": "hangup",
@@ -147,6 +148,9 @@ HELP = [
     ("settings", "@medi ★", "Meditate below / up at mana %", "/Miserable @medi min30 max80"),
     ("settings", "@heal ★", "Heal below HP %", "/Miserable @heal 60"),
     ("settings", "@run ★", "Run below HP % (0 = never)", "/Miserable @run 0"),
+    ("settings", "@sys", "Low HP: escape with 'sys goto' (on) or hang up and come back (off) — said in the room it "
+                         "sets everyone here, you included (before a boss run: @sys off, after: @sys on)",
+     "say @sys off"),
     ("settings", "@frontr / @midr / @backr ★", "Party rank (sets its Rank setting and moves there)", "/Miserable @backr"),
     ("settings", "@bless ★", "List blesses, or set one's target", "/Miserable @bless ntap 150"),
     ("settings", "@reset", "Resets its session exp/hr", "/Miserable @reset"),
@@ -726,8 +730,9 @@ class RemoteControl:
             return f"{n / 1e3:.1f}k"
         return f"{n:.0f}"
 
-    def _level_text(self):
-        """Dan: "Level 15, can train to 17, 3.53M to 18 in 4 hours" — one level past what you can train."""
+    def level_numbers(self):
+        """(level, can_train, next_level, exp_needed, exp_per_hour) — what @exp says and the All characters window
+        shows (Dan 12-21). can_train is None when exp still owed to the next level; exp_needed None = no chart."""
         st = self.s.state
         since = getattr(st, "_exp_since_line", 0) or 0
         have = (st.exp_total or 0) + since
@@ -735,6 +740,21 @@ class RemoteControl:
             rate = float(self.s.stats.exp_rate(1800) or self.s.stats.exp_rate() or 0)
         except Exception:
             rate = 0.0
+        need = (st.exp_needed or 0) - since
+        if need > 0:
+            return st.level, None, st.level + 1, need, rate
+        from .expcalc import chart_for, exp_needed, level_for_exp, greatermud_for
+        cfg = self.s.settings
+        chart = chart_for(self.s.world, st.char_class or cfg.char_class, st.race or cfg.char_race)
+        if chart is None:
+            return st.level, st.level + 1, st.level + 2, None, rate
+        gm = greatermud_for(cfg, st.level, have, chart)         # (it was always the stock table: 1220_simulate)
+        can = max(st.level + 1, level_for_exp(have, chart, gm))  # banked exp can cover more than one level
+        return st.level, can, can + 1, exp_needed(can + 1, chart, gm) - have, rate
+
+    def _level_text(self):
+        """Dan: "Level 15, can train to 17, 3.53M to 18 in 4 hours" — one level past what you can train."""
+        lvl, can, to, need, rate = self.level_numbers()
 
         def eta(n):
             if rate <= 0:
@@ -744,19 +764,11 @@ class RemoteControl:
                 return f" in {max(1, round(h * 60))} min"
             hrs = f"{h:.1f}".rstrip("0").rstrip(".") if h < 10 else f"{round(h)}"
             return f" in {hrs} hour{'' if hrs == '1' else 's'}"
-        need = (st.exp_needed or 0) - since
-        if need > 0:
-            return f"Level {st.level}, {self._short(need)} to {st.level + 1}{eta(need)}"
-        from .expcalc import chart_for, exp_needed, level_for_exp, greatermud_for
-        cfg = self.s.settings
-        chart = chart_for(self.s.world, st.char_class or cfg.char_class, st.race or cfg.char_race)
-        if chart is None:
-            return f"Level {st.level}, can train to {st.level + 1}"
-        gm = greatermud_for(cfg, st.level, have, chart)         # (it was always the stock table: 1220_simulate)
-        can = max(st.level + 1, level_for_exp(have, chart, gm))  # banked exp can cover more than one level
-        nxt = exp_needed(can + 1, chart, gm) - have
-        return f"Level {st.level}, can train to {can}" + (f", {self._short(nxt)} to {can + 1}{eta(nxt)}"
-                                                           if nxt > 0 else "")
+        if can is None:
+            return f"Level {lvl}, {self._short(need)} to {to}{eta(need)}"
+        if need is None:
+            return f"Level {lvl}, can train to {can}"
+        return f"Level {lvl}, can train to {can}" + (f", {self._short(need)} to {to}{eta(need)}" if need > 0 else "")
 
     def c_status(self, s, a):
         er = getattr(self.s.bot.errands, "active", None) or {}
@@ -2513,6 +2525,25 @@ class RemoteControl:
         low = f"; still hangs up under {cfg.hangup_hp_pct}% HP" if cfg.hangup_low_hp and cfg.hangup_hp_pct else ""
         return ("PvP on — fighting back, defending the party" + low) if not cfg.hangup_on_pvp else \
             "PvP off — hangs up if anyone in the party is attacked by a player"
+
+    def c_sys(self, s, a):
+        """'@sys off' = low HP hangs up (back in 60 s to see if the party cleared the room) instead of the 'sys goto'
+        escape; '@sys on' = escape again (Dan, 12-21: Tommy sys'd out of a party fight — "Hanging up woulda been fine,
+        the others coulda cleared the room"; one command instead of three Settings windows). The same switch as
+        Settings → Moving → "Low HP on such a realm: 'break' and 'sys goto'…"."""
+        w = (a or "").strip().lower()
+        cfg = self.cfg
+        if w in ("on", "off"):
+            on = w == "on"
+            if bool(getattr(cfg, "sys_goto_escape", True)) != on:
+                cfg.sys_goto_escape = on
+                self._changed(s, "low HP: 'sys goto' escape" if on else "low HP: hang up instead of 'sys goto'")
+        elif w:
+            return "@sys on (low HP: sys goto out) or @sys off (low HP: hang up and come back)"
+        if not getattr(cfg, "sys_gotos", False):
+            return "no goto's set up on this realm — low HP hangs up either way"
+        return ("low HP: sys goto out" if getattr(cfg, "sys_goto_escape", True)
+                else "low HP: hang up and come back (sys goto escape off)")
 
     def c_rest(self, s, a):
         mn, mx = self._pct_args(a)

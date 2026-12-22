@@ -124,6 +124,27 @@ ADD_EXITS = {((3, 1), "U"): ((9, 1009), "(Text: use potion of levitation)", 992)
 # Necromancer, because the levitation step was only added on Paradigm)
 STOCK_EXITS = {((3, 1), "U"): ("Mossy Cave, Waterfall", "Waterfall, Dirt Path")}
 
+# Gang houses on stock-map boards (Dan, 12-21, Omni): MME's map has these rooms with their exits but no name, so their
+# MegaMUD code starts '000' and a Rooms.md entry with no number ('Entrance Black House Room', code 57800814) matched
+# nothing — the houses never showed in the Goto list. Stock MajorMUD numbers (Paradigm's Rooms.md names them); used
+# only when the board's room has no name and the exits part of its code (the last 5) matches the entry's.
+BLANK_ROOMS = {
+    "entrance black house room": (15, 933), "entrance blue house room": (15, 947),
+    "entrance brass house room": (6, 3427), "entrance bronze house room": (6, 3450),
+    "entrance copper house room": (6, 568), "entrance gold house room": (15, 862),
+    "entrance green house room": (15, 923), "entrance iron house room": (6, 569),
+    "entrance orange house room": (15, 874), "entrance red house room": (15, 903),
+    "entrance silver house room": (15, 909), "entrance violet house room": (15, 891),
+    "entrance white house room": (15, 850), "entrance yellow house room": (15, 882),
+    "main road shop, black house": (15, 979), "main road shop, blue house": (15, 978),
+    "main road shop, brass house": (6, 3473), "main road shop, bronze house": (6, 3475),
+    "main road shop, copper house": (6, 3476), "main road shop, gold house": (15, 981),
+    "main road shop, green house": (15, 976), "main road shop, iron house": (6, 3474),
+    "main road shop, orange house": (15, 974), "main road shop, red house": (15, 973),
+    "main road shop, silver house": (15, 980), "main road shop, violet house": (15, 977),
+    "main road shop, white house": (15, 982), "main road shop, yellow house": (15, 975),
+}
+
 # rooms nobody attacks in, walking or following (Dan, 2026-12-08): the jungle's snake pit, Abandoned Temple hallway —
 # it spawns up to 3 snakes a round, you'll never clear it, and every walk to the far side has to go through. Run
 # straight through; fight only when you can't move or a party member is held. Clearing what follows you out is fine.

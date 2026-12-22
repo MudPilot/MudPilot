@@ -381,7 +381,7 @@ function renderList(peers) {
   $("updrow").hidden = !behind.length;
   $("updnote").textContent = behind.length ? "MudPilot " + NEWEST + " is out — " + behind.map((p) => p.name || p.folder).join(", ") + (behind.length > 1 ? " are" : " is") + " behind" : "";
   const sig = JSON.stringify([NEWEST].concat(peers.map((p) => [p.folder, p.name, p.fresh, p.connected, p.in_game, p.in_combat,
-    p.walking, p.exp_hr, p.room_name, p.status, p.leader, p.hp, p.max_hp, p.ma, p.max_ma, p.hp_pct, p.ma_pct, p.port, p.version])));
+    p.walking, p.exp_hr, p.room_name, p.status, p.leader, p.hp, p.max_hp, p.ma, p.max_ma, p.hp_pct, p.ma_pct, p.port, p.version, p.exp_need, p.lvl_secs, p.can_train])));
   if (sig === lastList && $("cards").childElementCount) return;    // unchanged: don't redraw under your finger
   lastList = sig;
   const box = $("cards");
@@ -403,6 +403,9 @@ function renderList(peers) {
     const who = p.leader ? "follows " + p.leader : (p.party && p.party.length ? "leads " + p.party.length : "");
     c.appendChild(el("div", "sub", [where, who].filter(Boolean).join(" · ") || p.folder));
     c.appendChild(el("div", "sub", p.fresh ? (p.status || "") : "not running (last seen " + dur(p.age) + " ago)"));
+    const lv = [p.can_train ? "train " + p.can_train : "", p.exp_need && p.exp_to ? fmt(p.exp_need) + " to " + p.exp_to : "",
+      p.exp_need && p.lvl_secs ? "in " + dur(p.lvl_secs) : ""].filter(Boolean).join(" · ");
+    if (live && lv) c.appendChild(el("div", "sub", "Level " + (p.level || "?") + ": " + lv));
     if (live) {
       c.appendChild(bar(pct(p.hp, p.max_hp, p.hp_pct), false));
       c.appendChild(bar(pct(p.ma, p.max_ma, p.ma_pct), true));

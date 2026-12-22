@@ -35,6 +35,9 @@ check("…a slum street of dark cultists doesn't", not b.danger_room((1, 1224)))
 # from the Bank of Khazarad to the Diamond Mine: buy a mine pass, down the mines, nothing dangerous
 g.candidates = [(6, 1334)]
 b.goto((15, 1832))
+# (12-21: the leader's own shop item is asked of the party first — Revolution hasn't one, so the leader buys it)
+b.errands.have_answer("Revolution", "{no mine pass}")
+b.errands._asking_tick()
 todo = [(w.item_name(t["num"]), t["room"]) for t in (b.errands.active or {}).get("todo", [])]
 check(f"Go to the Diamond Mine: a mine pass from the Miner's Guild first ({todo})", ("mine pass", (6, 1567)) in todo)
 g.carrying = "vortex staff (Weapon Hand), mine pass"; g.inv_seq += 1

@@ -49,7 +49,8 @@ FIELDS = {"t": float, "version": str, "connected": bool, "in_game": bool, "walki
           "status": str, "room": list, "hp_pct": int, "ma_pct": int, "in_combat": bool, "exp_hr": int,
           "hands_off": bool, "profile": str, "name": str, "board": str, "pvp_realm": bool, "level": int, "cls": str,
           "room_name": str, "hp": int, "max_hp": int, "ma": int, "max_ma": int, "loop": bool, "hung_up": bool,
-          "dead": bool, "by_launcher": bool, "status_every": int}
+          "dead": bool, "by_launcher": bool, "status_every": int,
+          "exp_need": int, "exp_to": int, "lvl_secs": int, "can_train": int}
 STR_MAX = 160
 
 
@@ -261,6 +262,27 @@ def fmt_exp(v) -> str:
     return f"{v / 1e6:.2f}M" if v >= 1e6 else f"{v / 1e3:.0f}k"
 
 
+def fmt_to_level(d) -> str:
+    """(Dan 12-21) '3.53M to 18' / 'train 17 · 3.5M to 18'; '—' until the character has read its exp."""
+    need, to, can = d.get("exp_need"), d.get("exp_to"), d.get("can_train")
+    pre = f"train {can}" if can else ""
+    if not need or not to:
+        return pre or "—"
+    return (pre + " · " if pre else "") + f"{fmt_exp(need)} to {to}"
+
+
+def fmt_eta(secs) -> str:
+    if not secs or secs <= 0:
+        return "—"
+    m = round(secs / 60)
+    if m < 60:
+        return f"{max(1, m)} min"
+    h = secs / 3600
+    if h < 48:
+        return f"{h:.1f} h".replace(".0 h", " h")
+    return f"{h / 24:.1f} days".replace(".0 days", " days")
+
+
 def fmt_pool(d, cur, mx, pct) -> str:
     c, m, p = d.get(cur), d.get(mx), d.get(pct)
     if m:
@@ -280,7 +302,7 @@ def columns(row: dict) -> tuple:
     if room:
         where = (where + f" ({room[0]}/{room[1]})").strip()
     return (row["name"], realm or "—", lvc, fmt_pool(d, "hp", "max_hp", "hp_pct"), fmt_pool(d, "ma", "max_ma", "ma_pct"),
-            where or "—", row["doing"], fmt_exp(d.get("exp_hr")), fmt_age(row["age"]), d.get("version") or "—")
+            where or "—", row["doing"], fmt_exp(d.get("exp_hr")), fmt_to_level(d), fmt_eta(d.get("lvl_secs")), fmt_age(row["age"]), d.get("version") or "—")
 
 
 # ---------------------------------------------------------------- optional LAN packets
@@ -499,6 +521,7 @@ def merge(rows: list) -> list:
 # ---------------------------------------------------------------- the window
 COLS = (("name", "Character", 110), ("realm", "Realm", 90), ("lvl", "Level", 90), ("hp", "HP", 100),
         ("ma", "Mana", 100), ("where", "Where", 220), ("doing", "Doing", 300), ("exp", "Exp/hr", 70),
+        ("tolvl", "To level", 130), ("eta", "Time", 70),
         ("age", "Updated", 70), ("ver", "Version", 70))
 COLOURS = {"fight": "#e6b450", "loop": "#2fbf71", "walk": "#6d8cff", "rest": "#5cffff", "idle": "#e0e6ef",
            "dead": "#ff5c5c", "hung": "#ff5c5c", "down": "#c8a23a", "stale": "#8a94a6", "offline": "#a04848"}

@@ -144,6 +144,7 @@ class Safety:
         self._party_death(t)
         attacker, victim = None, None
         if (self.s.world.loaded and self.spell_line(t)) or TRAP_RE.match(t):
+            self._trap_at = time.time()  # (its hit isn't a reason to escape in an empty room: _trap_only)
             return                      # a room spell / trap hitting you or the party isn't PvP
         mm = MOVE_ATTACK_RE.match(t)
         party = {n.lower() for n in self.s.state.party}
@@ -383,6 +384,7 @@ class Safety:
                     return self.hangup("nothing worn or wielded (naked)")
         self._inv_seen = st.inv_seq
         self._low_hp_check()
+        self._auto_rego_tick()
 
     def _low_hp_check(self):
         """Hang up once when HP falls under the line. Coming back in still under it doesn't hang up
@@ -446,6 +448,16 @@ class Safety:
             # (Dan, 12-11: "never at all if theres no threat regardless of hps" — low HP in a quiet room, nothing
             #  fighting us and HP not dropping, is no reason to hang up)
             return
+        if self._hp_armed and self._trap_only():
+            # (12-20, Dan #62 — Omni party 15:56: a known 200-damage wheel trap took the leader to 38/227 in an empty
+            #  room; 'HP dropping' counted as a threat, it sys-goto'd out and split the party. A trap's own hit with
+            #  nothing here is treated like coming back in under the line: escape only if a monster shows up or HP
+            #  keeps falling)
+            self._hp_armed, self._hp_floor = False, pct
+            self._back_under_at = time.time()
+            s.log(f"A trap's hit took HP to {st.hp}/{st.max_hp} (under the {thr}% line) with nothing here — not "
+                  "escaping for it unless a monster shows up or HP keeps falling")
+            return
         bu = getattr(self, "_back_under_at", 0)
         mob_ = self._new_monster_since(bu) if bu else None
         if self._hp_armed:
@@ -475,6 +487,29 @@ class Safety:
                     and not self._peaceful(rec):
                 return sh
         return None
+
+    TRAP_SECS = 6
+
+    def _trap_only(self) -> bool:
+        """HP just fell to a trap / room spell (its line in the last few seconds, or the walker just took a step
+        through a known trap and we're out of the room it left), not in a fight and no monster in the room."""
+        st = self.s.state
+        if getattr(st, "in_combat", False):
+            return False
+        now = time.time()
+        hit = now - getattr(self, "_trap_at", 0) < self.TRAP_SECS
+        if not hit:
+            ts = getattr(getattr(self.s, "bot", None), "_trap_step", None)
+            hit = bool(ts and now - ts[2] < 15 and st.room and tuple(st.room) != tuple(ts[0]))
+        if not hit:
+            return False
+        v = getattr(st, "view", None)
+        ign = {x.strip().lower() for x in (getattr(self.cfg, "ignore_mobs", None) or []) if x.strip()}
+        for sh, rec in (getattr(v, "monsters", None) or []):
+            if sh.lower() not in ign and ((rec or {}).get("name") or "").lower() not in ign \
+                    and not self._peaceful(rec):
+                return False
+        return True
 
     def _threat(self) -> bool:
         """Something that could finish us off: a fight on, a monster in the room (not one on the ignore list), or HP
@@ -601,6 +636,7 @@ class Safety:
             self.s.bot.stop(f"Escaped by sys goto {where} ({reason}) — rest up, then Rego")
         except Exception:
             pass
+        self._arm_auto_rego(now)
         self.s.send("break")
         self.s.send(f"sys goto {where}")
         # (hunt 12-20 live_party: a sys goto moves you without showing the new room — Tommy's took him to the temple
@@ -608,6 +644,108 @@ class Safety:
         #  once for 4½ hours. Look, so the room we landed in shows)
         self.s.send("l")
         return True
+
+    # ------------------------------------------------------------ carry on by itself after our own escape
+    # (DECISIONS_1220 #2, Dan OK'd: omniv1 12-20 escaped by sys goto at 05:04, then sat stopped at full HP/mana for ~3 h
+    #  — "rest up, then Rego", and nobody was there to Rego.) Once rested, and the party that was with us is back in
+    #  (or comeback_wait_mins have gone by), it Regos by itself. Not after your Stop / a move you typed / a hang-up,
+    #  nor when something else has been started since; a follower's escape is its leader's @comeback, not a trip.
+    AUTO_REGO_PAR_SECS = 20          # while waiting on members: 'par' this often (the list from before the goto is stale)
+    AUTO_REGO_NOT_OUT_SECS = 60      # the goto never got us out of the fight's room: nothing to carry on from
+
+    def _arm_auto_rego(self, now):
+        try:
+            bot, st = self.s.bot, self.s.state
+            r = getattr(bot, "resume", None)
+            e = getattr(self, "_escape", None) or {}
+            if not r or e.get("leader") or getattr(getattr(bot, "x", None), "_following", None):
+                self._auto_rego = None
+                return
+            me = (self.cfg.my_name or "").split()
+            me = me[0].lower() if me else ""
+            members = [n for n in (st.party or {}) if n.lower() != me]
+            self._auto_rego = {"t": now, "resume": r, "members": members, "out": False, "par": 0.0, "inv": {},
+                               "said": False}
+        except Exception:
+            self._auto_rego = None
+
+    def _auto_rego_cancel(self, why=""):
+        if why:
+            self.s.log(f"Escape: not carrying on by itself — {why}")
+        self._auto_rego = None
+
+    def _auto_rego_rested(self) -> bool:
+        st, cfg = self.s.state, self.cfg
+        if not st.max_hp or st.hp is None:
+            return False
+        if st.hp_pct() < min(100, max(int(cfg.rest_until_hp or 0), int(cfg.rest_below_hp or 0))):
+            return False
+        if st.max_ma and (cfg.rest_below_ma or 0) and \
+                (st.ma is None or st.ma_pct() < min(100, int(cfg.rest_until_ma or 0))):
+            return False
+        return True
+
+    def _auto_rego_tick(self):
+        ar = getattr(self, "_auto_rego", None)
+        if not ar:
+            return
+        s, st, cfg, now = self.s, self.s.state, self.cfg, time.time()
+        bot = s.bot
+        if not s.telnet.connected or now < (self.hung_up_until or 0):
+            return self._auto_rego_cancel()          # hung up / dropped: the reconnect's own carry-on, not this
+        if (getattr(bot, "_user_stop_at", 0) or 0) > ar["t"]:
+            return self._auto_rego_cancel("you stopped it")
+        if (getattr(bot, "_user_moved_at", 0) or 0) > ar["t"]:
+            return self._auto_rego_cancel("you moved by hand")
+        if bot.walking or getattr(bot, "resume", None) is not ar["resume"]:
+            return self._auto_rego_cancel()          # Rego'd already, or something else started / stopped since
+        e = getattr(self, "_escape", None) or {}
+        if not ar["out"]:
+            if e and e.get("t", 0) >= ar["t"] and self._escaped(e):
+                ar["out"] = True
+            elif now - ar["t"] > self.AUTO_REGO_NOT_OUT_SECS:
+                return self._auto_rego_cancel("the sys goto didn't take us out of that room")
+            return
+        tgt = ar["resume"].get("target")
+        if tgt and e.get("room") and tuple(tgt) == tuple(e["room"]):
+            # the Go to ends in the very room that nearly killed us: that's your call
+            return self._auto_rego_cancel("the Go to ends in the room we escaped from — Rego when you're ready")
+        if getattr(cfg, "hands_off", False) or st.in_combat or getattr(bot, "_planning", False):
+            return
+        if not self._auto_rego_rested():
+            return
+        missing = []
+        if ar["members"]:
+            party = st.party or {}
+            back = {n.lower() for n, rec in party.items() if (rec or {}).get("t", 0) > ar["t"]}
+            missing = [n for n in ar["members"] if n.lower() not in back]
+            lim = float(cfg.comeback_wait_mins or 5) * 60
+            if missing and now - ar["t"] < lim:
+                if now - ar["par"] >= self.AUTO_REGO_PAR_SECS:
+                    ar["par"] = now
+                    s.send("par", from_bot=True)
+                cb = getattr(s, "comeback", None)
+                tp_on = bool(cb and cb.teleport_active())
+                v = st.view
+                here = {p.split()[0].strip(".,").lower() for p in ((v.players if v else None) or []) if p.split()}
+                for n in missing:
+                    if not tp_on and n.lower() in here and now - ar["inv"].get(n, 0) > 15:
+                        ar["inv"][n] = now
+                        s.send(f"invite {n}", from_bot=True)
+                if not ar["said"]:
+                    ar["said"] = True
+                    s.log(f"Escape: rested — waiting for {', '.join(missing)} to be back in the party before carrying "
+                          f"on (up to {cfg.comeback_wait_mins:g} min)")
+                return
+        self._auto_rego = None
+        hp = f"HP {st.hp_pct():.0f}%" + (f", mana {st.ma_pct():.0f}%" if st.max_ma else "")
+        gone = f"; {', '.join(missing)} didn't come back in {cfg.comeback_wait_mins:g} min" if missing else ""
+        who = "the party's back — " if ar["members"] and not missing else ""
+        s.log(f"Escape: rested ({hp}){gone} — {who}carrying on by itself, as if Rego was pressed")
+        try:
+            bot.rego()
+        except Exception as ex:
+            s.log(f"Escape: Rego failed ({ex})")
 
     def hangup(self, reason: str, manual: bool = False):
         cfg = self.cfg

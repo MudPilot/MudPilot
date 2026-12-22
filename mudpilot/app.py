@@ -8342,7 +8342,7 @@ Good to know
             self._run_trip = None                       # you changed Combat yourself meanwhile: that stands
             b.run_pin = False
             return
-        busy = bool(b.walking or getattr(b, "_planning", False))
+        busy = bool(b.walking or getattr(b, "_planning", False) or getattr(self, "_pick_waiting", False))
         rt["seen_walk"] = rt["seen_walk"] or busy
         gu = getattr(b, "_goto_by_user", None)
         if (gu and gu[1] > rt["t"] + 0.5 and tuple(gu[0]) != rt["key"]) or getattr(b, "loop", False):
@@ -8377,22 +8377,27 @@ Good to know
             return
         bgplan.plan(self.s, lambda _a: fn(), done, after=after)
 
-    def plan_route(self, fn, where=""):
+    def plan_route(self, fn, where="", _seq=None):
         """Work a route out without freezing the window (Dan, 2026-10-30: Goto went white — 'Not Responding' —
         for 15 s while it thought): 'Calculating route — one moment please…' until it's done."""
         from . import bgplan
-        if getattr(self.s.bot, "_planning", False) and getattr(self.s.bot, "_pilot_plan", False):
-            self.root.after(100, lambda: self.plan_route(fn, where))   # (the walk's own re-plan: yours after it)
-            return
         b_ = self.s.bot
-        if getattr(b_, "_planning", False) and getattr(b_, "_stop_seq", 0) != getattr(b_, "_plan_seq", -1):
-            # (review 12-06) the plan being worked out was dropped (a loop picked while Rego's Go to was planning —
-            # user_walk): it won't go, so yours goes when it's done — unless you Stop meanwhile
+        if _seq is not None:
+            self._pick_waiting = False
+            if getattr(b_, "_stop_seq", 0) != _seq:
+                return                         # (a Stop, a loop or a newer pick of yours meanwhile: this one's off)
+        if getattr(b_, "_planning", False):
+            # (#61, 12-20 → Dan 12-21) a route already being worked out — the bot's own (Rego, a comeback, an errand,
+            # the walk's re-plan) or an older pick of yours: yours wins. That plan is dropped (it never sets off —
+            # goto()'s stop checks, goto_bg's fin) and yours goes the moment it's done. Before: 'Still working out
+            # the last route — one moment' and your pick was lost. A newer pick drops this one the same way
+            if _seq is None or getattr(b_, "_stop_seq", 0) == getattr(b_, "_plan_seq", -1):
+                b_.drop_parked()               # (and on a retry: a plan the bot started while yours waited)
+            if _seq is None:
+                self.add_log("Your Go to goes as soon as the route being worked out is done")
             seq0 = getattr(b_, "_stop_seq", 0)
-            self.root.after(100, lambda: getattr(b_, "_stop_seq", 0) == seq0 and self.plan_route(fn, where))
-            return
-        if getattr(self.s.bot, "_planning", False):
-            self.add_log("Still working out the last route — one moment")
+            self._pick_waiting = True          # (_run_trip_watch: the Run trip isn't over in the gap)
+            self.root.after(100, lambda: self.plan_route(fn, where, _seq=seq0))
             return
         if getattr(self.s.settings, "hands_off", False):
             # your own Go to (the Goto button / dialog, the path's or loop's start): you're saying 'go'

@@ -2,6 +2,35 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.305
+- **Party trips for a rope and grapple (or anything else every walker needs):** when you have to buy one yourself, the party
+  is asked first and theirs is bought on the same shopping trip. It used to walk to the shop for yours, walk back,
+  then ask the party and go back to the shop again.
+- **Taken out of the party on purpose:** when the leader uninvites a member (typed, or the Party pane's Drop), the
+  member's MudPilot no longer answers with @comeback. The leader's MudPilot tells it first; with a MegaMUD or older
+  leader, a leader still standing in the room after a fresh look isn't asked to come back.
+- **Party:** the leader stays with a member who drops to the ground (bleeding) until they're back up, heals them and
+  invites them back if the game dropped them from the party; a member who falls out of the party without a message is
+  now noticed and fetched.
+- **Go to:** a Go to you pick while another route is still being worked out is no longer dropped with "one moment":
+  yours replaces it and goes as soon as the planner is free; the newest pick wins.
+- **Escape:** after a low-HP sys goto escape, MudPilot rests up and carries on by itself (as if Rego was pressed) once
+  the party is back in, or the comeback wait time has run out; your own Stop, a typed move or a hang-up still leaves it
+  stopped.
+- **Traps:** a known trap that would take you under your low-HP escape line even at full HP is now gone round when
+  there's another way; otherwise the walk stops before it and says so (Rego walks in anyway).
+- **Traps:** a trap's own hit in a room with no monsters no longer sets off the low-HP escape or hang-up; it still
+  escapes if a monster shows up or HP keeps falling.
+- **Goto list:** gang house entrances and their Main Road shops from an imported Rooms.md now show on stock-map boards
+  (the map has those rooms with no name, so they never matched).
+- **Errands:** two items that each need the other on the way (a raft and a crab claw) no longer swap places back and
+  forth; after the first swap the errand walks as planned.
+- **@sys on / @sys off:** switches the low-HP 'sys goto' escape from chat — off means hang up and come back instead (the
+  party clears the room, you rejoin). Said in the room it sets everyone there, you included: '@sys off' before a boss
+  run, '@sys on' after.
+- **All characters window + phone page:** new "To level" and "Time" columns — exp still needed for the next level
+  (or "train N" when you can already train) and how long at the current exp/hr. Same numbers as @exp.
+
 ## 0.8.304
 - **Combat off never stands and takes hits:** if something keeps hitting you and the walk isn't getting you out of
   the room (waiting on the party, a hold), MudPilot fights back.
