@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.308
+- **A hidden exit that's the only way no longer stops the walk after 20 searches:** a low-Intelligence character
+  missed it 20 times, the log said "…the only way — staying with it", and then the Go to (and a boss hunt) stopped
+  anyway. It now searches another round of 20 first, and only stops if that finds nothing too.
+- **Find never takes the long way round.** Find (Bosses tab, Goto, '@find') moves one room at a time, looking
+  into each room first. When the step it wanted had no direct way (a hidden exit not found yet, a one-way exit),
+  the walk planned the long way round instead (341 rooms once), through rooms it had never looked into. Now a step
+  like that isn't walked: Find marks it off and carries on searching from the other side.
+
 ## 0.8.307
 - **A monster a party member kills while you're not in the fight comes off the room list:** "The dark cultist
   collapses without a sound" gave no exp line (you weren't fighting yet), so your next attack named the dead one —

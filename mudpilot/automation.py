@@ -14242,7 +14242,7 @@ class Automation:
                             return True
                     self.send("")
                     return True
-                if sw["tries"] >= self.SEARCH_MAX:
+                if sw["tries"] >= self.SEARCH_MAX * (2 if sw.get("again") else 1):
                     self._search_wait = None
                     n = sw["tries"]
                     if sw.get("helped"):
@@ -14250,7 +14250,16 @@ class Automation:
                         # day, so the next Go to doesn't climb up to it again
                         self.s.note_unfindable(here, d)
                     who = " (the party searched too)" if sw.get("helped") else ""
+                    self._only_way_hit = None
                     if self.route_around(here, d, f"Searched {DIR_WORDS.get(d, d)} {n} times and found nothing{who}"):
+                        return True
+                    if self._only_way_hit == (here, d) and not sw.get("again"):
+                        # (report 12-22, a half-ogre: "…the only way — staying with it" then stopped at once, twice on
+                        #  a boss hunt; Rego walked straight through. It's the only way: search another round first)
+                        self._only_way_hit = None
+                        self._search_wait = dict(sw, again=True, t=time.time(), none=False, tries=n + 1)
+                        self.status = f"Searching {DIR_WORDS.get(d, d)} (try {n + 1}) — it's the only way"
+                        self.send(cmds[0])
                         return True
                     self.stop(f"Stopped: searched {DIR_WORDS.get(d, d)} {n} times, no exit")
                     return True
@@ -14794,6 +14803,7 @@ class Automation:
                 w.forget_routes()
                 self.log(f"…but the {DIR_WORDS.get(d, d).lower()} exit is the only way to {dest[0]}/{dest[1]} — "
                          "staying with it")
+                self._only_way_hit = (here, d)       # (the hidden-exit search keeps searching on this)
                 self.route_note = None
                 return False
             if self.goto(dest, then=then, _retry=True):

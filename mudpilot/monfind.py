@@ -319,7 +319,8 @@ class MonsterFind:
                 continue
             for e in ri.exits.values():
                 to = tuple(e.to) if e.to else None
-                if to and to not in prev and to in r["seen"] and to not in bad and self._usable(cur, e):
+                if to and to not in prev and to in r["seen"] and to not in bad and self._usable(cur, e) and \
+                        (cur, to) not in (r.get("one_way") or ()):
                     prev[to] = cur
                     q.append(to)
         return None
@@ -340,11 +341,51 @@ class MonsterFind:
     def _walk(self, dest):
         b = self.s.bot
         from . import bgplan
+        dest = tuple(dest)
+        frm = tuple(self.s.state.room) if self.s.state.room else None
+
+        def check(res, err):
+            # (Dan 12-22: "it's not looking before it walks" — a step back into 15/478 from 15/477 is one-way there,
+            #  so the Go to planned 341 rooms round, through rooms never looked into, maybe the boss's.) Find only
+            #  ever takes one room at a time: anything longer is stopped and that room struck off as a step
+            r = self.run
+            p = getattr(b, "path", None)
+            n = len(getattr(p, "steps", None) or []) if b.walking else 0
+            if n > 1 and r is not None and getattr(b, "_goto_target", dest) in (dest, None):
+                b.stop(f"Stopped: Find takes one room at a time — {self._name(dest)} is {n} steps away from here")
+                if frm:
+                    r.setdefault("one_way", set()).add((frm, dest))
+                else:
+                    r.setdefault("failed", {})[dest] = 3
+                r["step"] = None
+                self._say(("far", frm, dest), f"Find {r['name']}: no one-step way from {self._name(frm)} into "
+                                              f"{self._name(dest)} — not going the long way round", every=60)
+        def job(_a):
+            try:
+                lvl = b.route_level()
+            except Exception:
+                lvl = None
+            way = self.s.world.route(frm, dest, level=lvl) if frm else None
+            if way is not None and len(way) > 1:
+                return "far"                       # (check() strikes the step off; nothing is sent)
+            return b.goto(dest)
+
+        def done(res, err):
+            if res == "far":
+                r = self.run
+                if r is not None:
+                    if frm:
+                        r.setdefault("one_way", set()).add((frm, dest))
+                    r["step"] = None
+                    self._say(("far", frm, dest), f"Find {r['name']}: no one-step way from {self._name(frm)} into "
+                                                  f"{self._name(dest)} — not going the long way round", every=60)
+                return
+            check(res, err)
         try:
-            bgplan.plan(self.s, lambda _a: b.goto(tuple(dest)), lambda res, err: None,
-                        after=getattr(self.s, "tk_after", None))
+            bgplan.plan(self.s, job, done, after=getattr(self.s, "tk_after", None))
         except Exception:
             try:
-                b.goto(tuple(dest))
+                b.goto(dest)
+                check(None, None)
             except Exception:
                 pass
