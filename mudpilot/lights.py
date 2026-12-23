@@ -296,6 +296,12 @@ class AutoLight:
             return
         st, me = self.bot.st, (self.s.settings.my_name or "").lower()
         who = next((n for n in (st.party or {}) if n.lower() == m.group(1).lower()), None)
+        if not who:
+            # (Dan, 12-23, Omni: '@party touch crystal' into the pitch-black Black Ice Cavern broke the party; Tommy
+            #  came through but couldn't see Miserable to 'join' — "You don't see that anywhere!" — and nobody lit
+            #  the room, as he was out of the party. 3 hours stood there.) One we're waiting on to rejoin counts too
+            bring = getattr(self.bot, "_bring", None) or {}
+            who = next((n for n in (bring.get("names") or []) if n.lower() == m.group(1).lower()), None)
         if who and who.lower() != me:
             self._asked = (who, time.time())
 
@@ -333,7 +339,7 @@ class AutoLight:
         if self._hold_at and ((not dark and now - self._hold_at > 1) or now - self._hold_at > DARK_HOLD):
             self._hold_at = 0.0
             b.release("dark")
-        if st.in_combat or not st.party:
+        if st.in_combat or not (st.party or self._asked):
             return False
         a, self._asked = self._asked, None
         if a and now - a[1] < 10:
@@ -341,6 +347,8 @@ class AutoLight:
             if (ld and ld.lower() == a[0].lower()) or not ld:
                 if self._light_for(a[0]):
                     return True
+        if not st.party:
+            return False
         r = self._report
         if r and not r["looked"] and now - r["t"] > PARTY_WAIT:
             r["looked"] = True

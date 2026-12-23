@@ -2,6 +2,32 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.310
+- **Disband now cleanly breaks up the party** so you can run off solo: nobody is waited for, fetched or told to
+  come to you, and followers stop asking you to come back, until you invite them again — even when a sys goto
+  had already split the party before you disbanded.
+- **Go to from a room MudPilot can't place:** instead of "walk a room or two and try again", it looks each way out
+  and walks up to 10 rooms itself until it knows where it is — never stepping into a boss, a monster that attacks
+  on sight, a fight that could kill you, or a room with 5 or more monsters. Stop cancels it.
+- **Party tab:** anyone MudPilot is waiting for — resting up, down, or the leader you're waiting to be invited back
+  by — now shows there with the ✕, so you can let them go.
+- **Gang house guardians** (ruby, topaz, amber, emerald, sapphire, amethyst, onyx, silver, gold, diamond) are Friend
+  by default: MudPilot never starts a fight with them. Your own Game Data → Monsters attitude still wins.
+- **Town guards on routes:** a guard that attacked an evil player once is no longer remembered as attacking
+  everyone — routes through town stop warning about guards unless your party has an evil member.
+- **Loose coins in your stash room:** MudPilot hides the amount it actually picked up (it tried to hide the whole
+  pile when there was more than you could carry), then goes back for the rest.
+- **Rejoining in a dark room:** a member who comes through a teleport into a pitch-black room and can't see the
+  leader to join asks for a light, and the leader lights it even though they're out of the party.
+- **Combat button with a non-sneaker in the party:** when a member's race and class both have no stealth (a
+  Half-Ogre Warrior, a Dwarf Priest), the button skips Sneak by and goes between Fight and Combat off, and says once
+  who's stopping it.
+- **Mana flux on boards without 'abil':** MudPilot learns your normal mana tick and reads the flux / nature tap /
+  serenity roll from the first tick after the cast, so the reroll target works there too.
+- **Bottom bar:** what MudPilot's doing now shows in full, right of "rooms to go".
+- **Alerts** keep the character's name in the window title (so the taskbar hover shows who it is), and only a boss
+  you're hunting makes the alert sound.
+
 ## 0.8.309
 - **@name to meet someone:** type @<name> (e.g. @baba) in your own command line and MudPilot asks that player @where,
   then starts a Go to their room. Needs their MudPilot (or MegaMUD) to let you @where them. A MegaMUD answer is only

@@ -60,7 +60,9 @@ b._looted_seq = -1
 b._loot_wait = None
 b.loot()
 check(f"another loop's stash room: gold in plain sight is hidden again, not carried off ({sent})",
-      "get 300 gold crowns" in sent and "hide 300 gold crowns" in sent)
+      "get 300 gold crowns" in sent)
+x.note_line("You picked up 300 gold crowns")
+check(f"…and hidden once picked up ({sent})", "hide 300 gold crowns" in sent)
 g.candidates = [(3, 30)]
 g.view_seq += 1
 sent.clear(); b._looted_seq = -1; b._loot_wait = None; b.loot()

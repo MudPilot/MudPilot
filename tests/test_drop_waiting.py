@@ -32,6 +32,19 @@ s.remote.holds["Buddy"] = time.time()
 check("an @wait counts as waiting", "Buddy" in b.waiting_names())
 b.drop_member("Buddy")
 check("…Drop lets go of it", "Buddy" not in b.waiting_names())
+# (Dan, 12-23) the rest-up wait, a downed member and a follower's rejoin show too, and Drop lets go
+b.x.waiting_on = ["Dimebag"]
+check(f"waiting for Dimebag to rest up is listed ({b.waiting_names()})", "Dimebag" in b.waiting_names())
+b.drop_member("Dimebag")
+check("…Drop: not waited for, and not again till he's back up", not b.x.waiting_on and "Dimebag" in b.x._waited_out)
+b._downed = {"tank": {"name": "Tank", "t": time.time(), "room": None, "inv": 0}}
+check("a downed member is listed", "Tank" in b.waiting_names())
+b.drop_member("Tank")
+check("…Drop lets go of them", not b._downed)
+s._rejoin = {"leader": "Mayhem", "t": time.time(), "asked": 0, "tries": 0, "joined": False}
+check("a follower waiting to be invited back lists its leader", "Mayhem" in b.waiting_names())
+b.drop_member("Mayhem")
+check("…Drop stops the rejoin", not s._rejoin)
 s.send("invite rage")
 check("invite again: wanted again", not s.comeback.is_dismissed("Rage"))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

@@ -67,5 +67,33 @@ r.remote._asked_invite = True
 r.send("invite Miserable", from_bot=True)
 r.remote._asked_invite = False
 check(f"…but an @invite Dan asks for goes straight through ({rwire})", "invite Miserable" in rwire)
+
+# ---- (Dan, 12-23 Omni) a sys goto had already split the party, then the disband: still told, and let go of
+m, mcfg, mwire = make("Miserable")
+m.state.party = {"Miserable": {}}
+m.comeback._last_members = ["Miserable", "Tommy", "Dimebag"]
+m.comeback.teleport = {"t": time.time(), "what": "sys goto lost", "from": (1, 1), "seq": 0, "members": ["Tommy", "Dimebag"],
+                       "gone": {"Tommy"}, "told": {}, "invited": {}, "said": set(), "landed": None}
+m.comeback.missing["Tommy"] = {"t": time.time(), "why": "left behind"}
+m.partysync.peers = {"Tommy": {}, "Dimebag": {}}
+m.bot.x._own_party = True
+m.send("disband")
+check(f"split by a sys goto, then disband: both told ({mwire})",
+      "/Tommy @mpsync disband" in mwire and "/Dimebag @mpsync disband" in mwire)
+check("…and let go of: no teleport regroup, nobody missing, both dismissed",
+      not m.comeback.teleport and not m.comeback.missing and m.comeback.is_dismissed("Tommy")
+      and m.comeback.is_dismissed("Dimebag") and not m.bot.waiting_names())
+mwire.clear()
+m.remote.c_comeback("Tommy", "1 2189") if hasattr(m.remote, "c_comeback") else None
+check(f"…Tommy's @comeback afterwards isn't walked to ({m.comeback.fetch})", not m.comeback.fetch)
+m.send("invite Tommy")
+check("inviting Tommy again: wanted again", not m.comeback.is_dismissed("Tommy"))
+# the follower side: its rejoin ask and left-behind stop
+t_, tcfg, twire = make("Tommy")
+t_._rejoin = {"leader": "Miserable", "t": time.time(), "asked": 0, "tries": 0, "joined": False}
+t_.bot.x._left_behind = "Miserable isn't here — left behind"
+t_.partysync.command("Miserable", "disband")
+check("follower told: rejoin ask stopped, not left behind, leader let go",
+      not t_._rejoin and not t_.bot.x._left_behind and t_.comeback.is_dismissed("Miserable"))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

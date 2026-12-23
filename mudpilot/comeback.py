@@ -49,7 +49,7 @@ class Comeback:
         t = self.dismissed.get((name or "").lower())
         return bool(t) and time.time() - t < self.DISMISS_SECS
 
-    def dismiss(self, name, why=None):
+    def dismiss(self, name, why=None, quiet=False):
         key = (name or "").lower()
         if not key:
             return
@@ -71,11 +71,51 @@ class Comeback:
             if b.walking and b.path and b.path.title.startswith("Go to "):
                 b.stop(f"Not fetching {name} — {why or 'you uninvited them'}")
             self._finish()
+        if quiet:
+            return
         self.s.log(f"Comeback: {f'{name} {why}' if why else f'you uninvited {name}'} — not waiting for them or going "
                    f"to get them")
 
     def undismiss(self, name):
         self.dismissed.pop((name or "").lower(), None)
+
+    def recent_members(self) -> set:
+        """Lower-case names of everyone who's been with us lately: the party now, the last party seen, whoever a
+        teleport / portal / break left behind and whoever we're waiting for or going after."""
+        out = set(self.s.state.party or {}) | set(self._last_members or []) | set(self.missing)
+        out |= set((getattr(self, "teleport", None) or {}).get("members", []) or [])
+        out |= set(getattr(self, "queued", None) or [])
+        if (self.fetch or {}).get("name"):
+            out.add(self.fetch["name"])
+        try:
+            out |= set(self.s.bot.waiting_names())
+        except Exception:
+            pass
+        me = (self.cfg.my_name or "").lower()
+        return {n.lower() for n in out if n and n.lower() != me}
+
+    def solo(self):
+        """You disbanded on purpose (Dan, 12-23: "need a better way to cleanly break up the party so i can run off
+        solo"): every member is let go — nobody waited for, fetched, brought through or told to come to us, and their
+        @comeback is ignored — until you invite them again or they follow you."""
+        names = sorted(self.recent_members())
+        self.teleport = None
+        b = self.s.bot
+        b._bring = None
+        jw = getattr(self.s, "_join_watch", None)
+        if jw:
+            jw.clear()
+        x = getattr(b, "x", None)
+        if x is not None:
+            x.waiting_on, x._wait_since = [], 0.0
+        if getattr(b, "_downed", None):
+            b._downed.clear()
+        for n in names:
+            self.dismiss(n, "disbanded", quiet=True)     # (one line for the lot, below)
+        self._last_members = []
+        if names:
+            self.s.log(f"Going solo: not waiting for, fetching or regrouping with {', '.join(names)} until you invite "
+                       f"them again")
 
     def note_typed(self, cmd):
         """You typed 'invite X': they're wanted again (whoever 'X' turns out to be — a prefix, as the game takes)."""
@@ -384,6 +424,7 @@ class Comeback:
             self._party_move_broke = True             # (the crossing broke the party: a 'now following' after it ends it)
         mf = FOLLOWING_RE.match(t)
         if mf:
+            self.undismiss(mf.group(1))               # (a follower let its leader go on a disband: following again)
             self._note_joined(mf.group(1))
             if getattr(self, "_party_move_left", None) == self._self_left and self._self_left > time.time() - 10 \
                     and getattr(self, "_party_move_broke", False):

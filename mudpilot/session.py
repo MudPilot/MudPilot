@@ -253,7 +253,7 @@ class Session:
         self.on_clear = lambda: None
         self.on_sent = lambda cmd, from_bot: None
         self.on_settings_changed = lambda: None
-        self.on_alert = lambda msg: None
+        self.on_alert = lambda msg, ding=False: None
         self.on_no_route = lambda msg: None       # the app pops this up (goto / loop couldn't find a way)
         self.on_paths_changed = lambda: None
         self.on_banner = lambda text, kind: None   # big notice on the MUD screen (connected / disconnected)
@@ -791,6 +791,10 @@ class Session:
                      "regroups straight away (type invite / join yourself to)")
             try:
                 self.partysync.tell_disband()
+            except Exception:
+                pass
+            try:
+                self.comeback.solo()       # (Dan, 12-23) nobody's waited for, fetched or told to come to us
             except Exception:
                 pass
         mun_ = re.match(r"^\s*uninvite\s+(\w+)", cmd or "", re.I)
@@ -1979,6 +1983,24 @@ class Session:
             self._rejoin = None
             self.log(f"{ld} didn't take me back in {self.REJOIN_GIVE_UP // 60} minutes — giving up")
             return
+        if ld.lower() not in here and v is not None and v.name == "(dark)" and \
+                now - getattr(self, "_connected_at", now) > 6 and not getattr(self.settings, "hands_off", False):
+            # (Dan, 12-23, Omni: '@party touch crystal' into the pitch-black Black Ice Cavern. Tommy came through with
+            #  the rest, but 'join Miserable' got "You don't see that anywhere!" — you can't join who you can't see —
+            #  and the dark room's empty list read as "Miserable isn't here". The leader re-invited for 3 min, then
+            #  stopped; 3 hours stood there.) Can't see: ask the leader to light the room (lights.py answers an
+            #  '@dark' from one it's waiting on), look again a few seconds on; the @invite below takes it from there
+            da = rj.get("dark_asked", 0)
+            if now - da >= 30:
+                rj["dark_asked"], rj["dark_looked"] = now, False
+                self.send(f"/{ld} @dark", from_bot=True)
+                if not rj.get("dark_said"):
+                    rj["dark_said"] = True
+                    self.log(f"Can't see here — {ld} may be in this room, but you can't join who you can't see; "
+                             f"asked them for a light (@dark)")
+            elif now - da > 5 and not rj.get("dark_looked"):
+                rj["dark_looked"] = True
+                self.send("l", from_bot=True)
         if ld.lower() not in here:
             # an invite only works in the same room (Buddy, dead in the temple, asked Revolution every 15 s from a map
             # away, 2026-10-30). Ask them to come here, once a minute — a follower never goes looking for its leader

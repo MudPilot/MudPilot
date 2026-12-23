@@ -69,7 +69,23 @@ st.stash_room = "1/1"; s.state.set_room((1, 1)); st.stash_looted = True
 feed("[HP=600/MA=300]:Town Gates", "You notice 17 gold crowns, a mithril longsword here.", "Obvious exits: north, south")
 s.state.set_room((1, 1)); sent.clear(); s.bot._looted_seq = -1; s.bot.loot()
 check(f"hidden stash: crowns lying in plain sight are picked up and hidden ({sent})",
-      "get 17 gold crowns" in sent and "hide 17 gold crowns" in sent and "get mithril longsword" not in sent)
+      "get 17 gold crowns" in sent and "get mithril longsword" not in sent)
+feed("You picked up 17 gold crowns")
+check(f"…then hides what it picked up ({sent})", "hide 17 gold crowns" in sent)
+# (Grimor, 12-23) more than you can carry: hide what came up, not the whole pile
+sent.clear(); s.bot._cool.pop("restash_(1, 1)_gold crown", None); s.bot._looted_seq = -1
+feed("[HP=600/MA=300]:Town Gates", "You notice 12076 gold crowns here.", "Obvious exits: north, south")
+s.state.set_room((1, 1)); s.bot._looted_seq = -1; s.bot.loot()
+feed("You picked up 7266 gold crowns")
+check(f"too many to carry: hides the 7266 picked up, not 12076 ({sent})",
+      "hide 7266 gold crowns" in sent and "hide 12076 gold crowns" not in sent)
+sent.clear()
+feed("[HP=600/MA=300]:Town Gates", "You notice 4810 gold crowns here.", "Obvious exits: north, south")
+s.state.set_room((1, 1)); s.bot._looted_seq = -1; s.bot.loot()
+check(f"…and goes back for the rest straight away ({sent})", "get 4810 gold crowns" in sent)
+feed("You picked up 4810 gold crowns")
+check(f"…hiding those too ({sent})", "hide 4810 gold crowns" in sent)
+sent.clear()
 sent.clear(); s.bot._looted_seq = -1; s.bot.loot()
 check(f"…not again every look ({sent})", not any(c.startswith("get") for c in sent))
 st.stash_hide = False; s.bot._cool.pop("restash_(1, 1)_gold crown", None)

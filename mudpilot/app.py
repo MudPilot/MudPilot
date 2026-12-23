@@ -2103,7 +2103,20 @@ class App:
             best = getattr(st, "stealth_max", st.stealth or 0)
             if best != cfg.known_stealth and (best > cfg.known_stealth or cfg.known_stealth <= 0):
                 cfg.known_stealth = best
-        return cfg.known_stealth == -999 or cfg.known_stealth > 0
+        if not (cfg.known_stealth == -999 or cfg.known_stealth > 0):
+            return False
+        try:
+            loud = self.s.bot.party_non_sneaker()
+        except Exception:
+            loud = None
+        if loud:
+            # (Dan, 12-23: a party member whose race and class have no stealth — Sneak by is skipped on the button)
+            if getattr(self, "_non_sneaker_said", None) != loud:
+                self._non_sneaker_said = loud
+                self.add_log(f"Combat: no Sneak by on the button — {loud}'s race and class can't sneak")
+            return False
+        self._non_sneaker_said = None
+        return True
 
     def combat_cycle(self):
         if self.can_sneak():
@@ -5212,7 +5225,7 @@ Good to know
         self._boss_hit_mons = []
         self.boss_add.trace_add("write", lambda *_: self._boss_search())
         self.s.bosses.on_change = lambda: self.root.after(0, self.refresh_bosses)
-        self.s.on_alert = lambda msg: self.root.after(0, self._alert, msg)
+        self.s.on_alert = lambda msg, ding=False: self.root.after(0, self._alert, msg, ding)
         self.s.ask_hide = lambda q: messagebox.askyesno("Hide here?", q, parent=self.root)   # (Session._hide_unsure)
         self.s.on_route_warn = lambda msg, secs: self.root.after(0, self._route_warn, msg, secs)
         self.s.on_no_route = lambda msg: self.root.after(0, lambda: messagebox.showinfo(
@@ -5224,13 +5237,17 @@ Good to know
         self.refresh_bosses()
         return f
 
-    def _alert(self, msg):
-        self.root.bell()
+    def _alert(self, msg, ding=False):
+        if ding:
+            self.root.bell()          # (Dan, 12-23: "scrap the ding too unless its something im hunting")
         self.add_log("⚑ " + msg)
         if msg.startswith("Hung up") and getattr(self, "_pvp_last", None):
             self._pvp_last.configure(text=f"Last hang-up: {time.strftime('%H:%M:%S')} — {msg[9:]}")
         try:
-            self._alert_title = f"{msg} — MudPilot"
+            # (Dan, 12-23: "when i hover mudpilots i need to always be able to see the character" — the taskbar
+            #  preview showed only the alert)
+            cfg_ = self.s.settings
+            self._alert_title = f"{cfg_.my_name or cfg_.profile} — {msg} — MudPilot"
             self.root.title(self._alert_title)
             self.root.after(15000, self._clear_alert_title)
         except tk.TclError:
@@ -6636,7 +6653,10 @@ Good to know
                             "over time wear off / tick on it (learned from when spells wear off)")
         Tip(self.sb_sroundbar, "Next spell round (3 s; blesses/curses/heals tick on it)")
         self.root.after(200, self._round_tick)
-        sf_, self.sb_state = cell(26)
+        # (Dan, 12-23: "put the messages in the bottom bar to the right of rooms to go... There's room there" — it
+        #  was cut at 26 letters: "Moving on — waiting for th") the mode cell first, then what MudPilot's doing, full
+        _f, self.sb_mode = cell(None)
+        sf_, self.sb_state = cell(None)
         # ⏩ skip the rest (Dan, 12-08: in the bottom bar where it says 'Resting to full', not on the toolbar) —
         # shown only while resting
         self.sb_skip = tk.Label(sf_, text="⏩ skip", background="#1f5a7a", foreground="#ffffff",
@@ -6646,7 +6666,6 @@ Good to know
                           "Works even under the rest lines (Rest below HP / MA %): it says so in the log and won't sit\n"
                           "back down for that same reason until the next fight ends or a minute passes.\n"
                           "Switching Rest off and back on also skips, but only over the rest lines.")
-        _f, self.sb_mode = cell(None)
         _f, self.sb_mana = cell(7, "e", side="right")
         self.sb_busy_f, self.sb_busy = cell(None, "e", side="right")
         self.sb_busy_bar = ttk.Progressbar(self.sb_busy_f, length=140, maximum=100, style="MA.Horizontal.TProgressbar")
@@ -6724,7 +6743,7 @@ Good to know
         elif not s.telnet.connected:
             what = "Offline"
         else:
-            what = bot.status.split("(")[0].strip()[:26] or "Idle"
+            what = bot.status.split("(")[0].strip()[:90] or "Idle"
         _setw(self.sb_state, text=what)
         if st.resting and cfg.auto_rest:
             if not self.sb_skip.winfo_ismapped():

@@ -444,15 +444,17 @@ class PartySync:
         disbanded", took it for the party breaking and sent @comeback. Sent ahead of the disband, so it lands first.
         A party broken by a portal, a room spell or a trap sends nothing: those still get @comeback."""
         s = self.s
-        if not getattr(s.settings, "party_sync", True) or not s.state.party:
+        if not getattr(s.settings, "party_sync", True):
             return
-        try:
-            if not s.comeback.leading():
-                return
-        except Exception:
+        # (Dan, 12-23 Omni: "if i sys out to go do something solo it wants to bring everybody, even if i disband then
+        #  sys out" — the sys goto had already broken the party, so this told nobody and Tommy asked '@comeback' every
+        #  minute.) Everyone who was with us lately counts, in the party now or not; never while following someone
+        if s.state.party and not s.comeback.leading():
             return
-        party = {n.lower() for n in self.members()}
-        for n in [n for n in self.peers if n.lower() in party]:
+        if (s.my_leader() or "").lower() not in ("", (s.settings.my_name or "").lower()):
+            return
+        names = s.comeback.recent_members()
+        for n in [n for n in self.peers if n.lower() in names]:
             s.send(f"/{n} @mpsync disband", from_bot=True)
 
     def tell_uninvited(self, frag):
@@ -579,6 +581,17 @@ class PartySync:
                 s.comeback._self_left = max(s.comeback._self_left, s._party_hold_until - 10)
             except Exception:
                 pass
+            # (Dan, 12-23) and stop everything aimed at them: the rejoin ask, a walk to them, "left behind"
+            rj = getattr(s, "_rejoin", None)
+            if rj and (rj.get("leader") or "").lower() == sender.lower():
+                s._rejoin = None
+            try:
+                s.comeback.dismiss(sender, "disbanded the party on purpose")
+            except Exception:
+                pass
+            x = getattr(s.bot, "x", None)
+            if x is not None:
+                x._left_behind, x._behind_since, x._behind_waited = None, 0, None
             s.log(f"Party sync: {sender} disbanded on purpose — no @comeback, and no automatic regrouping for "
                   f"{PARTY_HOLD_SECS // 60} minutes")
             return None

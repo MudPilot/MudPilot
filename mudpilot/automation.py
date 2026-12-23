@@ -99,6 +99,11 @@ class Automation:
         from . import config as _cfgmod
         self.regen = RegenClock(os.path.join(_cfgmod.DATA_DIR, "regen_clock.json")
                                 if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # the server's mana beat
+        from .fluxroll import FluxRoll
+        self.fluxroll = FluxRoll(self, os.path.join(_cfgmod.DATA_DIR, "flux_ticks.json")
+                                 if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # stock: roll from the tick
+        from .feelout import FeelOut
+        self.feelout = FeelOut(self)  # (Dan, 12-23) a Go to that can't tell where it is walks a room or two first
         self._swap = None            # "rest" / "med" while pre-rest gear is on (post commands still owed)
         self._swap_rested = False    # the game confirmed we were resting after the swap
         self._await_seq = None
@@ -1981,6 +1986,43 @@ class Automation:
         aligns = ((self.s.world.char or {}).get("party_aligns") or []) if self.st.party else []
         return any(x in (a or "").lower() for a in aligns for x in self.EVIL_ALIGNS)
 
+    ABIL_RACE_STEALTH, ABIL_CLASS_STEALTH = 102, 103
+
+    def _stealth_kind(self, table, name):
+        """True / False: the MME class or race (by name) gives stealth; None when the name isn't known."""
+        nm = (name or "").replace("-", " ").strip().lower()
+        if not nm:
+            return None
+        want = self.ABIL_RACE_STEALTH if table == "races" else self.ABIL_CLASS_STEALTH
+        for r in (getattr(self.s.world, table, None) or {}).values():
+            if (r.get("Name") or "").replace("-", " ").strip().lower() == nm:
+                return any(int(r.get(f"Abil-{i}") or 0) == want for i in range(20))
+        return None
+
+    def party_non_sneaker(self):
+        """Dan, 12-23: "if theres 1 person in the party a race and class that doesn't have any stealth combat should
+        just go straight to off and skip sneakby". A member (not you) whose class and race both lack stealth (MME
+        ClassStealth / RaceStealth), from Game Data → Players or their MudPilot's 'cls': their name, else None.
+        Unknown class or race counts as able to sneak."""
+        st = self.st
+        me = (self.cfg.my_name or "").split(" ")[0].lower()
+        if not st.party:
+            return None
+        try:
+            synced = self.s.partysync.info()
+        except Exception:
+            synced = {}
+        players = getattr(self.s, "players", None)
+        for n in st.party:
+            if n.lower() == me:
+                continue
+            p = (players.get(n, create=False) if players is not None else None) or {}
+            cls_ = p.get("class") or next((v.get("cls") for k, v in synced.items() if k.lower() == n.lower()), "")
+            c_ok, r_ok = self._stealth_kind("classes", cls_), self._stealth_kind("races", p.get("race"))
+            if c_ok is False and r_ok is False:
+                return n
+        return None
+
     TOWN_WORDS = ("street", "intersection of", "corner of", "town square", "park", "plaza", "town gates", "alley")
 
     def _town_rooms(self) -> frozenset:
@@ -3190,6 +3232,15 @@ class Automation:
         rc = getattr(self.s, "remote", None)
         for n in (getattr(rc, "holds", None) or {}):
             out.setdefault(n, "@wait")
+        # (Dan, 12-23: "if mudpilot thinks its waiting on another player it should display in the party tab, where i
+        #  can click the x to forget him" — the rest-up wait, a downed member and a follower's rejoin weren't listed)
+        for n in (getattr(self.x, "waiting_on", None) or []):
+            out.setdefault(n, "to rest up")
+        for r in (getattr(self, "_downed", None) or {}).values():
+            out.setdefault(r["name"], "down — staying with them")
+        rj = getattr(self.s, "_rejoin", None) or {}
+        if rj.get("leader") and not rj.get("joined"):
+            out.setdefault(rj["leader"], "to invite you back")
         me = (self.cfg.my_name or "").lower()
         return {n: w for n, w in out.items() if n and n.lower() != me}
 
@@ -3211,6 +3262,18 @@ class Automation:
             if d:
                 for n in [n for n in d if n.lower() == key]:
                     d.pop(n, None)
+        x = self.x
+        wo = [n for n in (getattr(x, "waiting_on", None) or []) if n.lower() == key]
+        if wo:
+            x._waited_out = set(getattr(x, "_waited_out", set()) or ()) | set(wo)   # not again till they're back up
+            x.waiting_on = [n for n in x.waiting_on if n.lower() != key]
+            if not x.waiting_on:
+                x._wait_since = 0.0
+        (getattr(self, "_downed", None) or {}).pop(key, None)
+        rj = getattr(self.s, "_rejoin", None)
+        if rj and (rj.get("leader") or "").lower() == key:
+            self.s._rejoin = None
+            self.log(f"Not waiting for {name} to invite you back any more")
         if any(n.lower() == key for n in (self.st.party or {})):
             self._dropping = True                    # (you meant it: their MudPilot is told first — session.send)
             try:
@@ -3354,6 +3417,12 @@ class Automation:
             self.no_route_msg = ("MudPilot isn't sure which room you're in — " +
                                  ("walk a room or two (so it can tell which look-alike this is) and try again."
                                   if many else "press Enter (look) and try again."))
+            if not isinstance(target, (set, frozenset)):
+                try:
+                    if self.feelout.start(target, then, ask):
+                        return True               # (Dan, 12-23) it walks a room or two itself, peeking first
+                except Exception:
+                    pass
             self.log("Can't route: current room unknown — looked and still can't tell. " +
                      ("Walk a room or two, then Go to again." if many else "Press Enter, then Go to again."))
             return False
@@ -4228,6 +4297,9 @@ class Automation:
         return True
 
     def stop(self, why="Stopped"):
+        fo_ = getattr(self, "feelout", None)
+        if fo_ is not None and fo_.active and not str(why).startswith("Stopped: Go to"):
+            fo_.stop()
         mg = getattr(self.s, "multigoto", None)
         if mg is not None:
             mg.note_stop(why)                        # (your Stop ends a Multi Go to too)
@@ -4604,6 +4676,12 @@ class Automation:
                 self.rego()
             else:
                 self._rego_retry = None
+        if self.feelout.active:
+            try:
+                if not st.in_combat and not st.resting:
+                    self.feelout.tick(now)    # (the rest of the tick runs as usual: fights, heals, loot)
+            except Exception as e_:
+                self.feelout.stop(f"Finding out where we are stopped: {e_}")
         gr = getattr(self, "_goto_retry", None)
         if gr and self.walking:
             self._goto_retry = None             # a walk started meanwhile: that one wins
@@ -4711,6 +4789,10 @@ class Automation:
         if self.regen.feed(st.resting, st.hp, st.max_hp, st.ma, st.max_ma,
                            healed_recently=now - self._cool.get("heal", 0) < 6, now=now) and st.resting:
             self._ticks_this_rest = getattr(self, "_ticks_this_rest", 0) + 1
+        try:
+            self.fluxroll.feed(now)
+        except Exception:
+            pass
 
         # keep the room display fresh
         def _answered(t_):
@@ -6187,7 +6269,7 @@ class Automation:
                     rest_ = low[low.index(sl) + len(sl):].split()
                     if '"' not in low and not NPC_REPLY_RE.search(low) and \
                             not (rest_ and rest_[0] in self.FRIENDLY_VERBS):
-                        self._learn_aggressive(shown, _rec)
+                        self._learn_aggressive(shown, _rec, victim=mate)
             return
         if not re.search(r"\byou\b.*(?:damage|!)|attacks you|at you", low):
             return
@@ -6238,7 +6320,29 @@ class Automation:
     def is_aggressive(self, rec, shown="") -> bool:
         """Learned: this monster has attacked us / the party unprovoked."""
         nm = ((rec or {}).get("name") or shown or "").lower()
-        return bool(nm) and nm in self._aggr_names()
+        if not (nm and nm in self._aggr_names()):
+            return False
+        # (Dan, 12-23: "guards are non hostile unless evil" — the elite guardsman was learned on 12-22 when it cleaved
+        #  an evil member of another player's party, and Town Square then read as a dangerous lair for Tommy.) A good
+        #  monster goes only for evil characters: attacks on sight only when this party has one — or when it went for
+        #  one of us who isn't (learned since: a {"t", "victim"} entry; the old bare-time ones can't tell)
+        if self._good_rec(rec) and not self._party_evil() and not isinstance(self._aggr_names()[nm], dict):
+            return False
+        return True
+
+    def _good_rec(self, rec) -> bool:
+        return bool(rec) and rec.get("align") is not None and int(rec.get("align") or 0) in self.GOOD_ALIGNS
+
+    def _evil_name(self, name) -> bool | None:
+        """Game Data → Players' alignment for a character: True evil, False not, None not known."""
+        try:
+            p = self.s.players.get(name, create=False)
+        except Exception:
+            p = None
+        a = ((p or {}).get("alignment") or "").lower()
+        if not a:
+            return None
+        return any(x in a for x in self.EVIL_ALIGNS)
 
     def _note_provoke(self, text):
         """We or a party member went for a monster here ('You swing at …', 'Grimor moves to attack …', an area
@@ -6272,16 +6376,22 @@ class Automation:
         now, room = time.time(), self.st.room
         return any(now - pv.get((k, room), 0) < self.PROVOKE_SECS for k in (sl, "*"))
 
-    def _learn_aggressive(self, shown, rec):
+    def _learn_aggressive(self, shown, rec, victim=None):
         """shown swung at us / a party member: if none of us went for it first, it attacks on sight."""
         sl = shown.lower()
         if self._provoked(sl) or self._quest_npc(rec):
             return
+        good = self._good_rec(rec)
+        if good:
+            # (Dan, 12-23) a guard / good monster goes for evil characters: on an evil member — or one we don't know
+            # the alignment of — that's them, not the monster. On us or a member known not to be evil: it's real
+            if (self._me_evil() if victim is None else self._evil_name(victim) is not False):
+                return
         nm = ((rec or {}).get("name") or shown).lower()
         d = self._aggr_names()
-        if nm in d:
+        if nm in d and not (good and not isinstance(d[nm], dict)):
             return
-        d[nm] = int(time.time())
+        d[nm] = {"t": int(time.time()), "victim": victim or "me"} if good else int(time.time())
         try:
             import json
             from . import jsonfile             # (atomic: a crash mid-write lost the list — 12-20)
@@ -8557,6 +8667,8 @@ class Automation:
         if self._buff_off.get(key):
             return True, "wore off"
         ab = str(b.get("ability") or "").strip()
+        if ab and (b.get("source") or "spells") == "spells" and self.fluxroll.applies(b):
+            return self.fluxroll.status(b, want, op, now)   # stock: no Spell effects row — read the mana tick
         if ab:
             src = b.get("source") or "spells"
             checked = self._checked_at(b)
@@ -10358,8 +10470,11 @@ class Automation:
                 # stash doesn't show — coins you can see here are a monster's drop or a stash someone's search
                 # turned up: pick them up and hide them with the rest (Dan: "pickup cash on the floor in the stash
                 # room and stash that also")
+                # (Grimor, 12-23: 12076 silver nobles — "You picked up 7266", then 'hide 12076' → "You don't have
+                #  12076 silver nobles to hide!" and he walked off carrying 7266.) Hide what the game says we picked up
+                #  (extras: PICKUP_RE → _restash); what didn't fit is picked up after, a pile at a time
                 wants.append(cfg.get_cash_cmd.format(qty=qty, item=name))
-                wants.append(cfg.stash_hide_cmd.format(qty=qty, item=name))
+                self._restash = {"room": st.room, "name": name.lower(), "t": time.time(), "qty": int(qty or 0)}
                 self.log(f"Stash room: {qty} {name} lying in plain sight — picking up and hiding with the stash")
                 continue
             if in_stash and (ck in (cfg.stash_coins or []) or (not ck and self.x.is_stash_item(name))):

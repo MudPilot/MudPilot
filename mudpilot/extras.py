@@ -500,6 +500,16 @@ class Extras:
         mp_ = re.match(r"^You (?:picked up|took) (?:an? |the |some |\d+ )?(.+?)\.?$", t, re.I)
         if mp_ and not coin_kind_(mp_.group(1)):
             self.looted.add(mp_.group(1).strip().lower())
+        rs = getattr(self.b, "_restash", None)
+        mr_ = PICKUP_RE.match(t) if rs else None
+        if mr_ and time.time() - rs["t"] < 20 and mr_.group(2).strip().lower() == rs["name"]:
+            # the stash room's loose coins (automation: 'lying in plain sight'): hide just what came up
+            self.b._restash = None
+            if int(mr_.group(1)) > 0:
+                self.send(cfg.stash_hide_cmd.format(qty=mr_.group(1), item=mr_.group(2).strip()))
+                if int(mr_.group(1)) < rs.get("qty", 0):
+                    self.b._cool.pop(f"restash_{rs['room']}_{coin_kind_(rs['name'])}", None)   # the rest: next look
+            return
         if PICKUP_RE.match(t) and cfg.share_cash and st.party:
             m = PICKUP_RE.match(t)
             # ('You picked up 0 gold crown' — too heavy — isn't a pickup: no 'share 0 gold crown'. Hunt 12-20 loot)

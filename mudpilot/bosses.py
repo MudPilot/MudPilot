@@ -458,6 +458,9 @@ class BossTracker:
             if regen and now >= r["dead_since"] + regen:
                 r["announced"] = r["dead_since"]
                 self.s.log(f"Boss timer: {mon['name']} should be back up")
-                self.s.on_alert(f"{mon['name']} should be back up")
+                try:
+                    self.s.on_alert(f"{mon['name']} should be back up", ding=bool(r.get("hunt")))
+                except TypeError:
+                    self.s.on_alert(f"{mon['name']} should be back up")      # (an older one-argument hook)
                 self.save()
                 self.on_change()
