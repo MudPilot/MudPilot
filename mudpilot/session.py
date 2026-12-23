@@ -178,6 +178,8 @@ class Session:
         self.lair_camp = LairCamp(self)          # Camp lairs: off until you start it (0.8.201, lair_camp.py)
         from .monfind import MonsterFind
         self.monfind = MonsterFind(self)         # @find <monster>: search an area, look before each step, stop outside
+        from .meet import Meet
+        self.meet = Meet(self)                   # '@baba' typed yourself: @where Baba, Go to his room
         from .hangupitems import HangupItems
         self.hangup_items = HangupItems(self)    # pick up what a penalised hang-up dropped (0.8.201, hangupitems.py)
         from .watchdog import Watchdog
@@ -185,6 +187,7 @@ class Session:
         from .control import ControlBox
         self.control = ControlBox(self)
         self.state.on_event.append(lambda kind, data: kind == "death" and self.bot.on_death())
+        self.state.on_event.append(lambda kind, data: kind == "sys_combat" and self.bot.sys_out(data))
         from .combatclock import CombatClock
         self.clock = CombatClock(os.path.join(config.DATA_DIR, "round_clock.json")
                                  if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # tests: no saved beat
@@ -1294,6 +1297,10 @@ class Session:
             self.log(f"Multi Go to stopped ({ex})")
         self.lair_camp.tick()
         try:
+            self.meet.tick()
+        except Exception:
+            self.meet.asked = None
+        try:
             self.monfind.tick()
         except Exception as ex:
             self.monfind.run = None
@@ -1395,6 +1402,12 @@ class Session:
         self._await_reply_since = None
         if hasattr(self, "hangup_items"):
             self.hangup_items.note_drop()            # HP / fight as the line went (before in_combat is cleared)
+        # (12-22: Dimebag hung up at -54 HP and came back in the temple — the game never printed a death line, so
+        #  no 'Died at …' and @death didn't know the room. Remember where we went down; Bot.tick checks on return)
+        st_ = self.state
+        if (st_.max_hp or 0) > 0 and st_.hp is not None and st_.hp <= 0 and not st_.dead and self._entered:
+            self._dropped_down = (getattr(self.bot, "_last_room", None) or st_.room,
+                                  list(getattr(self.bot, "_last_mobs", None) or []), time.time())
         self.state.in_combat = False
         bot = self.bot
         # who we were following: a follower's own dropped line never asked its leader back (bug hunt 11-29, deaths 1:
@@ -1708,6 +1721,7 @@ class Session:
         pdata = getattr(getattr(self, "players", None), "data", None) or {}
         pinfo = [pdata.get(n.lower()) or {} for n in st.party if n.lower() != me]
         w.danger_fn = self.bot.danger_room if int(getattr(cfg, "route_danger_pct", 60) or 0) > 0 else None
+        w.danger_dark_fn = self.bot.danger_dark
         pf = getattr(self.bot, "partyflags", None)
         w.char = {"class": num(w.classes, st.char_class or cfg.char_class),
                   "race": num(w.races, st.race or cfg.char_race),
@@ -1731,6 +1745,13 @@ class Session:
                                    for m in pinfo] if leading else [],
                   # (who those are, in the same order: a refusal names the member a gate stops — partyA D4, partyB P5)
                   "party_names": [str(n).split()[0] for n in st.party if n.lower() != me] if leading else []}
+        # (Dan 12-22: an evil character in the party — Silvermere's streets cost extra, so Go to keeps to the sewers
+        #  and the slums where that's not much further; the guards there go for them)
+        try:
+            w.evil_town = self.bot._town_rooms() if (self.bot._party_evil() and
+                                                     int(getattr(cfg, "route_danger_pct", 60) or 0) > 0) else None
+        except Exception:
+            w.evil_town = None
         # 0.8.190 (Dan): traps weighed by the weakest member's HP down to the hang-up line, locked doors by the
         # party's best picker / basher, guarded portals only with Combat on, the idol teleport only when every
         # follower is known to carry one

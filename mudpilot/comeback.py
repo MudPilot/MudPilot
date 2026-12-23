@@ -888,7 +888,11 @@ class Comeback:
         if getattr(self.s.bot.x, "_following", None) or self._uninvited_by(leader):
             return                                   # (back in a party / told it was meant)
         if fresh and self._here(leader) and not self._went_out(leader, t0 - 2):
-            self.s.log(f"Comeback: {leader} took me out of the party right here — not asking them to come back")
+            if time.time() - (getattr(self.s.state, "_sys_sent", 0) or 0) < 30:
+                # a sys goto always ends the follow; the leader invites everyone back once we've all landed
+                self.s.log(f"Comeback: the sys goto ended following {leader} — they'll invite me back here")
+            else:
+                self.s.log(f"Comeback: {leader} took me out of the party right here — not asking them to come back")
             return
         room = self.s.state.room
         if room:

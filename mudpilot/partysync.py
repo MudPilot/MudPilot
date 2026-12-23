@@ -282,6 +282,8 @@ class PartySync:
             s.log(f"Party: {sender} is running the loop '{title or '?'}'" +
                   (f" — stashing in {stash[0]}/{stash[1]} with them" if stash else " (no stash room set)"))
 
+    SNEAKBY_SETTLE_SECS = 1.5
+
     def _tell_sneakby(self, peers):
         """Leading in Sneak by (Dan, 2026-12-04): tell the MudPilot followers, so they don't attack what we're
         sneaking past — only when a sneak breaks ('You notice X sneak…'), they're hit, or the leader fights. Sent
@@ -294,6 +296,14 @@ class PartySync:
         except Exception:
             leading = False
         on = bool(leading and s.settings.sneak_by and s.settings.auto_combat)
+        # (Dan, 12-22: cycling the Combat button Fight → Sneak by → Combat off told every follower 'sneakby on' then
+        #  'off' in 0.1 s — six tells on top of a fight, and the board said "slow down". Tell once it's held 1.5 s)
+        now = time.time()
+        want = getattr(self, "_sb_want", None)
+        if not want or want[0] != on:
+            self._sb_want = want = (on, now)
+        if now - want[1] < self.SNEAKBY_SETTLE_SECS:
+            return
         for n in peers:
             if self._told_sb.get(n.lower(), False) != on:
                 if on or n.lower() in self._told_sb:

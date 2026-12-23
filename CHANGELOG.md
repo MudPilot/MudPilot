@@ -2,6 +2,33 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.309
+- **@name to meet someone:** type @<name> (e.g. @baba) in your own command line and MudPilot asks that player @where,
+  then starts a Go to their room. Needs their MudPilot (or MegaMUD) to let you @where them. A MegaMUD answer is only
+  used when the room name and exits fit one room, or one room in your Rooms.md; otherwise it says so and stays put.
+  Party members can be shortened (@bab); anyone else needs the full name.
+- **Go to with an evil character (Outlaw or worse) in the party:** Silvermere's streets cost extra, so it takes the
+  sewers / slums when they're not much further (temple to Lava Fields: 16 street rooms down to 6 for ~14 more steps),
+  and town guards count as monsters that fight. Good parties route as before.
+- **Danger detours:** dark rooms you can't see in no longer count as "dangerous lairs" toward how far round a Go to
+  may go (seven dark sewer rooms allowed a 91-room detour).
+- **Attack last on a laggy board:** it no longer re-sends the attack for each party member who joins before the game
+  has even taken yours (one join after another fired 5 attacks in 0.2 s and the game said "slow down"). Yours already
+  lands after theirs.
+- **Combat button:** cycling it (Fight, Sneak by, Combat off) no longer tells every follower "sneak by on" and then
+  "off" a moment later. Followers hear once the setting has stayed put for 1.5 s.
+- **sys goto in a fight:** on "You may not be in autocombat when you do that." MudPilot breaks off and sends the sys
+  goto again at once, and doesn't re-engage while it goes.
+- **Deaths:** hanging up while mortally wounded and coming back in somewhere else (the temple) now counts as a death
+  in the room you went down in, so you get "Died at <room>" and @death knows where. The game prints no death line.
+- **Toggle doors (the slum Warehouse Office switch to the trap door up):** the room command isn't sent when the door
+  already shows open. It used to shut it again, so Go tos through the slums kept getting stuck at the warehouse.
+- **Go to:** no rest during the 10 s dangerous-route hold (it sat down at full HP and logged "waiting on the party");
+  the rest skip button also walks on past that hold.
+- **Party boat check:** @have asks only about a log raft, not skiffs or canoes.
+- **Log:** after a party sys goto, followers no longer log that the leader took them out of the party (the game ends
+  every follow on a teleport and the leader invites everyone back).
+
 ## 0.8.308
 - **A hidden exit that's the only way no longer stops the walk after 20 searches:** a low-Intelligence character
   missed it 20 times, the log said "…the only way — staying with it", and then the Go to (and a boss hunt) stopped

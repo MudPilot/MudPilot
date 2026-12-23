@@ -1961,7 +1961,7 @@ class Automation:
             #  Sheriff Lionheart / guardsmen counted for a priest with 'Also attack good monsters' ticked. Walking
             #  past, a good monster only fights an evil character)
             if int(rec.get("align") or 0) in self.GOOD_ALIGNS and \
-                    (not self._me_evil() or getattr(self, "_good_refused", False)):
+                    (not self._party_evil() or getattr(self, "_good_refused", False)):
                 return False
             return bool(self.hostile(rec))
         except Exception:
@@ -1973,6 +1973,40 @@ class Automation:
         """Your own alignment ('who', or Settings) is Outlaw or worse — town guards and the like go for you."""
         a = (getattr(self.st, "alignment", "") or getattr(self.cfg, "char_alignment", "") or "").lower()
         return any(x in a for x in self.EVIL_ALIGNS)
+
+    def _party_evil(self) -> bool:
+        """You or anyone in the party you lead is Outlaw or worse (Game Data → Players, from 'who')."""
+        if self._me_evil():
+            return True
+        aligns = ((self.s.world.char or {}).get("party_aligns") or []) if self.st.party else []
+        return any(x in (a or "").lower() for a in aligns for x in self.EVIL_ALIGNS)
+
+    TOWN_WORDS = ("street", "intersection of", "corner of", "town square", "park", "plaza", "town gates", "alley")
+
+    def _town_rooms(self) -> frozenset:
+        """Silvermere's streets, squares and alleys: everything joined to Town Square by town-street rooms on map 1
+        (not the slums or the sewers). Worked out once per map."""
+        w = self.s.world
+        tr = getattr(w, "_town_rooms", None)
+        if tr is not None:
+            return tr
+        start = next((k for k, v in w.rooms.items() if k[0] == 1 and v.name == "Town Square"), None)
+        out = set()
+        if start:
+            def town(k):
+                n = (w.rooms[k].name or "").lower()
+                return k[0] == 1 and "slum" not in n and "sewer" not in n and any(x in n for x in self.TOWN_WORDS)
+            out.add(start)
+            todo = [start]
+            while todo:
+                k = todo.pop()
+                for e in w.rooms[k].exits.values():
+                    t = tuple(e.to) if e.to else None
+                    if t and t in w.rooms and t not in out and e.kind == "normal" and town(t):
+                        out.add(t)
+                        todo.append(t)
+        w._town_rooms = frozenset(out)
+        return w._town_rooms
 
     def room_risk(self, room, hp=None):
         """(% of your max HP this room's lair is expected to take, how many, the worst monster's name) for Preview
@@ -2005,7 +2039,8 @@ class Automation:
             known_ = bool(st.known_spells or self.cfg.attack_spells or st.char_class or self.cfg.char_class)
             kc = self._danger_key = (now, (st.level, st.max_hp, st.ac, st.dr, len(st.party or {}), self._weakest_hp(),
                                            self._light_power(), bool(getattr(self, "_dark_ok", False)),
-                                           int(getattr(self.cfg, "route_danger_pct", 60) or 0), known_))
+                                           int(getattr(self.cfg, "route_danger_pct", 60) or 0), known_,
+                                           self._party_evil()))
             self.s.world.danger_key = kc[1]          # (remembered routes are per this, too)
         key = kc[1]
         c = getattr(self, "_danger_cache", None)
@@ -2025,9 +2060,19 @@ class Automation:
                     est, _n, _w = self.lair_danger(room)
                 except Exception:
                     est = 0.0
-                hit = est >= hp * pct / 100 or self.dark_blind(room)
+                lair_ = est >= hp * pct / 100
+                hit = lair_ or self.dark_blind(room)
+                if hit and not lair_:
+                    c[1][("dark", room)] = True      # (dark only: not a lair — danger_dark)
             c[1][room] = hit
         return hit
+
+    def danger_dark(self, room) -> bool:
+        """danger_room said yes only because the room is dark and we can't see in it — not a monster lair: it doesn't
+        buy the route a longer detour (worlddb._danger_lairs; 12-22: seven dark sewer rooms let an evil party's Go to
+        go 91 rooms round)."""
+        c = getattr(self, "_danger_cache", None)
+        return bool(c and c[1].get(("dark", room)))
 
     def _light_power(self) -> int:
         try:
@@ -3256,7 +3301,7 @@ class Automation:
                 self.log(f"Go to {target[0]}/{target[1]} — started by {by.split(' ← ')[0]}")
                 # not yours: no sys goto (tokens.shortcut). A Find or a Multi Go to you started is yours (Dan, 12-22:
                 # "use sys goto's instead of walking if it speeds things up")
-                self._goto_auto = None if by.startswith(("monfind.", "multigoto.")) else tuple(target)
+                self._goto_auto = None if by.startswith(("monfind.", "multigoto.", "meet.")) else tuple(target)
             else:
                 self._goto_auto = None
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
@@ -4592,6 +4637,15 @@ class Automation:
             if self.walking:
                 self.stop("Stopped: character died")
             return
+        dd = getattr(self.s, "_dropped_down", None)
+        if dd and st.room and st.view is not None and (st.view.t or 0) > dd[2]:
+            self.s._dropped_down = None              # first fresh look since we hung up mortally wounded
+            if dd[0] and tuple(st.room) != tuple(dd[0]) and time.time() - dd[2] < 4 * 3600:
+                self._last_room, self._last_mobs = tuple(dd[0]), dd[1]
+                self.log("Hung up mortally wounded and came back in somewhere else — that was a death")
+                st.deaths += 1
+                st._event("death")
+                return
         if st.room:
             prev = getattr(self, "_last_room", None)
             if prev and prev != st.room and getattr(self.s.world, "segments", None):
@@ -6275,6 +6329,8 @@ class Automation:
     def fight(self, mobs):
         st, cfg = self.st, self.cfg
         now_ = time.time()
+        if now_ < getattr(self, "_sys_out_until", 0) and now_ - (getattr(st, "_sys_sent", 0) or 0) < 6:
+            return                                  # a sys goto is going out: no re-engaging in the meantime
         ka = getattr(self, "_kill_at", 0)
         if ka and now_ - ka < 3 and st.view is not None and (st.view.t or 0) < ka:
             # something just died: this monster list is from before — wait for the room to show again rather than
@@ -10676,6 +10732,9 @@ class Automation:
         ma = st.ma_pct() if st.max_ma else 100
         if hp >= 100 and ma >= 100:
             return
+        if "route warning" in (getattr(self, "holds", None) or {}):
+            return                  # (12-22: sat down at HP 100% / mana 97% for the 10 s dangerous-route prompt, logged
+                                    #  as 'waiting on the party', and was still sitting when the walk went on)
         if not self.ready("idle_regen", 6):
             return
         medi = cfg.use_meditate and ma < hp and (cfg.meditate_cmd or "").strip()
@@ -10969,6 +11028,9 @@ class Automation:
                      "off off (toolbar) to carry on")
             self.s.on_alert("Hands off is on — switch it off to carry on")
             return False
+        if not quiet and getattr(self, "_route_warn_until", 0):
+            self.log("⏩ at the dangerous-route warning — walking on now")
+            self.route_warn_answer(True)     # (12-22: six ⏩ clicks did nothing while the 10 s warning held the walk)
         under = self._under_rest_line()
         resting = st.resting or getattr(self, "_rest_begun", False)
         if under and quiet:
@@ -11457,6 +11519,20 @@ class Automation:
         return True
 
     # ---------------------------------------------------------- after a death
+    def sys_out(self, cmd):
+        """'sys goto …' answered "You may not be in autocombat when you do that.": break off and send it again
+        straight away, and don't re-engage while it goes (Dan 12-22: "I have to try to get it in before mudpilot re
+        engages in combat"). Once per sys goto — a second refusal is left alone."""
+        now = time.time()
+        if not cmd or now - getattr(self, "_sys_out_at", 0) < 8:
+            return
+        self._sys_out_at = now
+        self._sys_out_until = now + 6
+        brk = (getattr(self.cfg, "break_cmd", "") or "bre").strip()
+        self.log(f"'{cmd}' refused in combat — breaking off and sending it again")
+        self.send(brk)
+        self.send(cmd)
+
     def on_death(self):
         """Died: stop for good (no Rego, no watchdog restart, no resuming after a reconnect), tell your
         phone where and to what, and — if set — hang up once the death has played out."""
@@ -11633,7 +11709,8 @@ class Automation:
 
     AL_OPENER_SECS = 1.5
     AL_ECHO_SECS = 0.1         # the same join printed twice in one burst; every real engage is answered, several a round too (Dan, 12-09)
-    AL_PER_ROUND = 12          # re-attacks a round at most: only two MudPilots both on attack last ever reach it
+    AL_UNANSWERED_SECS = 4.0   # our attack with no *Combat Engaged* yet: a join seen now came before it (lag) — no re-send
+    AL_PER_ROUND = 12         # re-attacks a round at most: only two MudPilots both on attack last ever reach it
 
     AL_LAST_CALL_SECS = 0.1    # Dan, 12-09: not last? one more try with this much of the round left, no matter what
 
@@ -11737,6 +11814,12 @@ class Automation:
             #  re-sent named a dead monster or bypassed Sneak by / Eco, and fight() then cast again: *Combat Off* /
             #  *Engaged*, a lost round — ~60 a day. fight() picks the next one itself, straight away)
             self._cool["cast"] = 0
+            return
+        if not st.in_combat and (getattr(st, "combat_on_at", 0) or 0) < ac[1] and \
+                now - ac[1] < self.AL_UNANSWERED_SECS:
+            # (Dan, 12-22, walk to Jorah on a laggy board: 'smash thin orc rogue' x5 in 0.2 s — one per "X moves to
+            #  attack" — and *Combat Engaged* for the first came 1.8 s later. Our attack hasn't been taken yet, so the
+            #  game runs it after those joins: we're already last. Re-sends only piled up and the board said "slow down")
             return
         done = getattr(self, "_al_answered", None)
         if not isinstance(done, dict):
@@ -13014,7 +13097,24 @@ class Automation:
             self._last_progress = now
             return
         kd_ = getattr(self, "_key_done", None)
+        rx0_ = self.s.world.room(here) if (here and step.dir) else None
+        dx0_ = rx0_.exits.get(step.dir) if rx0_ else None
+        door_cmds_ = []
+        if dx0_ is not None and dx0_.kind == "door":
+            try:
+                door_cmds_ = [x.strip().lower() for x in dx0_.action_cmds()]
+            except Exception:
+                door_cmds_ = []
+        v0_ = st.view
+        door_open_ = bool(door_cmds_ and v0_ is not None and v0_.exits is not None and step.dir in v0_.exits
+                          and step.dir not in (v0_.closed or set()) and not st.stale_view())
         for c in step.pre:
+            if door_open_ and path_text(c).strip().lower() in door_cmds_:
+                # (report 12-22, Hog: the Warehouse Office switch toggles the trap door — 'open trap door above', then
+                #  'pull switch' shut it and 'u' got "The door is closed!", over and over). The door's open: just go
+                self.log(f"Door {DIR_WORDS.get(step.dir, step.dir)} is already open — not sending '{path_text(c)}'")
+                self._opened = (st.view_seq, step.dir)
+                continue
             ks_ = getattr(self, "_key_skip", None)
             if ((kd_ and kd_[0] == here and kd_[1] == step.dir and now - kd_[2] < 120) or
                     (ks_ and ks_[0] == here and ks_[1] == step.dir and now - ks_[2] < 120)) and \

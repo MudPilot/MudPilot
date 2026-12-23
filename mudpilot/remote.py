@@ -245,7 +245,8 @@ class RemoteControl:
             if channel == "say" and not self._said_to_me(text):
                 return False     # 'Bob says (to Tom) "@stop"' is for Tom - the whole room sees it (a boss timer
                                  # in it still counted, above)
-            if channel == "telepath" and msg.startswith("{") and (self.summon_asked(sender, msg) or
+            if channel == "telepath" and msg.startswith("{") and (self.s.meet.answer(sender, msg) or
+                                                                  self.summon_asked(sender, msg) or
                                                                   self.s.partysync.answer(sender, msg) or
                                                                   self.s.comeback.answer(sender, msg) or
                                                                   self.s.comeback.teleport_note(sender, msg)):

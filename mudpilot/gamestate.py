@@ -529,6 +529,7 @@ class GameState:
             return
         if low.startswith("sys "):
             self._sys_sent = time.time()          # 'sys goto sil': the board teleports us a few seconds later
+            self._sys_cmd = c.strip()
         if low and not low.startswith(("/", "@", "gos ", "tel ", "say ", ".", "par", "i", "st", "stat", "exp")):
             lr = getattr(self, "_last_raw", None)
             learn = c
@@ -1263,6 +1264,9 @@ class GameState:
             self._event("combat", False)
         if REST_ON_RE.search(text):
             self.resting = True
+        if re.search(r"(?:^|\]:\s*)you may not be in autocombat when you do that", text.strip(), re.I) and \
+                time.time() - (getattr(self, "_sys_sent", 0) or 0) < 6 and getattr(self, "_sys_cmd", ""):
+            self._event("sys_combat", self._sys_cmd)   # (Dan 12-22: break and sys out at once, before the round)
         md = DEATH_RE.search(text)
         if md and '"' not in text[:md.start()] and not TALK_ECHO_RE.match(text):
             # (0.8.202: never words inside quotes — someone's speech; nor the echo of something you said)

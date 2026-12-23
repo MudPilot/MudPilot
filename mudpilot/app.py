@@ -6318,6 +6318,9 @@ Good to know
         """'@auto-all on|off' typed in your own command line works on this MudPilot (MegaMUD does it; Dan, 12-14)
         instead of being said out loud in the room. True = handled here."""
         parts = (c or "").strip().split(None, 1)
+        mt = getattr(self.s, "meet", None)
+        if mt is not None and mt.typed(c):
+            return True                          # '@baba': @where Baba, then Go to him (meet.py)
         if not parts or parts[0].lower() != "@auto-all":
             return False
         rem = getattr(self.s, "remote", None)

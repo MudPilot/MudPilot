@@ -1,4 +1,4 @@
-"""sneak_by2 hunt, 2026-12-06: Sneak by end to end with a MudPilot follower. A loop starting switches the leader to
+﻿"""sneak_by2 hunt, 2026-12-06: Sneak by end to end with a MudPilot follower. A loop starting switches the leader to
 Fight (Dan, 12-06) and the follower is told 'sneakby off'. A leader that restarts and isn't sneaking by any more (or
 whose loop turned it off before the follower answered its hi) used to leave the follower holding fire for good: the
 leader only ever says 'off' for an 'on' it remembers sending."""
@@ -8,6 +8,8 @@ sys.path.insert(0, here)
 os.environ["MUDPILOT_NO_RECORD"] = "1"
 from mudpilot import config
 from mudpilot.session import Session
+from mudpilot.partysync import PartySync as _PS
+_PS.SNEAKBY_SETTLE_SECS = 0     # (the 1.5 s settle has its own test: test_lag_attack_spam)
 from mudpilot.megamud_files import path_from_route
 ok = True
 def check(n, c):

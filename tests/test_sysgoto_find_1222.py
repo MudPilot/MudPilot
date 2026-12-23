@@ -50,7 +50,8 @@ check(f"Go to Gnome Village: sys goto kha ({sc and sc[1].get('cmd')}, {len(sc[2]
 b._goto_auto = (6, 549)
 check("…not on an automatic Go to (comeback etc.)", tr.shortcut(here, gnome, walk) is None)
 src = open(os.path.join(HERE, "mudpilot", "automation.py"), encoding="utf-8").read()
-check("a Find / Multi Go to counts as yours", 'by.startswith(("monfind.", "multigoto."))' in src)
+check("a Find / Multi Go to / @name meet counts as yours",
+      'by.startswith(("monfind.", "multigoto.", "meet."))' in src)
 
 # 2. Find by number
 mas = [m for m in w.monsters.values() if (m.get("name") or "").lower() == "master assassin"]

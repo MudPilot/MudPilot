@@ -2960,7 +2960,16 @@ class WorldDB:
         import time as _t
         return g is not None and _t.time() - ok.get(g, 0) < 3 * 3600
 
+    evil_town = None              # Silvermere's streets when an evil character is in the party (session.route_char)
+    TOWN_EXTRA = 3                # …each one costs this many steps more: the sewers / slums when not much further
+
     def _exit_cost(self, ex, cur=None, have=None) -> float:
+        et = self.evil_town
+        if et and ex.to in et:
+            return self._exit_cost0(ex, cur, have) + self.TOWN_EXTRA
+        return self._exit_cost0(ex, cur, have)
+
+    def _exit_cost0(self, ex, cur=None, have=None) -> float:
         # (never less than 1: _route skips a room already reached for one step more than here — planspeed_core)
         if ex.kind == "trap":
             m = self.TRAP_RE.search(ex.etype)
@@ -3157,6 +3166,16 @@ class WorldDB:
         1 step unless it's a chance one), 2 = yes (cost it with _exit_cost)."""
         passable = passable or self.PASSABLE_DEFAULT
         can_use = self.can_use
+        et = self.evil_town
+        if et:
+            # town streets cost extra (_exit_cost): every exit into one is costed, and the search is Python's (the C
+            # one knows plain exits as 1 step — no plain_rules on this function)
+            base = self._use_fn_plain(passable, level, have, avoid, goal)
+            return lambda ex: (2 if ex.to in et else u) if (u := base(ex)) else 0
+        return self._use_fn_plain(passable, level, have, avoid, goal)
+
+    def _use_fn_plain(self, passable, level, have, avoid, goal):
+        can_use = self.can_use
         if "normal" not in passable:
             return lambda ex: 2 if can_use(ex, passable, level, have, avoid, goal) else 0
         rooms = self.rooms
@@ -3344,7 +3363,7 @@ class WorldDB:
             prog = tuple(_progress(self, sg) for sg in segs)   # how far along the pyramid maze we are
         else:
             prog = None
-        return parts + (prog, bool(c.get("party")), getattr(self, "danger_fn", None) is not None,
+        return parts + (prog, bool(self.evil_town), bool(c.get("party")), getattr(self, "danger_fn", None) is not None,
                         getattr(self, "danger_key", None), abil(133) if abil else None, c.get("abil_sig"),
                         c.get("party_abil_sig") or (),
                         tuple(c.get("party_classes") or ()), tuple(c.get("party_races") or ()),
@@ -3544,13 +3563,20 @@ class WorldDB:
         hc = self.__dict__.get("_hc")
         dz = hc.setdefault("_dz", {}) if hc is not None else {}
         n = 0
-        for to in {ex.to for ex in route} - set(goals):
+        dark = getattr(self, "danger_dark_fn", None)
+        for to in {ex.to for ex in route} - set(goals) - set(self.evil_town or ()):
+            # (town streets for an evil party are costed already — TOWN_EXTRA — not a reason for a longer detour)
             v = dz.get(to)
             if v is None:
                 try:
                     v = dz[to] = bool(fn(to))
                 except Exception:
                     v = False
+            if v and dark is not None:
+                try:
+                    v = not dark(to)                 # (dark, not a lair: no extra detour for it)
+                except Exception:
+                    pass
             n += bool(v)
         return n
 

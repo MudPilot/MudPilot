@@ -1,4 +1,4 @@
-"""0.8.227.32 (Dan, 2026-12-04): "I'd like it to tell other mudpilot users we're sneaking by too so they dont attack unless
+﻿"""0.8.227.32 (Dan, 2026-12-04): "I'd like it to tell other mudpilot users we're sneaking by too so they dont attack unless
 the 'notice someone sneaking' into the room (meaning their sneak broke)" — "super ideal for non sneaking classes. It's
 pretty common for a level 40-50 mage to break sneak". The leader tells its MudPilot followers (@mpsync sneakby on/off);
 a follower holds fire unless it's hit, the leader fights, or a party member's sneak broke here (and the room's winnable).
@@ -9,6 +9,8 @@ sys.path.insert(0, here)
 os.environ["MUDPILOT_NO_RECORD"] = "1"
 from mudpilot import config
 from mudpilot.session import Session
+from mudpilot.partysync import PartySync as _PS
+_PS.SNEAKBY_SETTLE_SECS = 0     # (the 1.5 s settle has its own test: test_lag_attack_spam)
 ok = True
 def check(n, c):
     global ok; ok &= bool(c); print(("PASS " if c else "FAIL ") + n)

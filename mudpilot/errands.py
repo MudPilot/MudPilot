@@ -919,7 +919,13 @@ class Errands:
         # said yes, Stop mid-ask, the next Go to refused without asking))
         # ask about everything that would do, not just the one we'd buy: Revolution wears the sunstone wristband
         # and got a waterskin bought for him (Dan, 2026-11-04)
-        asks = list(picks) + sorted({i for c in sets for i in c} - set(picks))
+        # ...except boats (Dan 12-22: "lets just ask for log rafts, nobody really carries or buys skiffs or anything
+        # else for boats") — the one we'd buy is the only boat asked about
+        def _boat(i):
+            return bool(re.search(r"\b(?:raft|skiff|canoe|boat)\b", (w.item_name(i) or "").lower()))
+        asks = list(picks) + sorted({i for c in sets for i in c} - set(picks) - {i for i in
+                                                                                  {j for c in sets for j in c}
+                                                                                  if _boat(i)})
 
         def given(m):
             # handed one by us lately, for every set this walk needs: no need to ask (they may not answer @have)
@@ -959,7 +965,8 @@ class Errands:
         if handed:
             bot.log(f"Party items: {', '.join(handed)} got theirs from us just now — not asking them")
         members = [m for m in members if m not in handed]
-        names = "; ".join(" or ".join(w.item_name(i) for i in [p] + sorted(c - {p})) for p, c in zip(picks, sets))
+        names = "; ".join(" or ".join(w.item_name(i) for i in [p] + sorted(c - {p}) if i == p or not _boat(i))
+                          for p, c in zip(picks, sets))
         for m in members:
             for p in qs[m]:
                 bot.send(f"/{m} @have {w.item_name(p)}")
