@@ -4881,7 +4881,7 @@ class Automation:
 
         if self.maybe_locate():
             return
-        targets_ = self.attackable()
+        targets_ = self._passive_pick(self.attackable())
         if st.in_combat and not targets_ and st.view and st.view.monsters and cfg.break_cmd and \
                 not getattr(self.x, "pvp_target", None) and all(self._unkillable(r) for _s, r in st.view.monsters) \
                 and not getattr(getattr(self, "manual", None), "active", False) \
@@ -6262,7 +6262,7 @@ class Automation:
         if mf is not None and mf.holds_off(rec.get("name")):
             return False                 # @find: located, not fought (it's still fought back if it attacks)
         att = eff(self.cfg, "monster_attitude").get((rec.get("name") or "").lower())
-        if att == "enemy":
+        if att in ("enemy", "passive"):
             return True
         if att in ("neutral", "friend", "run"):
             return False
@@ -6272,6 +6272,27 @@ class Automation:
         if al in self.NEUTRAL_ALIGNS:
             return bool(self.cfg.attack_neutral)   # neutral (wild turkey, shopkeepers…) isn't hostile
         return True
+
+    def _passive(self, shown, rec) -> bool:
+        """Set Passive (Game Data → Monsters): it won't start a fight, and isn't fighting us now."""
+        from .gamerules import eff
+        nm = ((rec or {}).get("name") or shown or "").lower()
+        return eff(self.cfg, "monster_attitude").get(nm) == "passive" and not self._attacked_me(shown)
+
+    def _passive_pick(self, mobs):
+        """Passive monsters (12-24, Dan: the Rhudaur monks, the pyramid's stronghold guards — 'they will attack when
+        provoked, but otherwise are harmless'): one at a time. While anything else is here, or one's already on us,
+        the idle ones wait; resting (or under a rest line) they're left alone and the rest goes on with them in the
+        room. So six monks = kill one, rest, kill the next, not 'six monsters, too many'."""
+        idle = [m for m in mobs if self._passive(*m)]
+        if not idle:
+            return mobs
+        busy = [m for m in mobs if m not in idle]
+        if busy:
+            return busy
+        if self.st.resting or self._under_rest_line():
+            return []
+        return idle[:1]
 
     def _run_from_here(self):
         """The name of a monster in this room whose attitude is Run (Dan 12-14: 'there's a couple monsters that should
@@ -7451,6 +7472,8 @@ class Automation:
             base = (rec.get("name") or shown).lower()
             if any(i in base for i in ign):
                 out.append(shown)
+            elif self._passive(shown, rec):
+                out.append(shown)                    # (an area spell would set every passive one on us)
             elif not (only and any(o in base for o in only)) and not self.hostile(rec) and \
                     not self._attacked_me(shown):
                 out.append(shown)

@@ -158,11 +158,14 @@ class ChatLog:
             return False
         return not re.match(r"^(?:Also here:|Obvious exits:|You |\*)", t)
 
-    def feed(self, text: str):
+    def feed(self, text: str, wrapped=None):
+        """wrapped: the game's own say on it (GameState.continuation) — False = a new message (Paradigm tidies the
+        line first), never the rest of a long chat line. (12-24, Dan: a dragon's breath and a kick landed in the convo
+        box glued to a gangpath; None = can't tell, the time/length guess alone)"""
         t = text.strip()
         op = getattr(self, "_open", None)
         if op is not None:
-            if time.time() - op["t"] <= self.WRAP_SECS and len(op["parts"]) < self.WRAP_LINES and self._continues(t):
+            if wrapped is not False and time.time() - op["t"] <= self.WRAP_SECS and len(op["parts"]) < self.WRAP_LINES and self._continues(t):
                 op["parts"].append(t)
                 op["t"] = time.time()
                 if len(t) < self.WRAP_AT:

@@ -56,7 +56,7 @@ COMMANDS = {
     "@auto-get": "settings", "@auto-sneak": "settings", "@auto-hide": "settings", "@auto-search": "settings",
     "@auto-preattack": "settings", "@auto-listen": "settings", "@attack-last": "settings",
     "@settings": "settings", "@reset": "settings", "@bless": "settings", "@collect": "settings",
-    "@enemy": "settings", "@neutral": "settings", "@friend": "settings", "@order": "settings",
+    "@enemy": "settings", "@neutral": "settings", "@friend": "settings", "@passive": "settings", "@order": "settings",
     "@nuke": "settings", "@pvp": "settings", "@rest": "settings", "@medi": "settings", "@heal": "settings", "@run": "settings",
     "@frontr": "settings", "@midr": "settings", "@backr": "settings",      # (Dan, 12-10) party rank
     "@sys": "settings",              # (Dan, 12-21) low-HP 'sys goto' escape on / off (off = hang up instead)
@@ -111,7 +111,8 @@ HELP = [
     ("settings", "@order <monster>=first|last|normal ★", "Attack order for monsters (Game Data → Monsters → Attack "
      "order), several at once with ';'. Game Data's 'Send to party' sends yours", "/Tommy @order nanati sorceress=first"),
     ("settings", "@enemy <monster> ★", "Attack this monster even if it isn't hostile (Game Data → Monsters → "
-     "Attitude). '@neutral' / '@friend <monster>' leave it alone; 'off <monster>' back to default",
+     "Attitude). '@neutral' / '@friend <monster>' leave it alone; '@passive <monster>' = one at a time, resting "
+     "with them here (only fight if provoked); 'off <monster>' back to default",
      "/Evolution @enemy amazon shaman"),
     ("inventory", "@stash here ★", "This room is its real stash room, coins and all: for the loop it's walking "
      "(Paths tab), else its default one (Loot tab)", "/Revolution @stash here"),
@@ -1225,6 +1226,8 @@ class RemoteControl:
         cfg.save()
         self.s.log(f"Remote: {s} set {name} to " + ("default (MME's alignment)" if off else att))
         return f"{name}: " + ("back to default" if off else att + (" - I'll attack it" if att == "enemy" else
+                                                                   " - one at a time, resting with them here"
+                                                                   if att == "passive" else
                                                                    " - I leave it alone unless it attacks"))
 
     def c_enemy(self, s, a):
@@ -1235,6 +1238,9 @@ class RemoteControl:
 
     def c_friend(self, s, a):
         return self._attitude(s, a, "friend")
+
+    def c_passive(self, s, a):
+        return self._attitude(s, a, "passive")
 
     ORDER_WORDS = {"first": "first", "1st": "first", "last": "last", "normal": None, "default": None, "off": None,
                    "none": None}
@@ -2404,6 +2410,13 @@ class RemoteControl:
             if b.rego():
                 return f"carrying on to {where}"
             return f"can't carry on to {where}: {self.stuck_why() or 'no route'}"
+        if (a or "").strip().lower() == "auto":
+            # (Dan 12-24, Omni: "every time i train" — a member back from a train / relog sends '@rego auto' by itself.
+            #  With nothing interrupted (you'd walked to the trainer and stopped there) it restarted the old loop and
+            #  took the party off before the others had trained. An automatic one only carries on with what was
+            #  interrupted; the old loop is yours to restart — or a person's @rego)
+            self.s.log(f"{s} is back (automatic @rego) — nothing was interrupted, so staying here")
+            return "nothing interrupted — staying here (Rego when you're ready)"
         if not b.last_path:
             self.s.log(f"{s} sent @rego — nothing to carry on with")
             return "nothing to resume"

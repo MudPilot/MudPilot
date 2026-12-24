@@ -504,6 +504,8 @@ class GameData(ttk.Frame):
         menu.add_command(label="Neutral — leave it alone unless it attacks", command=lambda: set_att("neutral"))
         menu.add_command(label="Friend — never start a fight with it", command=lambda: set_att("friend"))
         menu.add_command(label="Run — leave the room when it's there", command=lambda: set_att("run"))
+        menu.add_command(label="Passive — kill them one at a time, rest with them here (only fight if provoked)",
+                         command=lambda: set_att("passive"))
         menu.add_command(label="Default (MME's alignment)", command=lambda: set_att(None))
         menu.add_separator()
         menu.add_command(label="Attack first — before the others in the room", command=lambda: set_order("first"))
@@ -523,7 +525,7 @@ class GameData(ttk.Frame):
         att_bar.pack(fill="x", before=drops)
         ttk.Label(att_bar, text="Attitude:").pack(side="left")
         for lbl, att in (("Enemy", "enemy"), ("Neutral", "neutral"), ("Friend", "friend"), ("Run", "run"),
-                         ("Default", None)):
+                         ("Passive", "passive"), ("Default", None)):
             ttk.Button(att_bar, text=lbl, command=lambda a=att: set_att(a)).pack(side="left", padx=(4, 0))
         ttk.Label(att_bar, text="  (right-click works too · '@enemy <name>' remotely)",
                   style="Muted.TLabel").pack(side="left")

@@ -978,6 +978,11 @@ class Session:
             # typed or automatic: once the game says who it really was ("invite re" → Revolution),
             # tell them to @join — by their full name, so a short name can't hit the wrong player
             self._invite_pending = time.time()
+            # (12-24, Omni after a train: two invites in the same second, one '@join' — the second member stood at
+            #  '[Invited]'. Count them: each 'You have invited X' gets its own @join)
+            self._invites_out = getattr(self, "_invites_out", 0) + 1 if time.time() - getattr(
+                self, "_invite_pending_t0", 0) < 15 else 1
+            self._invite_pending_t0 = time.time()
 
     def _sits(self, cmd) -> bool:
         """Your rest / meditate command — sitting down breaks a sneak as casting does (2026-12-06 rest_heal hunt: a
@@ -2224,7 +2229,10 @@ class Session:
                 jw.pop(mf.group(1), None)
         mi = re.match(r"^You have invited (\w+) to (?:follow you|join)", text.strip())
         if mi and time.time() - getattr(self, "_invite_pending", 0) < 15:
-            self._invite_pending = 0
+            n_ = getattr(self, "_invites_out", 1) - 1
+            self._invites_out = max(0, n_)
+            if n_ <= 0:
+                self._invite_pending = 0
             jc = (self.settings.invite_join_cmd or "").strip()
             fa = (getattr(self, "_followed_at", {}) or {}).get(mi.group(1).lower(), 0)
             if jc and time.time() - fa > 10:
@@ -2263,7 +2271,7 @@ class Session:
         self.gearwatch.feed_line(text)
         self.itemcharges.feed_line(text)
         self.responses.feed_line(text)
-        self.chat.feed(text)
+        self.chat.feed(text, getattr(self.state, "continuation", None))
         self.remote.feed_line(text)
         ip = getattr(self, "_idle_part", None)
         from .gamestate import leading_prompts

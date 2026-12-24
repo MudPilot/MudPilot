@@ -26,4 +26,12 @@ time.sleep(1.0); c.flush_stale()
 check("nothing behind it: goes out after a moment", c.entries[-1][2] == "Ann")
 c.feed("Ann gossips: short")
 check("short gossip: straight away", c.entries[-1][3] == "short")
+# 12-24 (Dan): the game's next message glued onto a wrapped gangpath — 'The big baby red dragon breathes…'. A line
+# the game marks as a new message (wrapped=False) is never the rest of it
+c.feed("Miserable gangpaths: adding passive as an option, it'll be ready in 20 minutes", False)
+c.feed("The big baby red dragon breathes dragonfire on Tommy for 52 damage! Tommy kicks big", False)
+check(f"a new game message isn't glued on ({c.entries[-1][3]!r})", c.entries[-1][3].endswith("20 minutes"))
+c.feed("Miserable gangpaths: kinda suprised i havent done that already.  Clearly i havent", False)
+c.feed("scripted rhudaur or pyramid yet", True)
+check(f"a real wrapped piece still joins ({c.entries[-1][3]!r})", c.entries[-1][3].endswith("pyramid yet"))
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

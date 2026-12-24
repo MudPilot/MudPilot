@@ -64,6 +64,9 @@ class GearWatch:
             return None
         goal = G.GOALS.get(cfg.gear_goal) or "ac"
         slot = G.WORN_SLOT.get(int(g.get("Worn") or 0))
+        if slot == "Off-Hand" and self._two_handed():
+            return None                                       # (12-24, Omni: a wrist guard 'for the empty off-hand' with
+                                                              #  an icehammer (Two handed) in hand — it can't go on)
         worn = G.worn_items(w, self.s.state.carrying)
         here = [v for k, v in worn.items() if k.split(" ")[0] == slot]
         if any(v is g for v in here):
@@ -76,6 +79,19 @@ class GearWatch:
         if gain < float(cfg.gear_min_gain or 0.1):
             return None
         return g, slot, gain, cur
+
+    def _two_handed(self) -> bool:
+        """Is what you wield two-handed (its slot says so, or MME's item record does)?"""
+        from .gamestate import worn_list, WIELD_SLOTS
+        for n, slot in worn_list(self.s.state.carrying or ""):
+            sl = slot.lower()
+            if sl not in WIELD_SLOTS:
+                continue
+            if "two" in sl or "both" in sl:
+                return True
+            g = self._gear_by_name().get(n.strip().lower())
+            return bool(g and int(g.get("WeaponType") or 0) in (1, 3))   # (MME: 1 / 3 = two-handed)
+        return False
 
     def fighter(self) -> G.Fighter:
         w, st, cfg = self.s.world, self.s.state, self.s.settings

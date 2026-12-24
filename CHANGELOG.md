@@ -2,6 +2,24 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.312
+**New: Passive monsters** (Game Data → Monsters → Attitude → Passive, or `@passive <monster>` remotely)
+- For monsters that only fight when provoked: MudPilot kills them one at a time, never uses an area spell on them
+  (that would set them all on you), and rests with the others still standing in the room. Anything hostile in the
+  room is fought first; one that's already on you is fought whatever your HP.
+
+**Party**
+- After you train (or a member relogs), a member's automatic @rego no longer restarts your old loop when nothing was
+  interrupted — the party stays where you took it. Your own Rego / @rego still does.
+- Inviting two members at once: each gets its @join (the second used to be left at '[Invited]').
+
+**Window**
+- Conversations box: game lines (a monster's breath, a kick) no longer get stuck onto the end of a long gossip or
+  gangpath that wrapped onto two lines.
+
+**Gear**
+- "Upgrade here" no longer suggests an off-hand item while you wield a two-handed weapon.
+
 ## 0.8.311
 **New: quests on their own — Quest guide → ▶ Run it**
 - Pick a quest in Window → Quest guide and press **▶ Run it**. MudPilot walks the quest's steps from MME by itself:
