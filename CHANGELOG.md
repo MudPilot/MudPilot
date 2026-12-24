@@ -2,6 +2,88 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.311
+**New: quests on their own — Quest guide → ▶ Run it**
+- Pick a quest in Window → Quest guide and press **▶ Run it**. MudPilot walks the quest's steps from MME by itself:
+  goes to each one, talks / asks, types the room command, or waits for the monster and kills it. After each step it
+  reads your quest flags (`abil`) to check it worked, tries a step up to 3 times, then stops and says why.
+- **Whole party** (on by default): the party's MudPilots share their quest flags, and the lowest one picks the step.
+  You say or do it, and each member who still needs that step is sent `@do` with the same command. A kill counts
+  for everyone in the room. Members who are past a step are left out of it.
+- **Items each person needs** (a gleaming shard, for example): members are asked `@have`. Anyone without one gets
+  yours handed over, and MudPilot fetches another for itself. With no spare it gets one more (shop, NPC, or hunting
+  whatever drops it), and repeats until everyone has one. It asks again after each trip, so one a member looted
+  themselves counts.
+- **Stop here**: each step in the guide has a *stop here* link. The run stops before that step, for the parts you'd
+  rather do yourself. **■ Stop** (or your Stop button) ends it at any time.
+- Steps MME doesn't know: it stops there and asks you to do that part by hand, then Run it again.
+
+**Getting around**
+- **Lost in a room that looks like many others** (a street of identical rooms, a fall from a rooftop jump): where the
+  board has `sys map`, MudPilot reads it to tell which room this is (tried once per board and remembered). Otherwise
+  it looks each way out and walks safe rooms itself — up to 40 rooms — until it knows where it is, then carries on
+  with the same Go to instead of stopping. If every way out looks deadly it waits for things to move and looks again.
+- **Solo Go tos keep off chance jumps** (rooftop leaps and the like) when there's a sensible way round.
+- **Go to never swims:** a way that crosses water with no raft in the pack gets a raft first, or doesn't go and says
+  why. A sys goto that lands you on the wrong side of a river with no raft is passed over (or used if you carry one).
+- **Party Go tos through a mine-pass gate** no longer walk a long way round it when everyone has a pass — it was
+  read like water nobody had a raft for, and could send the party through far more dangerous tunnels.
+- **Hidden exits:** low-Intelligence characters get far more searches before MudPilot goes round (40) or, when it's
+  the only way, stops (120).
+
+**Fighting**
+- **At the run line MudPilot heals once first** and only runs if that didn't lift HP back over it (Settings → Heal &
+  rest: "Heal first", on by default).
+- **Finishing a room with a cheaper area spell:** once a cheaper area spell is sure to kill everything left in the
+  room, it's cast instead of the big one.
+- **Drain heal (a mage's deathtouch) works for lower-level mages:** it drains any monster it out-heals, and may use the
+  mana kept back from attack spells. Settings → Combat now has a box for it (on by default as before), where you can
+  untick it or pick another drain spell.
+- **Attack last by area:** Attack last can count only in some areas, or everywhere except them — so one party member
+  tanks in one area and another everywhere else (Settings → Party).
+- **Monsters marked Friend** (gang house guardians by default): after one goes for a party member, MudPilot no longer
+  attacks it on sight when you walk back into its room later — only while it's swinging at you.
+- **Unnatural darkness (globe of darkness):** MudPilot no longer tries torches, light spells or asks the party for a
+  light — none of them lift it; it waits for it to lift.
+- **Combat button:** a character whose race and class can't sneak goes straight Fight ↔ Combat off, even if an old
+  Stealth reading said otherwise; party members' MudPilots now share their race, so a party with one of them skips
+  Sneak by too.
+
+**Boss hunts**
+- **A ticked boss is always gone for** — hunts no longer skip a boss for being too far away, and use a sys goto when
+  it's quicker.
+- **A hunt that walks into a dark boss room attacks the boss anyway** instead of standing there.
+
+**Gear and items**
+- **Swamp boots and other items that stop a room's damage** go on for those rooms and come off after, with what you
+  had on put back (Settings → Other → Routing, on by default).
+- **Every character picks up a black star key (up to 2)** by default — change it on Game Data → Items.
+
+**Safety and alerts**
+- **After a drop or restart with no lives left**, MudPilot stays put and tells you instead of walking on (Settings →
+  Heal & rest: "Don't carry on by myself under N lives", 1 by default; Rego still carries on).
+- **New phone alert:** a loop earning well under its usual exp/hr (tick it on the Phone alerts page).
+
+**Window and chat**
+- **Your other characters' telepaths:** with several characters on one PC and the same realm, each convo box shows the
+  others' personal telepaths, e.g. "tp to X from Y: …" (Settings → Talk to turn it off; its own filter and colour).
+- **Conversations box:** a long gossip, telepath, gangpath or auction that wraps onto a second or third line now shows
+  in full.
+- **Toolbar:** right-click any switch → Keep off — starting or stopping a loop won't switch it back on.
+- **The game's "You notice your … is missing from your stash!" lines** are hidden now; the log notes each item once an
+  hour. Untick it in Settings → Stash to see them again.
+- **MudPilot windows sitting behind other windows** update their display less often (and catch up the moment you click
+  into them) — less CPU when you run several at once. The bot itself runs at full speed either way.
+
+**Also**
+- **Search each room while following the party leader** no longer floods the game: it waits a moment after
+  walking into a room (so a fight there goes first, and a room with monsters isn't searched), and holds its searches
+  for a few seconds whenever the game says "Why don't you slow down" — the queued search used to delay your attack
+  until the fight was over.
+- **Session stats: the "L.. ready to train" level is right before you type `exp`.** With two or three levels banked
+  and no `exp` line yet, it read the wrong exp table on Paradigm and showed a level too low (and one level fewer to
+  train) until `exp` was typed.
+
 ## 0.8.310
 - **Disband now cleanly breaks up the party** so you can run off solo: nobody is waited for, fetched or told to
   come to you, and followers stop asking you to come back, until you invite them again — even when a sys goto

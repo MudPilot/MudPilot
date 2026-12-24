@@ -79,6 +79,12 @@ DARK_RE = re.compile(r"too dark to see|very dark.*can'?t see|pitch black", re.I)
 # blind, the game answers a move (or Enter) with this instead of the room — the move still happened (Dan,
 # 2026-11-09: blind in the pyramid, 's s e e s s' left the map on the room 'pro' had just set)
 NOT_HERE_RE = re.compile(r"(?:^|\]:)\s*You don't see (.+?) here[.!]", re.I)
+# (Dan, 12-24, from mudengine's notes; Omni 12-23 10:01: "An unnatural darkness surrounds you!" — Miserable cast starlight
+#  three times and Dimebag asked the party '@dark' for 90 s; no light lifts it, only "The unnatural darkness lifts." /
+#  "...dissipates." does. While it's on, can't-see = blind, not a dark room (the light code only acts on '(dark)')
+GLOBE_ON_RE = re.compile(r"\ban unnatural darkness surrounds you\b", re.I)
+GLOBE_OFF_RE = re.compile(r"\bthe unnatural darkness (?:lifts|dissipates|fades)\b", re.I)
+GLOBE_MAX_SECS = 180.0      # no end line seen (relog, missed): it's over by then (MME: 10-30 rounds)
 BLIND_SEE_RE = re.compile(r"(?:^|\]:)\s*you are blind\.\s*$", re.I)
 GATE_REFUSE = (r"do not have enough to cover the toll|alignment prevents you from entering|"
                r"you are too (?:good|evil) to go through|you may not go through this exit|"
@@ -1066,6 +1072,21 @@ class GameState:
                 info["guess"] = True
             return
 
+    def fix_room(self, key) -> bool:
+        """The board told us which room this is another way ('sys map', sysmap.py): as good as a 'pro' answer."""
+        key = tuple(key)
+        if key not in self.world.rooms:
+            return False
+        self._last_raw = None
+        self.located = (key, time.time())
+        self.candidates = [key]
+        self.history.append(key)
+        self.pending.clear()
+        for cb in self.on_located:
+            cb(key)
+        self._emit_room()
+        return True
+
     def _scan_locate(self, text: str) -> bool:
         if time.time() > self.locate_until:
             return False
@@ -1300,9 +1321,16 @@ class GameState:
             hit = next((e for e in peeks if e[1] == dw), peeks[0] if peeks else None)
             if hit is not None:
                 self.pending.remove(hit)
+        if GLOBE_ON_RE.search(text):
+            if not self.globe_on():
+                self._event("globe", True)
+            self.globe_at = time.time()
+        elif GLOBE_OFF_RE.search(text) and getattr(self, "globe_at", 0):
+            self.globe_at = 0.0
+            self._event("globe", False)
         if DARK_RE.search(text):
             self.dark_at = time.time()           # can't see the room: 'pro' says where we are (automation)
-            self._dark_room()
+            self._dark_room("(blind)" if self.globe_on() else "(dark)")
         elif BLIND_SEE_RE.search(text):
             self._dark_room("(blind)")
         if JAIL_RE.search(text):
@@ -1589,6 +1617,11 @@ class GameState:
                 self._event("move_failed", e[1])
                 return
 
+    def globe_on(self) -> bool:
+        """An unnatural darkness (globe of darkness, infernal darkness) is on us: no light helps, it lifts by itself."""
+        t = getattr(self, "globe_at", 0) or 0
+        return bool(t) and time.time() - t < GLOBE_MAX_SECS
+
     def _dark_room(self, label="(dark)"):
         # one answer per command, oldest first: Enter's answer isn't a move's (taking the next move for it put
         # the map a room ahead, then the move's own answer found nothing)
@@ -1731,7 +1764,7 @@ class GameState:
         if name is None and any(DARK_RE.search(t) for _sg, t in joined):
             # "The room is very dark - you can't see anything" + exits: the dark arrival already moved us
             kind = getattr(self, "_dark_kind", "peek")
-            view = RoomView("(dark)", shown, monsters, items, players, time.time())
+            view = RoomView("(blind)" if self.globe_on() else "(dark)", shown, monsters, items, players, time.time())
             if kind == "peek":
                 # (bug hunt 12-06: a peek into a dark room isn't where we are — it replaced our room's view and its
                 # monster list)

@@ -411,10 +411,16 @@ class TokenRouter:
         except Exception:
             avoid = None
         best = None
+        walk_needs = self._unheld_carry(tuple(here), walk, have) if walk else set()
         for num, info in toks:
             to = info["to"]
             rest = [] if to == tuple(target) else w.route(to, tuple(target), level=lvl, have=have, avoid=avoid)
             if rest is None:
+                continue
+            if walk is not None and self._unheld_carry(tuple(to), rest, have) - walk_needs:
+                # (Dan, 12-23: Tank's Multi Go to 9/717 → 9/497 took 'sys goto rhu' — the way on from where it
+                #  lands swims the Silver River, the walking way didn't, and the raft check had only seen the walk:
+                #  25 river rooms with no raft, hung up at 83 HP) a raft the walk doesn't need: walk instead
                 continue
             cost = len(rest) + (SYS_ROOMS if info.get("sys") else TOKEN_ROOMS)
             if walking - cost < save:
@@ -431,6 +437,19 @@ class TokenRouter:
                   + (f"{walking} rooms of walking" if walk is not None else "no walking way at all")
                   + (f" (it costs {info['price']:,} copper)" if info.get("price") else ""))
         return num, info, rest
+
+    def _unheld_carry(self, start, exits, have) -> set:
+        """{frozenset} items a walk of these exits from `start` must carry (a raft for a river) that you don't hold."""
+        w, prev, out = self.a.s.world, start, set()
+        try:
+            for ex in exits or ():
+                for c in w.carry_needs([(prev, ex)]):
+                    if not (set(c) & set(have or ())):
+                        out.add(frozenset(c))
+                prev = ex.to
+        except Exception:
+            return set()
+        return out
 
     def step(self, here, num, info) -> Step:
         w = self.a.s.world

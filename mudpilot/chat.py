@@ -132,8 +132,43 @@ class ChatLog:
     OPEN_QUOTE_RE = re.compile(r'^(?:You say|\w+ says(?: \([^)]+\))?|Broadcast from \w+|\w+ yells|From \w+ \(Yelling\):) "')
     WRAP_LINES = 6
 
+    # (Dan, 12-23: "why does the convo box cut that off? … i dont care if its 3 lines, it should show") a long gossip /
+    # telepath / gangpath / auction wraps with no closing quote to wait for: the lines that come in right behind it
+    # (no prompt, nothing else the game says) are the rest of it
+    OPEN_CHANNELS = ("gossip", "auction", "telepath", "gangpath")
+    WRAP_AT = 60          # a line this long may have wrapped
+    WRAP_SECS = 0.8       # the rest of a wrapped line arrives with it
+
+    def _flush_open(self):
+        op = getattr(self, "_open", None)
+        self._open = None
+        if op:
+            self._add(op["ch"], op["who"], " ".join(op["parts"]))
+
+    def flush_stale(self):
+        """Session.poll: a long chat line with nothing behind it goes out once its moment has passed."""
+        op = getattr(self, "_open", None)
+        if op and time.time() - op["t"] > self.WRAP_SECS:
+            self._flush_open()
+
+    def _continues(self, t) -> bool:
+        if not t or t.startswith("["):
+            return False
+        if any(rx.match(t) for _c, rx in PATTERNS) or self.LOCATION_RE.match(t):
+            return False
+        return not re.match(r"^(?:Also here:|Obvious exits:|You |\*)", t)
+
     def feed(self, text: str):
         t = text.strip()
+        op = getattr(self, "_open", None)
+        if op is not None:
+            if time.time() - op["t"] <= self.WRAP_SECS and len(op["parts"]) < self.WRAP_LINES and self._continues(t):
+                op["parts"].append(t)
+                op["t"] = time.time()
+                if len(t) < self.WRAP_AT:
+                    self._flush_open()
+                return True
+            self._flush_open()
         part = getattr(self, "_partial", None)
         if part is not None:
             if t.startswith("[HP=") or not t or len(part) >= self.WRAP_LINES:
@@ -195,6 +230,8 @@ class ChatLog:
                 self._add("realm", g[0], g[1])
             elif ch == "yell":
                 self._add("yell", g[0] or g[1], g[2])
+            elif ch in self.OPEN_CHANNELS and len(t) >= self.WRAP_AT:
+                self._open = {"ch": ch, "who": g[0], "parts": [g[1]], "t": time.time()}   # (may go on: feed)
             else:
                 self._add(ch, g[0], g[1])
             return True

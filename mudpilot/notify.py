@@ -25,6 +25,7 @@ KINDS = {"hangup": "Hang-ups", "pvp": "Attacked by a player", "death": "Died",
          "drop": "Line dropped / back in", "leader": "Leader gone / left behind", "stuck": "Stuck (watchdog)", "boss": "Boss due back",
          "quest": "A teammate's quest flag went up",
          "upgrade": "Gear upgrade seen (floor, loot or shop)",
+         "slow": "Exp/hr well below this loop's usual",
          }
 SECRET_USER = "ntfy-topic"
 GAP = 30

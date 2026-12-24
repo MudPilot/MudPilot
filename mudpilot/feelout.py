@@ -16,10 +16,14 @@ BACK = {"N": "S", "S": "N", "E": "W", "W": "E", "NE": "SW", "SW": "NE", "NW": "S
 
 
 class FeelOut:
-    MAX_STEPS = 10        # (Dan, 12-23: "if 3 steps isn't enough i dont care if it walks 10")
+    # (Dan, 12-24, Tank lost in the slums again: "I'd like that to be bulletproof, it should be able to just freely
+    #  walk around until it finds a room") — 10 rooms / 4 min → 40 rooms / 15 min, and a room whose every way out
+    #  looks deadly waits for things to move and looks again instead of stopping
+    MAX_STEPS = 40        # (Dan, 12-23: "if 3 steps isn't enough i dont care if it walks 10")
     PEEK_SECS = 4          # a peek the game didn't answer: count that way as unknown
     SETTLE_SECS = 6        # after a step: time for the room display / 'pro' answer
-    GIVE_UP_SECS = 240
+    GIVE_UP_SECS = 900
+    BLOCKED_WAIT = 20      # every way out looks deadly: look again this much later
     CHAOS = 5              # this many monsters in one room: not stepping in, whatever they are
 
     def __init__(self, bot):
@@ -33,7 +37,7 @@ class FeelOut:
         v = st.view
         if getattr(b.cfg, "hands_off", False) or st.in_combat or not v or not self._ways(v):
             return False
-        self.job = {"target": target, "args": (target, then, ask), "t": time.time(), "steps": 0, "phase": "peek",
+        self.job = {"target": target, "args": (target, then, ask), "t": time.time(), "steps": 0, "phase": "map",
                     "peeked": {}, "asked": None, "asked_t": 0.0, "came": None, "moved_t": 0.0, "seq": st.view_seq}
         b.log(f"Go to {target[0]}/{target[1]}: can't tell which room this is — looking around and walking a room or "
               f"two to find out (never into a room that looks deadly)")
@@ -78,6 +82,30 @@ class FeelOut:
             return False
         if st.in_combat:
             return True                          # the fight's handled as usual; carry on after it
+        if j["phase"] == "map":
+            # (Dan, 12-23: "Most places that allow goto's also have sys map" — the board's own picture of the rooms
+            #  round us tells look-alikes apart without walking; tried once a board, remembered: sysmap.py)
+            sm = getattr(getattr(b, "s", None), "sysmap", None)
+            if sm is None or not sm.usable():
+                j["phase"] = "peek"
+            elif not j.get("map_sent"):
+                j["map_sent"], j["map_t"], j["map_done"] = True, now, False
+
+                def done(key, j=j):
+                    j["map_done"] = True
+                    if key and self.job is j:
+                        st.fix_room(key)
+                if sm.ask(done):
+                    b.status = "Finding out where we are — reading the board's map"
+                    return True
+                j["phase"] = "peek"
+            else:
+                sm.tick()
+                if not j["map_done"] and now - j["map_t"] < sm.WAIT + 1:
+                    return True
+                j["phase"] = "peek"
+                if st.room:
+                    return True                  # (the map placed us: the next tick goes on to the target)
         if j["phase"] == "settle":
             if not j.get("located") and now - j["moved_t"] > 1.5:
                 j["located"] = True
@@ -91,7 +119,7 @@ class FeelOut:
                 self.stop(f"Walked {j['steps']} rooms and still can't tell which room this is — walk a bit yourself, "
                           f"then Go to again.")
                 return False
-            j.update(phase="peek", peeked={}, asked=None)
+            j.update(phase="map", peeked={}, asked=None, map_sent=False)
             return True
         v = st.view
         ways = self._ways(v) if v else []
@@ -107,8 +135,18 @@ class FeelOut:
             b.status = f"Finding out where we are — looking {DIR_WORDS.get(d, d)}"
             b.send(f"l {DIR_WORDS.get(d, d.lower())}")
             return True
+        if now < j.get("blocked_until", 0):
+            return True
         d, why = self._pick(ways, j)
         if not d:
+            if now - j["t"] + self.BLOCKED_WAIT < self.GIVE_UP_SECS:
+                j["blocked_until"] = now + self.BLOCKED_WAIT
+                j["peeked"] = {}
+                b.status = f"Finding out where we are — every way out looks dangerous ({why}); looking again shortly"
+                if now - j.get("blocked_said", 0) > 60:
+                    j["blocked_said"] = now
+                    b.log(f"Every way out looks dangerous ({why}) — waiting for it to move, then looking again")
+                return True
             self.stop(f"Can't tell which room this is, and every way out looks dangerous ({why}) — not walking "
                       f"blind. Walk a room yourself, then Go to again.")
             return False

@@ -38,6 +38,20 @@ b.goto(nb)
 check(f"Bot.goto from code that isn't the window marks it automatic ({b._goto_auto})", b._goto_auto == tuple(nb))
 b.stop()
 
+# 12-24 (Dan): boss hunts may sys goto — Hunt now and the timed ones; other automatic Go tos still don't
+b._goto_by_next = "bosshunt._start ← bosshunt.hunt_now ← app.<lambda>"
+b.goto(nb)
+check(f"Hunt now (clicked): your own — sys goto allowed ({b._goto_auto})", b._goto_auto is None)
+b.stop()
+b._goto_by_next = "bosshunt._start ← bosshunt.tick ← automation.tick"
+b.goto(nb)
+check(f"timed boss hunt: sys goto allowed too ({b._goto_auto})", b._goto_auto is None)
+b.stop()
+b._goto_by_next = "errands.tick ← automation.tick ← session.poll"
+b.goto(nb)
+check(f"an errand's Go to: still no sys goto ({b._goto_auto})", b._goto_auto == tuple(nb))
+b.stop()
+
 # 2. after you stop going after Tommy, his @comeback is ignored
 b._cb_stopped = {"tommy": time.time()}
 r = s.remote.c_comeback("Tommy", "1 2189")

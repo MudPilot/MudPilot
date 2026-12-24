@@ -1464,6 +1464,21 @@ class App:
                       "instead (warlocks, gypsies), or a caster that won't melee backs off a room to rest. Heals, cures and blesses still cast. It's mana points, not %.\n"
                       "0 = spend it all on attack spells. When this and the % box beside Attack spell(s) are both "
                       "set, the one that keeps more mana wins."); r += 1
+        # (Dan, 12-23: "the deathtouch for mage wheres the spot that goes?" — it was on for everyone with no box)
+        dh_tip = ("On the last monster of a fight — a weak one, not undead or non-living — with your HP under the "
+                  "'rest until' HP line (or 90%): cast this drain spell instead of the attack spell, to come out of "
+                  "the fight not needing that rest. Stops once you're back up. Only if you know the spell "
+                  "(mages: dtch).")
+        dh = ttk.Frame(f)
+        dh.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        cb_ = self._check(dh, "drain_heal", "Drain the last weak monster back up to my rest line with")
+        cb_.pack(side="left")
+        en_ = ttk.Entry(dh, textvariable=self._var("drain_spell"), width=8)
+        en_.pack(side="left", padx=4)
+        lb_ = ttk.Label(dh, text="(mages: dtch)", style="Muted.TLabel")
+        lb_.pack(side="left")
+        for w_ in (cb_, en_, lb_):
+            Tip(w_, dh_tip)
         return f
 
     def _spells_tab(self, nb):
@@ -2106,6 +2121,11 @@ class App:
         if not (cfg.known_stealth == -999 or cfg.known_stealth > 0):
             return False
         try:
+            if self.s.bot.self_non_sneaker():
+                return False                  # your own race and class can't sneak, whatever an old 'st' said
+        except Exception:
+            pass
+        try:
             loud = self.s.bot.party_non_sneaker()
         except Exception:
             loud = None
@@ -2179,13 +2199,53 @@ class App:
         b.bind("<ButtonPress-1>", press, add="+")
         b.bind("<B1-Motion>", motion, add="+")
         b.bind("<ButtonRelease-1>", release)
-        b.bind("<Button-3>", self._toolbar_menu)
+        b.bind("<Button-3>", lambda e, k=key: self._toolbar_menu(e, k))
 
-    def _toolbar_menu(self, e):
+    def _toolbar_menu(self, e, key=None):
         m = tk.Menu(self.root, tearoff=False)
+        if key and key not in MODE_DEFAULT_SKIP and key != "auto_combat":
+            # (Dan, 12-24: "auto-listen … Just creates extra lag. I didn't see an option to turn it off and keep it
+            #  off … where you can manually disable any of the switches on the toolbar") — a mode default kept
+            #  switching it back on whenever a loop started or stopped
+            label = next((l for k, l, _t in QUICK_BUTTONS if k == key), key)
+            kept = self._kept_off(key)
+            v = tk.BooleanVar(value=kept)
+            m.add_checkbutton(label=f"Keep {label} off (starting or stopping a loop won't switch it back on)",
+                              variable=v, command=lambda k=key, v=v: self._keep_off(k, v.get()))
+            m.add_separator()
         m.add_command(label="Drag a button left or right to move it", state="disabled")
         m.add_command(label="Reset to default order", command=self._toolbar_reset)
         m.tk_popup(e.x_root, e.y_root)
+
+    def _kept_off(self, key) -> bool:
+        md = self.s.settings.mode_defaults or {}
+        return all((md.get(mode) or {}).get(key) is False for mode in ("manual", "auto"))
+
+    def _keep_off(self, key, keep: bool):
+        """Both mode defaults off (and the switch itself) — or back to on for both."""
+        st = self.s.settings
+        label = next((l for k, l, _t in QUICK_BUTTONS if k == key), key)
+        for mode in ("manual", "auto"):
+            st.mode_defaults.setdefault(mode, {})[key] = not keep
+            mv = getattr(self, "mode_vars", {}).get((mode, key))
+            if mv is not None:
+                try:
+                    mv.set(not keep)
+                except tk.TclError:
+                    pass
+        if keep:
+            try:
+                self._var(key).set(False)
+            except (tk.TclError, KeyError):
+                setattr(st, key, False)
+            setattr(st, key, False)
+        st.save()
+        try:
+            self.s.on_settings_changed()
+        except Exception:
+            pass
+        self.add_log(f"{label}: kept off — loops and Go tos won't switch it back on" if keep else
+                     f"{label}: back on in both mode defaults (Settings → General)")
 
     def _toolbar_reset(self):
         self.s.settings.toolbar_order = []
@@ -2592,6 +2652,10 @@ class App:
         hp = ttk.LabelFrame(f, text="When it goes wrong", padding=8)
         hp.grid(row=2, column=0, columnspan=2, sticky="we", pady=(10, 0))
         self._pct_row(hp, 0, "Run below HP %", "run_pct", "hp")
+        hbr = self._check(hp, "heal_before_run", "Heal first")
+        hbr.grid(row=0, column=3, sticky="w", padx=(8, 0))
+        Tip(hbr, "At the run line, cast one heal first and run only if it didn't lift HP back over the line "
+                 "(not when HP is under half the line).")
         hg = ttk.Frame(hp)
         hg.grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self._check(hg, "hangup_low_hp", "Hang up below").pack(side="left")
@@ -2612,8 +2676,16 @@ class App:
             rb = ttk.Radiobutton(dth, text=txt, value=val, variable=self._var("death_action"))
             rb.pack(side="left", padx=px)
             Tip(rb, die_tip)
+        lvf = ttk.Frame(hp)
+        lvf.grid(row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        lvl_ = ttk.Label(lvf, text="Don't carry on by myself under")
+        lvl_.pack(side="left")
+        ttk.Spinbox(lvf, from_=0, to=99, width=4, textvariable=self._var("min_lives")).pack(side="left", padx=4)
+        ttk.Label(lvf, text="lives (0 = off)").pack(side="left")
+        Tip(lvl_, "Back in after a drop or an update restart with fewer lives than this: MudPilot stays put and alerts "
+                  "you instead of walking the loop again. Rego carries on.")
         ttk.Label(hp, text="Run 0 = never run. Alt+H hangs up by hand. Other hang-ups: PvP tab.",
-                  style="Muted.TLabel").grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+                  style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
         # --- Gear swaps for resting
         sw = ttk.LabelFrame(f, text="Rest / meditate gear", padding=8)
         sw.grid(row=3, column=0, columnspan=2, sticky="we", pady=(10, 0))
@@ -2727,6 +2799,42 @@ class App:
             lab.configure(text="\n".join(lines))
         except tk.TclError:
             pass
+
+    def _tank_area_row(self, parent, row):
+        """Attack last: where it counts (Dan, 12-24: one character tanks in the Whites, another everywhere else)."""
+        from . import tankarea
+        fr = ttk.Frame(parent)
+        fr.grid(row=row, column=0, columnspan=3, sticky="w", padx=(22, 0))
+        wv = self._var("attack_last_where")
+        shown = tk.StringVar(value=tankarea.WHERE_TEXT.get(wv.get() or "everywhere", "everywhere"))
+        back = {v: k for k, v in tankarea.WHERE_TEXT.items()}
+        cb = ttk.Combobox(fr, textvariable=shown, values=[tankarea.WHERE_TEXT[w] for w in tankarea.WHERE],
+                          width=28, state="readonly")
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda _e: wv.set(back.get(shown.get(), "everywhere")))
+        ent = ttk.Entry(fr, textvariable=self._var("attack_last_areas"), width=26)
+        ent.pack(side="left", padx=4)
+
+        def add_here():
+            st_ = self.s.state.room
+            if not st_:
+                return
+            labs = tankarea.room_labels(self.s, st_)
+            r = self.s.world.room(tuple(st_))
+            name = (labs[1] if len(labs) > 1 else (r.name.split(",")[0].strip() if r else "")) if labs else ""
+            if not name:
+                return
+            av = self._var("attack_last_areas")
+            have = tankarea.areas(av.get())
+            if name.lower() not in have:
+                av.set("; ".join([x for x in [av.get().strip().rstrip(";,").strip()] if x] + [name]))
+        b = ttk.Button(fr, text="Add this area", command=add_here)
+        b.pack(side="left")
+        Tip(cb, "Where Attack last counts. E.g. one character 'only in these areas: White', the other 'everywhere "
+                "except these areas: White' — each tanks in its own places, never both at once.")
+        Tip(ent, "Area names, ';' between. A room matches when the words are in its name ('White Forest, Landing') "
+                 "or in the folder your paths / Rooms.md put it in ('Cracked Plains').")
+        Tip(b, "Adds the area of the room you're standing in (its path folder, else the first part of its name).")
 
     def _area_spell(self):
         """Your area attack spell: the Combat tab's, else the strongest area spell you know."""
@@ -2858,6 +2966,8 @@ class App:
         sl = self._check(stf, "use_leader_stash", "Following a MudPilot leader: stash in its loop's stash room "
                          "(it tells the party which loop and stash room it uses)")
         sl.grid(row=40, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._check(stf, "hide_stash_missing", "Hide the game's 'You notice your … is missing from your stash!' lines "
+                    "(noted in the log once an hour)").grid(row=41, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self._row(stf, 1, "Stash these items", "stash_items", kind="entry", width=40, hint="comma list (coins: ticks above)")
         ttk.Label(stf, text="Items you auto-get stay in your pack. Tick Auto-stash on the ones to hide here "
                             "(Game Data → Items, or '@stash <item>').", style="Muted.TLabel").grid(
@@ -3264,6 +3374,9 @@ class App:
                 continue
             self._check(right, k, t).grid(row=rr, column=0, columnspan=3, sticky="w", pady=0)
             rr += 1
+            if k == "attack_last":
+                self._tank_area_row(right, rr)
+                rr += 1
         nums = (("Max monsters when partying", "party_max_mobs", "0 = Combat tab"),
                 ("Max monster experience", "party_max_mob_exp", "0 = no limit"),
                 ("Wait if members below HP %", "party_wait_pct", "leading"),
@@ -3429,6 +3542,8 @@ class App:
                                                                                         sticky="w")
         self._row(rt, 43, "Hazard item: at most", "hazard_counter_cap", to=100000, width=6,
                   hint="gold (never more; dearer ones are only mentioned)")
+        self._check(rt, "hazard_wear", "Put one you carry on just for those rooms (swamp boots in the swamp), and what "
+                    "you had on back after").grid(row=47, column=0, columnspan=3, sticky="w")
         self._row(rt, 25, "My alignment", "char_alignment", kind="entry", width=10,
                   hint="for 'Alignment: Saint to Seedy' exits — blank = from the who list")
         ttk.Label(rt, text="Class, race and ability gates use your stat screen; when you lead, a class gate has to let "
@@ -5157,11 +5272,6 @@ Good to know
         c.pack(anchor="w")
         Tip(c, "Leaves the loop or path to kill a boss whose Hunt box is ticked once its respawn time comes, then "
                "goes back to it.")
-        hf = ttk.Frame(f)
-        hf.pack(anchor="w", padx=(22, 0))
-        ttk.Label(hf, text="up to").pack(side="left")
-        ttk.Spinbox(hf, from_=5, to=400, width=5, textvariable=self._var("boss_hunt_max_steps")).pack(side="left", padx=4)
-        ttk.Label(hf, text="steps away").pack(side="left")
         c = self._check(f, "boss_farm_on", "Also when I'm standing somewhere (boss farm)")
         c.pack(anchor="w")
         Tip(c, "Not looping: still go for a due boss, then come back here.")
@@ -5578,6 +5688,8 @@ Good to know
         self._check(top, "remote_enabled", "Allow remote @commands").pack(side="left")
         self._check(top, "remote_warn_denied", "Reply when refused").pack(side="left", padx=10)
         self._check(top, "eightball_on", "Magic 8-Ball: answer \"(8) question\" on gossip").pack(side="left", padx=10)
+        self._check(f, "share_telepaths", "Show my other characters' telepaths (this PC, same realm) in the convo "
+                    "box: 'tp to Dimebag from Basilio: …'").pack(anchor="w")
         self._check(f, "trust_my_characters", "My other characters on this PC playing the same BBS may use every @ "
                     "(no need to list them below)").pack(anchor="w")
         ch = ttk.Frame(f)
@@ -6531,13 +6643,23 @@ Good to know
 
     # ------------------------------------------------------------------ loop
     STATUS_SECS = 0.2
+    BG_STATUS_SECS = 1.0      # behind other windows: the labels / status bar
+    BG_VIEWS_SECS = 3.0       # …the maps and spell table (once per room in front)
+    BG_SLOW_SECS = 5.0        # …Stats, buffs, Bosses, Events (every second in front)
 
     def _loop(self):
         t_in = time.monotonic()
         try:
             self.s.poll()
             now_ = time.monotonic()
-            if now_ - getattr(self, "_status_at", 0) >= self.STATUS_SECS:
+            # (Dan, 12-23: seven MudPilots on the mini PC, most sitting behind other windows) the one you're using
+            # shows everything 5x a second; the rest once a second, and catch up the moment you click into them
+            from . import winfocus
+            fg = winfocus.foreground(self.root, now_)
+            if fg and not getattr(self, "_fg", True):
+                self._status_at, self._slow_t, self._views_at = 0, 0, 0
+            self._fg = fg
+            if now_ - getattr(self, "_status_at", 0) >= (self.STATUS_SECS if fg else self.BG_STATUS_SECS):
                 # (CPU, 12-14: six MudPilots on the mini PC at ~30% of a core each — most of it relabelling the
                 #  window 20x a second. The bot still reads and acts every 50 ms; the display catches up 5x a second)
                 self._status_at = now_
@@ -6838,10 +6960,13 @@ Good to know
         if shown:
             self._refresh_shown()
         st = self.s.state
-        if st.view_seq != self._map_seq:
+        fg = getattr(self, "_fg", True)
+        mono = time.monotonic()
+        if st.view_seq != self._map_seq and (fg or mono - getattr(self, "_views_at", 0) >= self.BG_VIEWS_SECS):
+            self._views_at = mono
             self._refresh_views(st)
         now = time.time()
-        if now - getattr(self, "_slow_t", 0) > 1:
+        if now - getattr(self, "_slow_t", 0) > (1 if fg else self.BG_SLOW_SECS):
             self._slow_t = now
             self._refresh_stats()
             self.refresh_buffs()

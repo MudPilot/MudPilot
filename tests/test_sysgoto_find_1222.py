@@ -51,7 +51,7 @@ b._goto_auto = (6, 549)
 check("…not on an automatic Go to (comeback etc.)", tr.shortcut(here, gnome, walk) is None)
 src = open(os.path.join(HERE, "mudpilot", "automation.py"), encoding="utf-8").read()
 check("a Find / Multi Go to / @name meet counts as yours",
-      'by.startswith(("monfind.", "multigoto.", "meet."))' in src)
+      'by.startswith(("monfind.", "multigoto.", "meet.", "bosshunt.", "questrun."))' in src)
 
 # 2. Find by number
 mas = [m for m in w.monsters.values() if (m.get("name") or "").lower() == "master assassin"]

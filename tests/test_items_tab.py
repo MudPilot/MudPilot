@@ -50,7 +50,8 @@ cb = next(w for w in walk(f) if isinstance(w, tk.ttk.Checkbutton) and "Only item
 n_all = len(tree.get_children())
 cb.invoke()
 names = [tree.set(i, "Name") for i in tree.get_children()]
-check(f"Only items I've set: just the rope ({names[:5]} of {n_all})", names == ["rope and grapple"])
+check(f"Only items I've set: the rope + the shipped black star key ({names[:5]} of {n_all})",
+      sorted(names) == ["black star key", "rope and grapple"])
 cb.invoke()
 check("…off again: the whole list", len(tree.get_children()) == n_all)
 btns["Normal"].invoke()

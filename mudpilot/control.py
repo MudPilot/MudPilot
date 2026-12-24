@@ -604,6 +604,11 @@ class ControlBox:
             d["follows"] = self._leader()      # (0.8.204: rollout.py closes followers before the in-game leader)
         except Exception:
             d["follows"] = None
+        try:
+            from .tpshare import my_realm
+            d["realm"] = my_realm(s.settings)  # (12-24: tpshare — which characters share a realm; hashed)
+        except Exception:
+            pass
         self._write("status.json", d)
         if getattr(s.settings, "status_broadcast", False):
             try:                            # (0.8.201) optional LAN packet for the All characters window; off by default

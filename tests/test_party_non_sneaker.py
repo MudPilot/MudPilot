@@ -63,5 +63,26 @@ check("Combat off -> Fight", a.combat_mode() == "fight")
 st.party = {"Miserable": {}, "Tommy": {}}
 App.combat_cycle(a)
 check("all can sneak: Fight -> Sneak by as before", a.combat_mode() == "sneak")
+
+# (12-23) Tank himself: Half-Ogre Warrior, an old 'st' left known_stealth 33 — no Sneak by on his own button
+st.party = {}
+st.char_class, st.race = "Warrior", "Half-Ogre"
+cfg.known_stealth, cfg.auto_combat, cfg.sneak_by = 33, True, False
+check("own race and class can't sneak", b.self_non_sneaker() is True)
+App.combat_cycle(a)
+check("own: Fight -> Combat off", a.combat_mode() == "run")
+App.combat_cycle(a)
+check("own: Combat off -> Fight", a.combat_mode() == "fight")
+st.char_class, st.race = "Warrior", "Halfling"
+check("Halfling warrior can", b.self_non_sneaker() is False)
+st.char_class, st.race = "", ""
+
+# the member's race over party sync (no Game Data → Players entry)
+s.partysync._note_me("Bruno", "@mpsync me lvl=24 hp=335 cls=Warrior race=Half-Ogre")
+check(f"race read from party sync ({s.partysync.peers.get('Bruno')})",
+      (s.partysync.peers.get("Bruno") or {}).get("me", {}).get("race") == "Half-Ogre")
+st.party = {"Miserable": {}, "Bruno": {}}
+check("synced Half-Ogre Warrior: skips Sneak by", b.party_non_sneaker() == "Bruno")
+check("my_info sends race", "race=" in (setattr(st, "race", "Half-Ogre") or s.partysync.my_info()))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

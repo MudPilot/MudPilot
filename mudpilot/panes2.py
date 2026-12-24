@@ -261,6 +261,15 @@ class QuestGuidePane(ttk.Frame):
         ttk.Button(top, text="Read my quest flags (abil)", command=self._read).pack(side="left")
         self.hide_done = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text="Hide finished quests", variable=self.hide_done, command=self.fill).pack(side="left", padx=10)
+        # (Dan, 12-24) Run it: walk the quest's steps by itself (questrun.py), for the whole party or just you, up to
+        # the step marked 'stop here'
+        self.run_party = tk.BooleanVar(value=True)
+        ttk.Button(top, text="▶ Run it", command=self._run).pack(side="left", padx=(10, 2))
+        ttk.Checkbutton(top, text="Whole party", variable=self.run_party).pack(side="left", padx=4)
+        ttk.Button(top, text="■ Stop", command=self._stop_run).pack(side="left", padx=2)
+        self.run_lbl = ttk.Label(top, text="", style="Muted.TLabel")
+        self.run_lbl.pack(side="left", padx=8)
+        self.stop_at: dict = {}                    # quest flag → (from, to) of the step not to do
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True, pady=6)
         lf, self.qt = _tree(body, ("Quest", "Yours", "Steps", "Next step"), (170, 50, 60, 300), height=20)
@@ -276,8 +285,47 @@ class QuestGuidePane(ttk.Frame):
         self.txt.tag_bind("link", "<Leave>", lambda e: self.txt.configure(cursor=""))
         self.qt.bind("<<TreeviewSelect>>", lambda e: self.show())
         ttk.Label(self, text="Steps for your class only. Yellow = your next step, orange = needs a higher level. "
-                             "Click a room to walk there.", style="Muted.TLabel").pack(anchor="w")
+                             "Click a room to walk there. ▶ Run it does the steps by itself — click 'stop here' on a "
+                             "step you'd rather do yourself and the run stops before it.", style="Muted.TLabel",
+                  wraplength=900, justify="left").pack(anchor="w")
         self.fill()
+        self._run_status()
+
+    def _sel_ab(self):
+        sel = self.qt.selection()
+        return int(sel[0]) if sel else None
+
+    def _run(self):
+        ab = self._sel_ab()
+        if ab is None:
+            self.run_lbl.configure(text="pick a quest first")
+            return
+        why = self.s.questrun.start(ab, party=self.run_party.get(), stop_before=self.stop_at.get(ab))
+        self.run_lbl.configure(text=why or "running…")
+        if ab in self.stop_at:
+            self.s.log(f"Quest run: will stop before step {self.stop_at[ab][0]} → {self.stop_at[ab][1]}")
+
+    def _stop_run(self):
+        self.s.questrun.cancel("Stopped by you (Quest guide)")
+
+    def _run_status(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.run_lbl.configure(text=self.s.questrun.status_text() or "")
+            self.after(1000, self._run_status)
+        except tk.TclError:
+            pass
+
+    def _toggle_stop(self, ab, key):
+        if self.stop_at.get(ab) == key:
+            self.stop_at.pop(ab, None)
+        else:
+            self.stop_at[ab] = key
+        r = self.s.questrun.run
+        if r and r.get("ab") == ab:
+            r["stop_before"] = self.stop_at.get(ab)  # (changes a run that's going, too)
+        self.show()
 
     def _read(self):
         if self.s.telnet.connected:
@@ -343,6 +391,14 @@ class QuestGuidePane(ttk.Frame):
                 lt = f"go{i}"
                 self.txt.insert("end", f"{r.name if r else ''} ({rk[0]}/{rk[1]})", ("link", lt))
                 self.txt.tag_bind(lt, "<Button-1>", lambda e, k=rk: self.app.goto_room(k))
+            if not x.get("extra") and x["state"] != "done":
+                key = (x["from"], x["to"])
+                marked = self.stop_at.get(ab) == key
+                st_tag = f"stop{i}"
+                self.txt.insert("end", "   ")
+                self.txt.insert("end", "■ run stops here (click to clear)" if marked else "stop here",
+                                ("level" if marked else "link", st_tag))
+                self.txt.tag_bind(st_tag, "<Button-1>", lambda e, a=ab, k=key: self._toggle_stop(a, k))
             if x["needs"]:
                 self.txt.insert("end", "\n     needs: " + ", ".join(x["needs"]), ("later",))
             self.txt.insert("end", "\n")

@@ -37,11 +37,11 @@ g.view_seq += 1                                 # the room came back: still 1/10
 sent.clear()
 b._search_gate(pre, "S", R)
 check(f"same room, still hidden → searches again ({sent})", sent == ["search s"])
-for _ in range(16):
+for _ in range(b.SEARCH_MAX - 4):
     b._search_line("You notice nothing different to the south.")
     b._search_gate(pre, "S", R)
-check(f"…up to 20 searches (Dan, 2026-11-02: 'the exit is there') ({sent.count('search s') + 3})",
-      sent.count("search s") + 3 == 20 and "ROUND" not in sent)
+check(f"…up to {b.SEARCH_MAX} searches (Dan, 2026-11-02: 'the exit is there') ({sent.count('search s') + 3})",
+      sent.count("search s") + 3 == b.SEARCH_MAX and "ROUND" not in sent)
 b._search_line("You notice nothing different to the south.")
 b._search_gate(pre, "S", R)
 check("…then goes round", sent[-1] == "ROUND")

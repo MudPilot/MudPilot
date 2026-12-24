@@ -253,6 +253,9 @@ class RemoteControl:
                 return True
             # '@have log raft' → '{no}' / '{yes: 1}' (MegaMUD answers the way it was asked: telepath or say)
             if channel in ("telepath", "say") and msg.startswith("{") and \
+                    getattr(self.s, "questrun", None) is not None and self.s.questrun.have_answer(sender, msg):
+                return True                     # (12-24: a quest run asking who has the step's item)
+            if channel in ("telepath", "say") and msg.startswith("{") and \
                     self.s.bot.errands.have_answer(sender, msg):
                 return True
             if channel == "telepath" and msg.startswith("{") and self.s.bot.partyflags.answer(sender, msg):

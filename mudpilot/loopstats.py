@@ -114,8 +114,44 @@ class LoopStats:
                 self.s.log(f"Lap {self.s.bot.laps}: {secs / 60:.1f} min, {rec['exp']:,} exp "
                            f"({eh / 1000:,.0f}k/hr), {rec['kills']} kills, {rec['rests']} rests, "
                            f"lairs {rec['lairs_full']} stocked / {rec['lairs_empty']} empty")
+                try:
+                    self._slow_check(lap["title"], laps)
+                except Exception:
+                    pass
         self.lap_start(loop)
         return rec
+
+    SLOW_LAST = 3            # the last few laps…
+    SLOW_USUAL = 8           # …against the median of at least this many before them
+    SLOW_PCT = 50            # under this % of usual: alert
+    SLOW_AGAIN = 3600        # once an hour per loop at most
+
+    def _slow_check(self, title, laps):
+        """Dan, 12-24 (an idea from mudengine): running but earning well below this loop's usual pace — a slow
+        failure the stall watchdog can't see (another player clearing ahead, a buff gone, the wrong gear). The last
+        SLOW_LAST laps against the median of the ones before; an alert ('slow') and a log line."""
+        if len(laps) < self.SLOW_LAST + self.SLOW_USUAL:
+            return None
+        rate = [l["exp"] / max(1, l["secs"]) * 3600 for l in laps if l.get("secs")]
+        last, before = rate[-self.SLOW_LAST:], sorted(rate[:-self.SLOW_LAST][-30:])
+        if len(before) < self.SLOW_USUAL:
+            return None
+        usual = before[len(before) // 2]
+        now_ = sum(last) / len(last)
+        if usual <= 0 or now_ >= usual * self.SLOW_PCT / 100:
+            return None
+        said = self.__dict__.setdefault("_slow_said", {})
+        if time.time() - said.get(title, 0) < self.SLOW_AGAIN:
+            return None
+        said[title] = time.time()
+        msg = (f"{title}: the last {self.SLOW_LAST} laps made {now_ / 1000:,.0f}k/hr — usual is "
+               f"{usual / 1000:,.0f}k/hr ({100 * now_ / usual:.0f}%)")
+        self.s.log(f"Exp/hr well below usual — {msg}")
+        try:
+            self.s.notify.send("slow", msg)
+        except Exception:
+            pass
+        return msg
 
     def lap_secs(self, loop) -> float | None:
         """How long a lap of this loop really takes you (fights and all): the quickest of your last few."""

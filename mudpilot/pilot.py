@@ -603,6 +603,16 @@ class Pilot:
             if a.ready("lost", 3):
                 a.status = "Lost — looking around"
                 a.send("")
+            fo_ = getattr(a, "feelout", None)
+            if fo_ is not None and self.target and now - a._last_progress > 10 and not fo_.active \
+                    and not st.in_combat:
+                # (Dan, 12-23: Tank missed a rooftop jump, fell onto one of dozens of Slum Streets and stood typing
+                #  'l' for a minute, then stopped.) Lost mid Go to: read the board's map / walk a room or two to find
+                #  out where this is, then carry on to the same place
+                tgt, then_ = tuple(self.target), getattr(a, "after_goto", None)
+                a.stop("Stopped: Go to — lost the way; finding out where we are")
+                if fo_.start(tgt, then_, False):
+                    return None
             if now - a._last_progress > 60:
                 a.stop("Stopped: couldn't tell where we are for 60s")
             return None
@@ -798,6 +808,43 @@ class Pilot:
         bgplan.plan(a.s, lambda _a: self._build(here), done, after=after)
         return True
 
+    BOAT_AGAIN_SECS = 120
+
+    def _needs_boat(self, plan) -> bool:
+        """A re-plan (or a sys goto) whose way crosses water you have no raft for — the check at the start of the Go to
+        only saw the first plan (Dan, 12-23: Tank swam 25 Silver River rooms raftless after 'sys goto rhu' and hung
+        up; "it should always get a raft if its going on the water or just not go"). Hand it back to goto(), which
+        fetches one first (an errand) or doesn't go and says why. True = handed back / stopped."""
+        a = self.a
+        try:
+            have = a.held_items()
+            if have is None:
+                return False                          # the pack isn't read yet: goto()'s own check reads it
+            carry = a.carry_sets(type("P", (), {"steps": plan})())
+            need = [c for c in carry if not (set(c) & set(have))]
+        except Exception:
+            return False
+        if not need:
+            return False
+        er = getattr(a, "errands", None)
+        if er is not None and er.active and any(t_.get("num") in set().union(*need)
+                                                for t_ in er.active.get("todo") or []):
+            return False                              # an errand is already getting it (its own walk's rules apply)
+        w, tgt = self.w, self.target
+        names = " or ".join(sorted({w.item_name(a.carry_pick(c, own=False)) for c in need}))
+        now = time.time()
+        last = getattr(self, "_boat_at", None)
+        if last and last[0] == tuple(tgt) and now - last[1] < self.BOAT_AGAIN_SECS:
+            a.stop(f"Stopped: the way to {tgt[0]}/{tgt[1]} crosses water and there's no {names} in the pack — "
+                   "not swimming it")
+            return True
+        self._boat_at = (tuple(tgt), now)
+        a.log(f"Go to: the way on crosses water and you have no {names} — getting one first")
+        # (a Go to of yours stays yours for sys goto's — 'multigoto.' keeps that without the 'your own Go to' resets)
+        a.goto_bg(tgt, then=a.after_goto,
+                  _by=None if getattr(a, "_goto_auto", None) else "multigoto.pilot_boat")
+        return True
+
     def _use(self, here, plan, ts_) -> bool:
         """Take the plan _build made from here (None: no way on)."""
         a = self.a
@@ -824,6 +871,8 @@ class Pilot:
                 a.goto_bg(tgt, then=a.after_goto, done=went)
                 return True
             self._no_route(here, self.target, ts_)
+            return True
+        if self._needs_boat(plan):
             return True
         self.mp.steps[:] = plan
         self.mp.rush = self._rush                     # (the old plan's step numbers would point anywhere)

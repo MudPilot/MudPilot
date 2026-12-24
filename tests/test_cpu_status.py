@@ -48,6 +48,8 @@ except Exception:
     viewable = False
 check(f"shown: the map catches up if its tab is open (viewable={viewable}, drawn={len(drawn)})",
       bool(drawn) == bool(viewable))
+from mudpilot import winfocus
+winfocus.foreground = lambda *a, **k: True        # (12-23: the window you're using — test_bg_window has the rest)
 polls, shows = [0], [0]
 app.s.poll = lambda: polls.__setitem__(0, polls[0] + 1)
 rs = app._refresh_status

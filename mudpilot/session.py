@@ -41,6 +41,7 @@ FORM_HOLD_CAP = 180.0
 
 
 # a party MudPilot's "@mpsync" (rest / level / spell-tune sync) and ours going out — not for the game screen
+STASH_MISSING_RE = re.compile(r"^You notice your (.+?) (?:is|are) missing from your stash!?$", re.I)
 MPSYNC_SCREEN_RE = re.compile(r"^(?:\w+ telepaths: @mpsync\b|/\w+ @mpsync\b)", re.I)
 
 class Session:
@@ -91,6 +92,8 @@ class Session:
         self.bosshunt = BossHunt(self)
         from .multigoto import MultiGoto
         self.multigoto = MultiGoto(self)        # Multi Go to: several stops, commands at each (12-13)
+        from .questrun import QuestRun
+        self.questrun = QuestRun(self)          # Quest guide → Run it (12-24)
         from .gearmodes import GearModes
         self.gearmodes = GearModes(self)
         from .shoptrips import ShopTrips
@@ -159,6 +162,8 @@ class Session:
         self.updatesync = UpdateSync(self)
         from .pageback import PageBack
         self.pageback = PageBack(self)
+        from .sysmap import SysMap
+        self.sysmap = SysMap(self)
         from .pathshare import PathShare
         self.pathshare = PathShare(self)             # send / take paths over telepath
         from .gearwatch import GearWatch
@@ -1123,6 +1128,10 @@ class Session:
         """Drain network events, parse, run the bot. Call ~20x per second."""
         got = False
         now = time.time()
+        try:
+            self.chat.flush_stale()          # (a long chat line with nothing wrapped behind it)
+        except Exception:
+            pass
         if getattr(self, "_enter_probe", 0):
             self._enter_check(now)
         lp = getattr(self, "_last_poll", 0)
@@ -1185,6 +1194,13 @@ class Session:
             self.control.tick()
         except Exception as ex:
             self.log(f"Control folder: {ex}")
+        try:
+            if getattr(self, "tpshare", None) is None:
+                from .tpshare import TpShare
+                self.tpshare = TpShare(self)
+            self.tpshare.tick(now)           # (12-24) my other characters' telepaths, same realm → the convo box
+        except Exception:
+            pass
         if now - getattr(self, "_pruned_at", 0.0) >= 60:
             self._pruned_at = now               # (memgrow 12-21) expired routes / failed searches let go once a minute
             try:
@@ -1299,6 +1315,11 @@ class Session:
         except Exception as ex:
             self.multigoto.run = None
             self.log(f"Multi Go to stopped ({ex})")
+        try:
+            self.questrun.tick()
+        except Exception as ex:
+            self.questrun.run = None
+            self.log(f"Quest run stopped ({ex})")
         self.lair_camp.tick()
         try:
             self.meet.tick()
@@ -2052,6 +2073,8 @@ class Session:
         at = getattr(self, "_resume_at", 0)
         if not at or time.time() < at:
             return
+        if getattr(self, "_drop_resume", None) and self._lives_hold():
+            return
         self._resume_at = 0
         r, self._drop_resume = getattr(self, "_drop_resume", None), None
         if not r or self.bot.walking or getattr(self, "hold_realm", False):
@@ -2060,6 +2083,41 @@ class Session:
         if self.bot.rego():
             self.bot.set_mode("auto")
             self._comeback_hold()
+
+    LIVES_WAIT = 12.0        # s for 'stat' to show the lives before resuming anyway
+
+    def _lives_hold(self) -> bool:
+        """Dan, 12-24 (an idea from mudengine): back in by itself (a drop, an update restart) with fewer lives than
+        Settings → Health 'Don't carry on by myself under N lives': stay put and say so, instead of walking the loop
+        again. Lives not known yet: ask 'stat' and wait a moment. True = not resuming now."""
+        cfg, now = self.settings, time.time()
+        mn = int(getattr(cfg, "min_lives", 0) or 0)
+        if mn <= 0:
+            return False
+        lv = getattr(self.state, "lives", None)
+        if lv is None:
+            asked = getattr(self, "_lives_asked", 0) or 0
+            if not asked:
+                self._lives_asked = now
+                self.send("stat", from_bot=True)
+            if now - (self._lives_asked or now) < self.LIVES_WAIT:
+                self._resume_at = now + 1
+                return True
+            return False                             # never showed: carry on as before
+        self._lives_asked = 0
+        if lv >= mn:
+            return False
+        self._resume_at = 0
+        self._drop_resume = None
+        why = (f"Back in, but only {lv} {'life' if lv == 1 else 'lives'} left (under {mn}) — not carrying on by "
+               f"myself. Rego when you're ready")
+        self.log(why)
+        try:
+            self.bot.status = f"Not resuming: {lv} lives left"
+            self.notify.send("stop", why)
+        except Exception:
+            pass
+        return True
 
     def _comeback_hold(self):
         """(0.8.201, Dan — reconnect #5: back in after a drop, the loop walked on 4 s later at whatever HP the fight
@@ -2116,6 +2174,10 @@ class Session:
             self.on_line(masked)
             self.web.add_line(masked)
             return
+        try:
+            self.sysmap.feed(text)               # ('sys map' picture: read for where we are, still shown)
+        except Exception:
+            pass
         self.spellbook.feed_line(text)
         self.spelltune.feed_line(text)
         try:
@@ -2212,6 +2274,17 @@ class Session:
         self._triggers(plain(segs), partial=idle)    # (repeating triggers already had it while it hung there)
         if MPSYNC_SCREEN_RE.match(text.strip()):
             return      # MudPilots talking to each other: read above, kept in Conversations, not on the screen (Dan)
+        ms_ = STASH_MISSING_RE.match(text.strip())
+        if ms_ and getattr(self.settings, "hide_stash_missing", True):
+            # (Dan, 12-23: "i cant drop or hide anything without mudpilot telling me every time i walk by it" — the
+            #  game's own line, every room you pass where your stash was.) Off the screen; in the log once an hour
+            k_ = ms_.group(1).lower()
+            seen_ = self.__dict__.setdefault("_stash_missing_said", {})
+            if time.time() - seen_.get(k_, 0) > 3600:
+                seen_[k_] = time.time()
+                self.log(f"Game: your {ms_.group(1)} is missing from your stash (these lines are hidden — "
+                         "Settings → Stash box to show them)")
+            return
         masked = self._mask_secret(segs)
         self.on_line(masked)
         self.web.add_line(masked)

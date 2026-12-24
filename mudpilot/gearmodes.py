@@ -203,6 +203,12 @@ class GearModes:
         if now - self._sent_at < 3 or not s.state.carrying:
             return
         cmds = self.plan(mode)
+        hw = getattr(getattr(s, "bot", None), "hazard_wear", None)
+        hon = getattr(hw, "on", None) if hw is not None else None
+        if hon and cmds:
+            # (12-24) the swamp boots on for the swamp (hazardwear): a mode change doesn't swap them back mid-swamp
+            keep = {(hon.get("item") or "").lower(), (hon.get("old") or "").lower()} - {""}
+            cmds = [c for c in cmds if c.partition(" ")[2].strip().lower() not in keep]
         self._applied = mode
         if not cmds:
             return

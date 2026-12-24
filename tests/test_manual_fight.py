@@ -146,7 +146,7 @@ g.in_combat = True; g.hp = 250
 b.early_in_round = lambda: True
 sent.clear(); b.heal_tick()
 check(f"heal held while your cast is this round ({sent})", "mend" not in sent)
-m.last_attack -= 10; b._cool["heal"] = 0
+m.last_attack -= 10; b._cool["heal"] = 0; b._last_spell_at = getattr(b, "_last_spell_at", 0) - 10   # (your cast was the round's spell too)
 sent.clear(); b.heal_tick()
 check(f"…and goes once your round's passed ({sent})", "mend" in sent)
 print("ALL PASS" if ok else "SOME FAILED")

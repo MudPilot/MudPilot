@@ -54,14 +54,15 @@ check("survives a reload", (s.bosses.data.get(str(mon["num"])) or {}).get("last_
       .startswith("wasn't there"))
 rec = s.bosses.data[str(mon["num"])]
 
-# too far: didn't go, but it was due — that's noted too
+# far (500 steps, never asked for by name): a ticked hunt still goes — no step limit since 2026-12-24
 b.plan_route = lambda a, c, ask=None: [1] * 500
 rec["dead_since"] = time.time() - mon["regen_h"] * 3600 - 60
 rec["hunt_tried"] = None; rec.pop("check_at", None); rec.pop("hunt_far", None)
 h.active = None
 b.walking, b.loop, b.path = True, True, P()   # (the miss sent it back to the loop: stub start_path)
 h.tick()
-check(f"too far: 'didn't go — N steps away' ({h.last_text(mon['num'])})", "didn't go — 500 steps away" in h.last_text(mon["num"]))
+check(f"far: still goes ({h.last_text(mon['num'])})", h.active is not None and "steps away" not in h.last_text(mon["num"]))
+h.active = None
 
 # killed
 b.plan_route = lambda a, c, ask=None: [1] * 10

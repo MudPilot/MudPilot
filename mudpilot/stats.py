@@ -141,7 +141,12 @@ class SessionStats:
         if chart is None:
             return None
         upto = lvl + 40
-        gm0 = getattr(self.s.settings, "exp_formula", "") == "greatermud"
+        try:
+            # (Qzyphus 12-24: the table 'st' and training use - Paradigm = GreaterMUD's even when the setting says
+            #  stock. At 0 still to earn both tables say 'ready', so the first one tried wins until 'exp' is typed)
+            gm0 = expcalc.greatermud_for(self.s.settings, lvl, tot_exp, chart)
+        except Exception:
+            gm0 = getattr(self.s.settings, "exp_formula", "") == "greatermud"
         tot = None
         nxt_game = int(getattr(st, "exp_next_total", 0) or 0)
         lax = None

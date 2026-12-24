@@ -80,7 +80,8 @@ b.walking = True
 b.plan_route = lambda a, c, ask=None: [1] * 500
 rec["hunt_tried"] = None; b.walking = True; calls.clear()
 s.bosshunt.tick()
-check("too far → doesn't go", not calls)
+check(f"500 steps away → still goes (no step limit since 12-24) ({calls[:1]})", calls and s.bosshunt.active)
+s.bosshunt.active = None
 # boss farm: standing somewhere → goes for the due boss, then back to where it was
 b.plan_route = lambda a, c, ask=None: [1] * 10
 st.boss_farm_on = True

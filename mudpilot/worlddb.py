@@ -1965,7 +1965,7 @@ class WorldDB:
                         self.quest_steps.setdefault(ab, []).append(
                             {"value": val, "add": add, "how": f"talk to {(m or {}).get('name') or 'monster ' + mn} "
                                                               f"about '{a['topic']}'",
-                             "where": spawn[:1], "req": a["req"]})
+                             "where": spawn[:1], "req": a["req"], "cmd": f"ask {word[0]} {a['topic']}"})
                     if a["to"] in self.rooms:
                         self.npc_ways.setdefault(a["to"], []).append(
                             {"monster": int(mn), "name": (m or {}).get("name") or f"monster {mn}",
@@ -1997,7 +1997,8 @@ class WorldDB:
             for a in acts:
                 for ab, val, add in a["req"].get("gives") or []:
                     self.quest_steps.setdefault(ab, []).append(
-                        {"value": val, "add": add, "how": f"'{a['trigger']}'", "where": [here], "req": a["req"]})
+                        {"value": val, "add": add, "how": f"'{a['trigger']}'", "where": [here], "req": a["req"],
+                         "cmd": a["trigger"]})
                 if a["to"] and a["to"] in self.rooms:
                     self._add_teleport(r, a)
                 for tgt in a["opens"]:
@@ -2014,7 +2015,7 @@ class WorldDB:
                 for ab, val, add in req.get("gives") or []:
                     self.quest_steps.setdefault(ab, []).append(
                         {"value": val, "add": add, "how": f"kill the {m['name']}",
-                         "where": list(m.get("spawn_rooms") or [])[:1], "req": req})
+                         "where": list(m.get("spawn_rooms") or [])[:1], "req": req, "kill": m.get("num")})
 
     def _room_actions_key(self, room_tb, mmetext):
         from . import __version__

@@ -128,15 +128,15 @@ class PartySync:
                 self._keep(sender, p)
         return bool(m)
 
-    ME_RE = re.compile(r"\b(lvl|hp|ma|ac|dr|dmg|str|pick|traps|rma|cash|free)=(-?\d+)|\bcls=([A-Za-z-]+)")
+    ME_RE = re.compile(r"\b(lvl|hp|ma|ac|dr|dmg|str|pick|traps|rma|cash|free)=(-?\d+)|\b(cls|race)=([A-Za-z-]+)")
     POCKET = 5000        # copper (50 gold): what a follower is topped up to for tolls (Dan, 2026-11-25)
 
     def _note_me(self, sender, text):
         p = self.peers.setdefault(sender, {"rest": 0, "hp": 100, "ma": 100, "t": time.time()})
         me = {}
-        for k, v, cls in self.ME_RE.findall(text or ""):
-            if cls:
-                me["cls"] = cls
+        for k, v, wk, word in self.ME_RE.findall(text or ""):
+            if wk:
+                me[wk] = word
             elif k:
                 me[k] = int(v)
         for k_ in ("uid", "rk"):                     # BBS user ID + realm, for '@bringback' (pageback.py)
@@ -182,9 +182,12 @@ class PartySync:
         except Exception:
             dmg = 0
         cls = (st.char_class or cfg.char_class or "").replace(" ", "-")
+        race = (getattr(st, "race", "") or getattr(cfg, "char_race", "") or "").replace(" ", "-")
         bits = [f"lvl={st.level}" if st.level else "", f"hp={st.max_hp}" if st.max_hp else "",
                 f"ma={st.max_ma}" if st.max_ma else "", f"ac={st.ac}" if st.ac else "", f"dr={st.dr}" if st.dr else "",
                 f"dmg={dmg}" if dmg else "", f"cls={cls}" if cls else "",
+                # (12-23: the leader skips Sneak by when a member's race and class both can't sneak — it needs the race)
+                f"race={race}" if race else "",
                 f"str={st.strength}" if st.strength else "", f"pick={st.picklocks}" if st.picklocks else "",
                 f"traps={st.traps}" if getattr(st, "traps", 0) else "",
                 # my own 'Rest below MA' line: 0 = mana's a bonus (a melee Paladin) — the leader doesn't wait on it

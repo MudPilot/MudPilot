@@ -87,6 +87,8 @@ class Automation:
         self.redress = Redress(self)
         from .lights import AutoLight
         self.lights = AutoLight(self)        # carried torches / lanterns for dark rooms (0.8.200, lights.py)
+        from .hazardwear import HazardWear
+        self.hazard_wear = HazardWear(self)  # swamp boots on in the swamp, off after (12-24, hazardwear.py)
         self._opening_dir = None
         self._locked_dir = None
         self._lock_tries: dict = {}
@@ -1999,6 +2001,14 @@ class Automation:
                 return any(int(r.get(f"Abil-{i}") or 0) == want for i in range(20))
         return None
 
+    def self_non_sneaker(self) -> bool:
+        """(Dan, 12-23: Tank — a Half-Ogre Warrior, Stealth 0 for ever — had Sneak by on his button: an old 'st' read
+        once said 33 and known_stealth only goes up.) True when your own class and race both lack stealth."""
+        st, cfg = self.st, self.cfg
+        cls_ = getattr(st, "char_class", "") or getattr(cfg, "char_class", "")
+        race = getattr(st, "race", "") or getattr(cfg, "char_race", "")
+        return self._stealth_kind("classes", cls_) is False and self._stealth_kind("races", race) is False
+
     def party_non_sneaker(self):
         """Dan, 12-23: "if theres 1 person in the party a race and class that doesn't have any stealth combat should
         just go straight to off and skip sneakby". A member (not you) whose class and race both lack stealth (MME
@@ -2017,8 +2027,10 @@ class Automation:
             if n.lower() == me:
                 continue
             p = (players.get(n, create=False) if players is not None else None) or {}
-            cls_ = p.get("class") or next((v.get("cls") for k, v in synced.items() if k.lower() == n.lower()), "")
-            c_ok, r_ok = self._stealth_kind("classes", cls_), self._stealth_kind("races", p.get("race"))
+            sy_ = next((v for k, v in synced.items() if k.lower() == n.lower()), {}) or {}
+            cls_ = p.get("class") or sy_.get("cls") or ""
+            race_ = p.get("race") or sy_.get("race") or ""
+            c_ok, r_ok = self._stealth_kind("classes", cls_), self._stealth_kind("races", race_)
             if c_ok is False and r_ok is False:
                 return n
         return None
@@ -2373,8 +2385,28 @@ class Automation:
         cheapest — the key gets fetched (or the party asked for it). The Old Mine's own 'jump east' is on most
         ways in, so one jump isn't ruled out, four on the rooftops are."""
         w, cfg = self.s.world, self.cfg
-        if not route or isinstance(target, (set, frozenset)) or not (w.char or {}).get("party") \
-                or not cfg_auto_get(cfg) or not self._jumps(route, target):
+        if not route or isinstance(target, (set, frozenset)) or not self._jumps(route, target):
+            return route
+        if not (w.char or {}).get("party"):
+            # (Dan, 12-23: Tank, solo, took the slavers' rooftops to Crimson Fortress — 4 chance jumps — missed one
+            #  and fell onto a Slum Street he couldn't place.) Alone, a jump is weighed the same: the way round
+            #  wins unless it's far longer
+            ch = w.char
+            try:
+                w.char = {**(ch or {}), "party": True}                                   # (jumps kept off)
+                safe = w.route(here, target, level=self.route_level(), avoid=(frozenset(self.avoid_set()) or None))
+            except Exception:
+                safe = None
+            finally:
+                w.char = ch
+            if safe and len(safe) + self.JUMP_COST * self._jumps(safe, target) \
+                    < len(route) + self.JUMP_COST * self._jumps(route, target):
+                if self.ready("chance_note", 60):
+                    self.log(f"Go to: the short way has {self._jumps(route, target)} chance jump(s) — a missed jump "
+                             f"drops you somewhere else; going round instead ({len(safe)} rooms, not {len(route)})")
+                return safe
+            return route
+        if not cfg_auto_get(cfg):
             return route
         lvl, every = self.route_level(), self.every_item()
         avoid = (frozenset(self.avoid_set()) | self._dry_keep(target)) or None
@@ -2578,6 +2610,15 @@ class Automation:
         # with a party, plan as if the others have no raft — they're heavy and usually nobody carries one (Dan,
         # 2026-10-30): a dry way even when you have one yourself
         carry = set() if party else have
+        if party:
+            # (12-24, Omni: Go to Gulgulthra bought the mine pass, the party said "everyone has mine pass" — then this
+            #  pass read the mine-pass gate as water nobody carries a raft for, went 'round' it 596 rooms by the
+            #  black star key and the slums, and took the party through the Cracked Tunnel worms.) Same rule as the
+            #  boss pass: what you hold that every follower is known to carry (party sync kit, '@have') counts
+            try:
+                carry = set(have) & set(self.party_carry())
+            except Exception:
+                carry = set()
         needy = self._needy_rooms(here, route, carry)
         if not needy:
             return route
@@ -3364,7 +3405,9 @@ class Automation:
                 self.log(f"Go to {target[0]}/{target[1]} — started by {by.split(' ← ')[0]}")
                 # not yours: no sys goto (tokens.shortcut). A Find or a Multi Go to you started is yours (Dan, 12-22:
                 # "use sys goto's instead of walking if it speeds things up")
-                self._goto_auto = None if by.startswith(("monfind.", "multigoto.", "meet.")) else tuple(target)
+                # (12-24, Dan: boss hunts too — Hunt now and the timed ones; the necromancer is close by sys goto)
+                self._goto_auto = None if by.startswith(("monfind.", "multigoto.", "meet.", "bosshunt.", "questrun.")) \
+                    else tuple(target)
             else:
                 self._goto_auto = None
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
@@ -4303,6 +4346,12 @@ class Automation:
         mg = getattr(self.s, "multigoto", None)
         if mg is not None:
             mg.note_stop(why)                        # (your Stop ends a Multi Go to too)
+        qr = getattr(self.s, "questrun", None)
+        if qr is not None:
+            try:
+                qr.note_stop(why)                    # (12-24: and a quest run)
+            except Exception:
+                pass
         self._route_warn_until = 0
         self._arrived_at = 0                         # (review 12-20 b: no fetching a member after the Go to — comeback._scattered)
         getattr(self, "holds", {}).pop("route warning", None)
@@ -4699,7 +4748,7 @@ class Automation:
         self._late_flush()
         if getattr(self, "_al_pending", None):
             self._al_pending_tick(now)
-        if self.cfg.attack_last and st.in_combat:
+        if st.in_combat and self.attack_last_here():
             self._al_last_call(now)
         b_ = getattr(self, "_bring", None)
         if b_ and b_.get("from") and st.room and st.room != b_["from"]:
@@ -4890,6 +4939,8 @@ class Automation:
         self._stale_combat(now)
         # 1. run
         if cfg.auto_combat and st.max_hp and cfg.run_pct and st.hp_pct() < cfg.run_pct and (mobs or st.in_combat):
+            if self._heal_before_run(now):
+                return
             if self.ready("run", 3):
                 self.flee()
             return
@@ -5064,6 +5115,8 @@ class Automation:
         # 4b. light / hide / search
         if self.lights.tick():
             return
+        if self.hazard_wear.tick():
+            return
         if self.misc_tick():
             return
         # 5. rest
@@ -5234,6 +5287,62 @@ class Automation:
             self._area_fb_said = key
             names = ", ".join(sorted({(r or {}).get("name", "?") for r in recs}))
             self.log(f"Area spell {cfg.multi_spell} won't hurt {names} — {sp.get('Name') or sp.get('Short')} instead")
+        return sp
+
+    FINISH_CAST_PCT = 90      # a finisher that fizzles more often than this isn't 'sure'
+
+    def _area_finisher(self, cur_sp, mobs):
+        """Dan, 12-24 (an idea from mudengine): once a cheaper area spell you know is sure to kill everything left in
+        the room this round — its least damage after resists at least each monster's HP left (MME HP less what we've
+        done, shared over the monsters of that name) — cast it instead of the big one. None = keep the big one."""
+        from .spells import calc, spell_kind
+        cfg, st, sb = self.cfg, self.st, self.s.spellbook
+        cl = getattr(self.s, "combatlog", None)
+        recs = [m[1] for m in mobs if m[1]]
+        if not cur_sp or cl is None or len(recs) < 2 or len(recs) != len(mobs):
+            return None
+        cur_cost = int(cur_sp.get("ManaCost") or 0)
+        if cur_cost <= 0:
+            return None
+        count = {}
+        for r in recs:
+            k = (r.get("name") or "").lower()
+            count[k] = count.get(k, 0) + 1
+        left = []
+        for r in recs:
+            hp = int(r.get("hp") or 0)
+            done = cl.fight_dmg.get((r.get("name") or "").lower(), 0)
+            if hp <= 0 or done <= 0:
+                return None                            # not hit yet / HP unknown: can't be sure
+            left.append((r, max(0, hp - done / count[(r.get("name") or "").lower()])))
+        lvl = int(st.level or cfg.char_level or 0)
+        scast, bonus = self.spellcasting(), cfg.spell_dmg_bonus
+        avail = st.ma - self._spell_reserve() if st.max_ma else 10 ** 6
+        best = None
+        for sp in self.s.known_spell_dicts():
+            cost = int(sp.get("ManaCost") or 0)
+            if spell_kind(sp) in (None, "single") or sp.get("Number") == cur_sp.get("Number") or \
+                    cost >= cur_cost or cost > avail or sp.get("Number") in sb.refused or \
+                    not self.spell_ok(sp, len(mobs)):
+                continue                               # (no level floor: a sure kill is a sure kill)
+            sure = True
+            for r, need in left:
+                c = calc(sp, lvl, r, scast, bonus)
+                avg = max(1, (c.min + c.max) / 2)
+                least = c.per_cast * (c.min / avg) * c.casts
+                if spell_kind(sp) == "divided":
+                    least /= len(recs)                 # split over the room
+                if c.cast_chance < self.FINISH_CAST_PCT or c.full_resist > 0 or sb.useless(r, sp) or least < need:
+                    sure = False
+                    break
+            if sure and (best is None or cost < best[0]):
+                best = (cost, sp)
+        if not best:
+            return None
+        sp = best[1]
+        if self.ready("area_finish_said", 10):
+            self.log(f"Finishing the room with {sp.get('Name') or sp.get('Short')} ({best[0]} mana) — sure to kill "
+                     f"what's left; saves {cur_cost - best[0]} on {cur_sp.get('Name') or cur_sp.get('Short')}")
         return sp
 
     def area_ok(self, n_mobs: int | None = None) -> bool:
@@ -6244,7 +6353,23 @@ class Automation:
         if not (t and time.time() - t < 120):
             return False
         r = getattr(self, "_aggro_room", {}).get(sl)
-        return r is None or self.st.room is None or r == self.st.room
+        if not (r is None or self.st.room is None or r == self.st.room):
+            return False
+        # (Grimor 12-23, 0.8.310: emerald guardians set to Friend slashed Dimebag; the party stepped out, and a minute
+        #  later Grimor walked back in alone and MudPilot opened with 'aa emerald guardian' — two guardians, dead in
+        #  one round.) One you've marked Friend / Neutral / Run is fought back only while it's swinging at you, or
+        #  for a few seconds after it went for one of the party — not on sight later
+        try:
+            from .gamerules import eff
+            att = eff(self.cfg, "monster_attitude").get(sl)
+        except Exception:
+            att = None
+        if att in ("friend", "neutral", "run") and getattr(self, "_aggro_who", {}).get(sl) != "me" \
+                and time.time() - t > self.MATE_AGGRO_SECS:
+            return False
+        return True
+
+    MATE_AGGRO_SECS = 8
 
     def _note_aggro(self, text):
         """Remember a non-hostile mob that hits or attacks us, so we defend ourselves."""
@@ -6265,6 +6390,9 @@ class Automation:
                     self._aggro = getattr(self, "_aggro", {})
                     self._aggro[sl] = time.time()
                     self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
+                    if self.__dict__.setdefault("_aggro_who", {}).get(sl) != "me" or \
+                            time.time() - self._aggro.get(sl, 0) > 120:
+                        self._aggro_who[sl] = "mate"
                     self._note_npc_turned(sl)
                     rest_ = low[low.index(sl) + len(sl):].split()
                     if '"' not in low and not NPC_REPLY_RE.search(low) and \
@@ -6287,6 +6415,7 @@ class Automation:
                 self._aggro = getattr(self, "_aggro", {})
                 self._aggro[sl] = time.time()
                 self.__dict__.setdefault("_aggro_room", {})[sl] = st.room
+                self.__dict__.setdefault("_aggro_who", {})[sl] = "me"
                 self._note_npc_turned(sl)
                 self._learn_aggressive(shown, _rec)
                 # (0.8.227.11, Dan: meditating, a crab walked in and swung for three rounds before MudPilot fought
@@ -6547,6 +6676,10 @@ class Automation:
                 if calc(ms_sp, lvl_, None, sc_, cfg.spell_dmg_bonus).round_dmg > 0 and \
                         sum(calc(ms_sp, lvl_, r, sc_, cfg.spell_dmg_bonus).round_dmg for r in ms_recs) <= 0:
                     ms_ok = False
+        if ov is None and not aoe_no and cfg.multi_spell and area_ok and ms_ok and st.in_combat:
+            fin = self._area_finisher(ms_sp, mobs)
+            if fin:
+                ms_sp, ms_name = fin, fin.get("Short") or ms_name
         if ov is None and not aoe_no and cfg.multi_spell and area_ok and ms_ok:
             sp = ms_sp
             cost = int(sp.get("ManaCost", 0)) if sp else 0
@@ -6556,8 +6689,10 @@ class Automation:
             if st.max_ma and cfg.rest_below_ma and not risky:
                 floor = max(floor, int(st.max_ma * cfg.rest_below_ma / 200))
             if not st.max_ma or st.ma - floor >= cost:
-                if st.in_combat and getattr(self, "_area_armed", 0):
+                if st.in_combat and getattr(self, "_area_armed", 0) and \
+                        getattr(self, "_area_armed_num", None) in (None, (sp or {}).get("Number")):
                     return        # the game repeats it every round; re-sending only toggles combat and loses one
+                    #               (a different one — the cheaper finisher, _area_finisher — goes out)
                 if not st.in_combat and time.time() - (getattr(self, "_area_armed", 0) or 0) < 3.5:
                     return        # (0.8.224, real logs — 1,513 times: just sent, no *Combat Engaged* yet)
                 if self.ready("cast", cfg.spell_round_secs if st.in_combat else 2.0):
@@ -6566,6 +6701,7 @@ class Automation:
                     self.why("cast", spell=ms_name, target=None, area=True, mobs=len(mobs),
                              in_combat=st.in_combat)
                     self._area_armed = time.time()
+                    self._area_armed_num = (sp or {}).get("Number")
                     self._last_spell, self._cast_target = None, None   # single-target picks re-arm after it
                     self._attack_cmd = (cfg.cast_cmd.format(short=ms_name, target="").strip(), time.time())
                     self._al_answered = {}
@@ -7677,10 +7813,20 @@ class Automation:
         avg = float(((rec.get("attack_data") or {}).get("mme_avg")) or 0)
         hits = getattr(self, "_eco_hits", {})
         seen = max([v for k, v in hits.items() if (rec.get("name") or "").lower() in k] or [0])
-        if max(avg, seen / 2) > st.max_hp * 0.06:
+        # (12-24, a level-19 mage's report: the old 'hits for over 6% of max HP' rule never let a 199-HP mage drain a
+        #  salamander — 36 a round, while his dtch does ~39 and heals it. A monster that out-hits the drain is still
+        #  killed the fast way; one the drain out-heals is drained)
+        try:
+            from .spells import calc
+            heal = calc(sp, st.level or cfg.char_level, rec, self.spellcasting(), cfg.spell_dmg_bonus).round_dmg
+        except Exception:
+            heal = 0
+        if max(avg, seen / 2) >= max(heal, st.max_hp * 0.06):
             return False                             # it hurts: the hardest-hitting spell, kill it fast
         cost = int(sp.get("ManaCost") or 0)
-        floor = max(int(self._spell_reserve() or 0), int(st.max_ma * (cfg.rest_below_ma or 30) / 100))
+        # (12-24, Dan: the drain is a heal — it may use the mana kept back from attack spells. It stops at the
+        #  rest-for-mana line; 'rest below mana' 0 (never rest for mana) is no line, not 30%)
+        floor = int(st.max_ma * int(cfg.rest_below_ma or 0) / 100)
         if st.ma - cost < floor:
             return False
         if not self.ready("cast", cfg.spell_round_secs if st.in_combat else 2.0):
@@ -7946,6 +8092,16 @@ class Automation:
         except Exception:
             return False
 
+    def _follow_settling(self, now) -> bool:
+        """Following someone else's walk and only just in this room (under 1.2 s): Search each room waits."""
+        st = self.st
+        try:
+            following = bool(st.party) and len(st.party) > 1 and not self.x.leading() and not self.walking
+        except Exception:
+            following = False
+        ra = getattr(self, "_room_at", (None, 0))
+        return following and ra[0] == st.room and now - ra[1] < 1.2
+
     def misc_tick(self) -> bool:
         """Auto-light in dark rooms, auto-hide while resting, auto-search rooms MME says hide an exit."""
         st, cfg = self.st, self.cfg
@@ -7974,6 +8130,15 @@ class Automation:
                 self._searched_room, self._search_left = st.room, max(int(cfg.search_count or 1), 1)
                 self._search_answered = True          # a new room's first search never waits on the last room's
             if getattr(self, "_search_left", 0):
+                # (12-23 report, a follower: searching the moment it walked in behind the leader, with the game saying
+                #  'Why don't you slow down' — the search queued ahead of its attack and the fight was over before
+                #  the attack went. Hold searches 4 s after the game says we're too fast, and when following, let the
+                #  room settle 1.2 s first: its monsters and the party's attacks show, and a fight goes first)
+                now_ = time.time()
+                if now_ - getattr(self, "_too_fast_at", 0) < 4:
+                    return True
+                if self._follow_settling(now_):
+                    return False
                 # Grimor, 2026-12-02: 'Search each room 2 times' searched only every 2nd room — a 2 s gap between
                 # searches skipped the next room and the walk moved on before the 2nd. Now: the next search goes as
                 # soon as the last one is answered (2 s at most), and the walk waits for this room's searches.
@@ -9773,6 +9938,7 @@ class Automation:
                     else:
                         self._tp_resend = (lt[0], at)
         elif re.search(r"typing too quickly|command ignored|too many messages sent|why don'?t you slow down", low):
+            self._too_fast_at = time.time()           # (auto Search holds a few seconds: it's the one that can wait)
             if self.ready("too_fast_note", 60):
                 self.log(f"The game says we're sending too fast: '{text.strip()}'")
         # 0.8.200 (MudPlay's notes): the game refuses the rest — don't resend it every 4 s
@@ -11464,6 +11630,29 @@ class Automation:
                      "attacking instead")
         return True
 
+    HEAL_RUN_WAIT = 2.5      # s after the heal before-run for the HP to show it
+    HEAL_RUN_AGAIN = 20.0    # one heal-first per stretch under the run line
+
+    def _heal_before_run(self, now) -> bool:
+        """Dan, 12-24 (an idea from mudengine): at the run line, heal once first and run only if the heal didn't lift
+        HP back over it — a run drags the room along, splits the party and loses the kill. Not when HP is under half
+        the run line (no time), not twice in a row. True = this tick's work (the heal went, or we're seeing it land)."""
+        st, cfg = self.st, self.cfg
+        if not (getattr(cfg, "heal_before_run", True) and cfg.auto_heal):
+            return False
+        hr = getattr(self, "_heal_run", None)
+        if hr and now - hr < self.HEAL_RUN_WAIT:
+            return True                                # the heal's answer first
+        if hr and now - hr < self.HEAL_RUN_AGAIN:
+            return False                               # healed and still under the line: run
+        if st.hp_pct() < cfg.run_pct / 2:
+            return False                               # too low to spend a round on it
+        if not self.heal_tick():
+            return False                               # no heal to give (no mana, no spell): run
+        self._heal_run = now
+        self.log(f"HP {st.hp}/{st.max_hp} — under the run line ({cfg.run_pct}%): healing first, running if it doesn't help")
+        return True
+
     def heal_tick(self) -> bool:
         """Heal yourself or the party member who needs it most (MegaMUD Spells + Party tabs):
         minor / major heals by HP %, an area heal when enough of the party is hurt, priority
@@ -11801,6 +11990,14 @@ class Automation:
         t = a.get("held")
         return bool(t) and time.time() - t < 60
 
+    def attack_last_here(self) -> bool:
+        """Attack last on in this room: the box, and where it's set to count (Settings → Party; tankarea)."""
+        from . import tankarea
+        try:
+            return tankarea.attack_last_here(self.s)
+        except Exception:
+            return bool(self.cfg.attack_last)
+
     def attack_last_hold(self, mobs, being_hit) -> bool:
         """Attack last no longer holds the attack back (Revolution, 2026-10-31: "it's waiting for others to attack
         first — I want it to attack immediately, then attack again if someone attacks after me"). The attack goes at
@@ -11917,6 +12114,8 @@ class Automation:
             return
         if not cfg.attack_last or not ac or now - ac[1] > 30 or not (st.in_combat or now - ac[1] < 5):
             return
+        if not self.attack_last_here():
+            return                                 # (12-24) not one of this character's tank areas
         ra_ = getattr(self, "_room_at", (None, 0))
         if any(e and e[0] == "move" for e in (st.pending or [])) or ra_[1] > ac[1] or \
                 (st.room and ra_[0] and ra_[0] != st.room):
@@ -14400,13 +14599,18 @@ class Automation:
                                 r"^you find nothing|^your search (?:reveals|revealed|turns up|turned up) nothing", re.I)
 
     SEARCH_CHECK_AT = 3                  # searches before looking to make sure it's the right room
-    SEARCH_MAX = 20                      # then keep going up to this many (Dan, 2026-11-02: "the exit is there" —
-    #                                      Buddy, a half-ogre, missed 10/275's north exit 8 times)
+    SEARCH_MAX = 40                      # then keep going up to this many (Dan, 2026-11-02: "the exit is there" —
+    #                                      Buddy, a half-ogre, missed 10/275's north exit 8 times; 12-23: Tank, a
+    #                                      half-ogre, "can take 10-15 searches sometimes" — 20 went round / stopped
+    #                                      after ~20 s of searching. ~1 a second: 40 s, then round if there's a way)
+    SEARCH_ONLY_WAY = 3                  # the only way there: up to SEARCH_MAX × this before stopping (~2 min;
+    #                                      Dan 12-23: about 2x the most anybody should ever need — Tank's worst ~44)
     PARTY_SEARCH = 4                     # each helper searches this many times, asked again every 20 s
 
     def _search_gate(self, pre, d, here) -> bool:
         """pMUD: 'search north', then wait — 'You found an exit…' means go, 'You notice nothing different'
-        means search again — after 3, look to check it's the right room, then on up to 8 — then go round. Already in Obvious exits = no search needed.
+        means search again — after 3, look to check it's the right room, then on up to SEARCH_MAX — then go round
+        (the only way: on up to SEARCH_MAX × SEARCH_ONLY_WAY, then stop). Already in Obvious exits = no search needed.
         True = waiting (don't move this tick)."""
         cmds = [c for c in (pre or []) if SEARCH_CMD_RE.match(c)]   # (MegaMUD writes 'sea n' too — m12pyr #4)
         if not cmds:
@@ -14457,7 +14661,7 @@ class Automation:
                             return True
                     self.send("")
                     return True
-                if sw["tries"] >= self.SEARCH_MAX * (2 if sw.get("again") else 1):
+                if sw["tries"] >= self.SEARCH_MAX * (self.SEARCH_ONLY_WAY if sw.get("again") else 1):
                     self._search_wait = None
                     n = sw["tries"]
                     if sw.get("helped"):

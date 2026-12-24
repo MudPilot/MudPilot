@@ -333,6 +333,11 @@ class AutoLight:
     def party_tick(self) -> bool:
         """'@dark' both ways (whichever light switch is on, or none). True = took the tick."""
         b, st, cfg, now = self.bot, self.bot.st, self.s.settings, time.time()
+        g_ = bool(getattr(st, "globe_on", None) and st.globe_on())
+        if g_ != getattr(self, "_globe_said", False):
+            self._globe_said = g_
+            b.log("Unnatural darkness on us — no light lifts it: not lighting or asking for one, waiting for it to lift"
+                  if g_ else "The unnatural darkness lifted")
         dark = bool(st.view and st.view.name == "(dark)")
         if not dark:
             self._defer = None

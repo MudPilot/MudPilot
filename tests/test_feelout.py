@@ -52,19 +52,24 @@ check(f"room known: goes on with the Go to ({replans})", replans and replans[0][
 st.candidates = [(1, 1), (1, 2)]; sent.clear(); logs.clear()
 show({"N", "S"})
 f.start((15, 1053)); f.tick(); peek([("giant", {"big": 1})]); f.tick(); peek([("drake", {"aggr": 1})]); f.tick()
-check(f"every way out deadly: no step ({sent})", not any(c in ("north", "south") for c in sent) and not f.active
-      and any("every way out looks dangerous" in l for l in logs))
+check(f"every way out deadly: no step, waits to look again ({sent})", not any(c in ("north", "south") for c in sent)
+      and f.active and any("every way out looks dangerous" in l.lower() for l in logs))
+f.job["blocked_until"] = 0; sent.clear(); f.tick()
+check(f"…then looks again ({sent})", sent and sent[0].startswith("l "))
+f.job["t"] -= f.GIVE_UP_SECS; f.job["blocked_until"] = 0; f.job["asked"] = None
+f.job["peeked"] = {"N": [("giant", {"big": 1})], "S": [("drake", {"aggr": 1})]}; f.tick()
+check("…and gives up only at the time limit", not f.active)
 
 # keeps going up to 10 rooms, then gives up
 st.candidates = [(1, 1), (1, 2)]; sent.clear(); logs.clear()
 show({"N"})
 f.start((15, 1053))
-for i in range(12):
+for i in range(f.MAX_STEPS + 2):
     f.tick(); peek(); f.tick()
     if f.job:
         f.job["moved_t"] -= 10; st.view_seq += 1; f.tick()
 steps = sum(1 for c in sent if c == "north")
-check(f"walks up to 10 rooms, then stops ({steps})", steps == 10 and not f.active)
+check(f"walks up to {f.MAX_STEPS} rooms, then stops ({steps})", steps == f.MAX_STEPS == 40 and not f.active)
 
 # your Stop / something else walking ends it
 show({"N"}); f.start((15, 1053)); b.walking = True; f.tick()

@@ -119,8 +119,21 @@ SHIPPED = {"monster_attitude": {"gigantic black ooze": "run", **{f"{g} guardian"
            "monster_order": {"small gibbering horror": "first"}}
 
 
+# Item rules every character starts with — the lowest level: a rule of yours for the same item wins ("normal" takes
+# it away). (Dan, 12-24: "auto pickup black star key default max 2 for everybody" — the key the Mithril Mine / Black
+# House ways need; hunting dark cultists for one sent a party round the slums)
+SHIPPED_ITEM_RULES = ("black star key: get, max 2",)
+
+
 def eff(cfg, field: str):
     """What this character goes by: shipped < all < board < character, "normal" taking a rule away."""
+    if field == "item_rules":
+        mine = list(_eff(cfg, field) or [])
+        have = {_rule_key(ln) for ln in mine}
+        gone = set()
+        for src in [_load(_path(s, _board(cfg))).get(field) for s in ("all", "board")] + [getattr(cfg, field, None)]:
+            gone |= {_rule_key(ln) for ln in (src or []) if _rule_spec(ln) == NORMAL}
+        return [ln for ln in SHIPPED_ITEM_RULES if _rule_key(ln) not in have | gone] + mine
     base = SHIPPED.get(field)
     if base:
         out = dict(base)

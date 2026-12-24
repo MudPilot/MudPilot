@@ -557,6 +557,9 @@ class Settings:
     bless_min_mana_pct: int = 25        # blesses hold below this mana % (a rule's own 'Don't cast below MA %' wins)
     party_bless_min_mana_pct: int = 0   # party blesses hold below this mana %; 0 = same as bless_min_mana_pct
     run_pct: int = 0                    # 0 = never run (running just drags a pile of mobs along)
+    hazard_wear: bool = True            # (12-24) put on a carried item that stops a room's damage there, off after
+    min_lives: int = 1                  # (12-24) back in by itself with fewer lives than this: stay put (0 = off)
+    heal_before_run: bool = True        # (12-24) at the run line: one heal first; run only if it didn't lift HP over it
     # resting
     auto_rest: bool = True
     rest_cmd: str = "rest"
@@ -687,6 +690,9 @@ class Settings:
     rank_cmd: str = "{rank}rank"        # frontrank / midrank / backrank ({rank} = front/mid/back)
     attack_last: bool = False           # attack at once, and again after each party member joins in (be the last)
     attack_last_wait: float = 8         # (not used any more) ...but attack anyway after this many seconds
+    # (Dan, 12-24: Miserable tanks in the Whites in his +rcol gear, Dimebag everywhere else) where attack last is on:
+    attack_last_where: str = "everywhere"   # "everywhere" | "only" (in attack_last_areas) | "except" (outside them)
+    attack_last_areas: str = ""         # area names, ';' or ',' between — matched in the room's name or its folder
     # MegaMUD "Other" options
     pick_locks: bool = False            # pick locks instead of bashing
     bash_cmd: str = "bash {dir}"
@@ -734,6 +740,7 @@ class Settings:
     eco_fight_holders: bool = True      # Eco in a party: still fight what can hold / knock down / stun (12-10)
     use_leader_stash: bool = True       # following a MudPilot leader: stash in its loop's stash room (12-10)
     follower_bash_help: bool = True     # following: bash a door with a party member I see bashing it (12-10)
+    share_telepaths: bool = True        # (12-24) my other characters' personal telepaths, same realm, in my convo box
     trust_my_characters: bool = True    # my other characters on this PC, same BBS: every @ allowed (12-10)
     who_on_entry: bool = True           # 'who' once a connect, on entering the realm: everyone online → Game Data (12-10)
     game_exit_cmd: str = ""             # sent before a normal Disconnect / relog
@@ -775,6 +782,8 @@ class Settings:
     stash_cmd: str = "drop {qty} {item}"
     stash_hide: bool = True             # hide it after dropping
     stash_hide_cmd: str = "hide {qty} {item}"   # hides it from your pack (instead of dropping it)
+    use_sys_map: bool = True            # lost: ask the board's 'sys map' (tried once a board, remembered)
+    hide_stash_missing: bool = True     # the game's "You notice your X is missing from your stash!": off the screen
     stash_looted: bool = True           # (not used any more) also stash every item the Get button picks up (weapons that sell, etc.)
     stash_each_lap: bool = True         # walk to the stash room at the end of each lap if you're carrying any
     stash_min_copper: int = 500         # ...but only when it's worth this much (copper value) or more

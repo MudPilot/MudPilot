@@ -17,11 +17,12 @@ dime = config.Settings(); dime.save = lambda: None; dime.board = "Stock"
 tommy = config.Settings(); tommy.save = lambda: None; tommy.board = "Stock"
 para = config.Settings(); para.save = lambda: None; para.board = "Paradigm"
 GR.RECHECK = 0
-check("nothing shared: own rules as before", GR.eff(dime, "item_rules") == [] and GR.eff(dime, "monster_order") == {"small gibbering horror": "first"})   # (shipped default)
+_SI = list(GR.SHIPPED_ITEM_RULES)   # (12-24: shipped item rules, lowest level)
+check("nothing shared: own rules as before", GR.eff(dime, "item_rules") == _SI and GR.eff(dime, "monster_order") == {"small gibbering horror": "first"})   # (shipped default)
 GR.set_layer(dime, "char", "item_rules", ["diamond: get"])
 GR.set_layer(dime, "all", "monster_order", {"nanati sorceress": "first"})
 check("Dimebag collects diamonds", "diamond: get" in GR.eff(dime, "item_rules"))
-check("…Tommy doesn't", GR.eff(tommy, "item_rules") == [])
+check("…Tommy doesn't", GR.eff(tommy, "item_rules") == _SI)
 check("everyone attacks the nanati sorceress first — any board",
       all(GR.eff(c, "monster_order").get("nanati sorceress") == "first" for c in (dime, tommy, para)))
 GR.set_layer(dime, "board", "monster_attitude", {"town guard": "friend"})
@@ -30,7 +31,7 @@ check("a board rule is only for that board", GR.eff(tommy, "monster_attitude") =
       and GR.eff(para, "monster_attitude") == _sh)
 GR.set_layer(tommy, "board", "item_rules", ["rope and grapple: get, max 1"])
 GR.set_layer(tommy, "char", "item_rules", ["rope and grapple: never"])
-check("the character's own rule wins over the board's", GR.eff(tommy, "item_rules") == ["rope and grapple: never"])
+check("the character's own rule wins over the board's", GR.eff(tommy, "item_rules") == _SI + ["rope and grapple: never"])
 check("…and the board's still applies to the others", "rope and grapple: get, max 1" in GR.eff(dime, "item_rules"))
 GR.set_layer(tommy, "char", "monster_order", {"nanati sorceress": GR.NORMAL})
 check("'normal' takes a shared rule away for one character", "nanati sorceress" not in GR.eff(tommy, "monster_order")

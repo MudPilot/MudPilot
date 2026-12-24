@@ -181,10 +181,11 @@ class ChatPane(ttk.Frame):
     # MegaMUD's default conversation colours
     COLORS = {"gossip": "#ff00ff", "auction": "#c0c000", "telepath": "#ffffff", "say": "#008000",
               "gangpath": "#808000", "broadcast": "#00ff00", "yell": "#ff5050", "realm": "#c0c0c0",
-              "location": "#ffff00", "action": "#ffaa55"}
-    LABELS = {"realm": "Enter/Exit", "location": "Location (pro)", "action": "Actions"}
+              "location": "#ffff00", "action": "#ffaa55", "tp-other": "#a0a0ff"}
+    LABELS = {"realm": "Enter/Exit", "location": "Location (pro)", "action": "Actions",
+              "tp-other": "My other characters' telepaths"}
     CHANNELS = ("gossip", "telepath", "say", "gangpath", "broadcast", "auction", "yell", "realm", "location",
-                "action")
+                "action", "tp-other")
 
     def __init__(self, master, app):
         super().__init__(master, padding=4)
@@ -427,6 +428,9 @@ class ChatPane(ttk.Frame):
             if who.startswith("You → "):
                 return f"You telepath {who[6:]}: {msg}"
             return f"{who} telepaths: {msg}"
+        if ch == "tp-other":
+            frm, _, to = (who or "").partition(" → ")
+            return f"tp to {to} from {frm}: {msg}"
         if ch == "broadcast":
             return f'Broadcast from {who} "{msg}"'
         if ch == "realm":

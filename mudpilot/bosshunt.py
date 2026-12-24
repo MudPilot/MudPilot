@@ -154,12 +154,8 @@ class BossHunt:
                 self.note(mon["num"], "didn't go — no route from here")
                 self._book_check(mon, rec)
                 continue
-            if len(route) > int(cfg.boss_hunt_max_steps or 80) and not rec.get("hunt_far"):
-                s.log(f"Boss hunt: {mon['name']} is due, but it's {len(route)} steps away "
-                      f"(limit {cfg.boss_hunt_max_steps}) — not going")
-                self.note(mon["num"], f"didn't go — {len(route)} steps away (limit {cfg.boss_hunt_max_steps})")
-                self._book_check(mon, rec)
-                continue
+            # (2026-12-24, Dan: "hunt should always just happen. 80 isn't that far" — Tank skipped the necromancer at
+            #  274 walking steps, close with a sys goto. A ticked hunt goes however far it is; no step limit.)
             origin = None if on_loop else (getattr(self, "_chain_from", None) or here)
             self._chain_from = None
             back = (b.path, b.loop) if on_loop else None
@@ -190,12 +186,11 @@ class BossHunt:
                 plain = None
             cands.append((len(plain) if plain is not None else 10 ** 6, mon, rec, room, sweep))
         cands.sort(key=lambda x: x[0])
-        limit = int(self.s.settings.boss_hunt_max_steps or 80)
         ranked = []
         for _n, mon, rec, room, sweep in cands:
             route = self._route(here, room)
             ranked.append((len(route) if route is not None else 10 ** 6, mon, rec, room, route, sweep))
-            if route is not None and (len(route) <= limit or rec.get("hunt_far")):
+            if route is not None:
                 break                                  # the one it goes for
         return ranked
 
@@ -372,6 +367,8 @@ class BossHunt:
             if not a["arrived"]:
                 a["arrived"] = now
             present = any(m["num"] == a["num"] for m in s.bosses.bosses_in_view())
+            if not present and self._blind_attack(a, now):
+                return
             if not present and a.get("sweep") and now - a["arrived"] > SWEEP_LOOK:
                 nxt = a["sweep"].pop(0)                # not in this lair: the next one
                 a.update(room=nxt, arrived=0, leg_t=now, leg0=now)
@@ -400,6 +397,33 @@ class BossHunt:
                 return
             if now - a.get("leg_t", a["t"]) > 20:
                 return self._done("the walk there stopped")
+
+    BLIND_AFTER = 2.0       # s in a dark lair (the torch / a look first) before swinging at the boss blind
+
+    def _blind_attack(self, a, now) -> bool:
+        """Dan, 12-24: "if we're walking into a bosses room, mudpilot should automatically attempt to engage even if
+        its dark" — Lady of the Dark's room: they'd walk in and stand there, nothing on the room's list. Too dark to see
+        in the boss's own room: put the boss on the list, as if it had been seen, and the fight logic swings at it.
+        Not there → the game's 'Your command had no effect' takes it off again (Bot._attack_no_effect) and the
+        hunt's usual wait / next lair goes on. Once per room per hunt. True = just done (this tick's work)."""
+        s, st = self.s, self.s.state
+        v = st.view
+        if v is None or getattr(v, "name", None) not in ("(dark)", "(blind)"):
+            return False
+        if st.room is not None and tuple(st.room) != tuple(a["room"]):
+            return False
+        if tuple(a.get("blind_room") or ()) == tuple(a["room"]) or now - a["arrived"] < self.BLIND_AFTER:
+            return False
+        mon = s.world.monsters.get(int(a["num"]))
+        if not mon:
+            return False
+        a["blind_room"] = tuple(a["room"])
+        a["arrived"] = now                             # its wait in the room counts from the swing
+        if not any(r and int(r.get("num", -1)) == int(mon["num"]) for _sh, r in v.monsters):
+            v.monsters = list(v.monsters) + [(mon["name"], mon)]
+            st.view_seq += 1
+        s.log(f"Boss hunt: too dark to see in here — attacking {mon['name']} blind (it should be here)")
+        return True
 
     def _route(self, here, room):
         """The way there as a Go to finds it: through doors you pick or bash, or with keys it fetches on the way

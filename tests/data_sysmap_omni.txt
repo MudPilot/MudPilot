@@ -1,0 +1,56 @@
+The following people are in your travel party:
+  Miserable Cunt                 (Ranger)     [M: 50%] [H:100%]   - Backrank
+  Tommy Chong                    (Mystic)     [K: 75%] [H:100%]   - Frontrank
+  Mayhem                         (Warlock)    [M: 95%] [H:100%]   - Frontrank
+  Grimor                         (Priest)     [M: 80%] [H: 95%]   - Backrank
+  Dimebag Darrel                 (Priest)     [M: 98%] [H:100%]   - Frontrank
+[HP=260/MA=370]:sys map
+                        
+                        
+                        
+                        
+          *--*          
+              \         
+               \        
+       *--L  L  *       
+       |     |   \      
+       |     |    \     
+    *--*--L--X--*--L--* 
+    |        |    /     
+    |        |   /      
+    L        *  *       
+               /        
+              /         
+          L--*          
+            /           
+           /            
+          *             
+         /              
+[HP=260/MA=370]:Mayhem moves to attack small gibbering horror.
+[HP=260/MA=370]:w
+Miserable swings at small gibbering horror!
+[HP=260/MA=370]:You swing at small gibbering horror!
+[HP=260/MA=370]:You pound small gibbering horror for 7 damage!
+[HP=260/MA=370]:You pound small gibbering horror for 16 damage!
+[HP=260/MA=370]:Grimor swings at small gibbering horror!
+[HP=260/MA=370]:Tommy kicks small gibbering horror for 18 damage!
+[HP=260/MA=370]:Tommy swings at small gibbering horror!
+[HP=260/MA=370]:Tommy kicks small gibbering horror for 22 damage!
+[HP=260/MA=370]:Tommy kicks small gibbering horror for 22 damage!
+[HP=260/MA=370]:Tommy swings at small gibbering horror!
+[HP=260/MA=370]:Mayhem lunges at small gibbering horror!
+[HP=260/MA=370]:The small gibbering horror gibbers madly at Tommy!
+[HP=260/MA=370]:The small gibbering horror moves towards you!
+[HP=260/MA=370]:Ancient Ruin
+Also here: shadowraith, fierce shadowraith.
+Obvious exits: ePast, wQest
+small gibbering horror moves into the room from the ePast.
+[HP=260/MA=370]:[HP=260/MA=370]:Mayhem walks into the room from the ePast.
+[HP=260/MA=370]:Tommy walks into the room from the ePast.
+[HP=260/MA=370]:Grimor walks into the room from the ePast.
+[HP=260/MA=370]:Miserable walks into the room from the ePast.
+[HP=260/MA=370]:w
+Tommy telepaths: @wait (confused)
+[HP=260/MA=370]:Mayhem is looking around the room.
+[HP=260/MA=370]:Grimor is looking around the room.
+[HP=260/MA=370]:

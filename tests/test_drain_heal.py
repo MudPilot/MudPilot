@@ -35,7 +35,25 @@ check("…HP 85%: still drains, up to the rest max or 90% (Dan, 2026-11-14)", go
 check("…HP 92% (over 90%): no", not go(weak, 765))
 check(f"hard-hitting {hard['name']}: no — kill it fast", not go(hard, 500))
 check(f"undead {undead['name']}: no — nothing to drain", not go(undead, 500))
+st.rest_below_ma = 30
 check("short of mana (under the rest line): no", not go(weak, 500, ma=60))
+st.rest_below_ma = 0
+check("rest below mana 0 (no line): drains at 60 mana (12-24)", go(weak, 500, ma=60))
+st.spell_mana_reserve = 200
+check("the attack-spell reserve doesn't stop it — it's a heal (12-24, Dan)", go(weak, 500, ma=150))
+st.spell_mana_reserve = 0
+st.rest_below_ma = 30
+_mh = g.max_hp; b._drain_track = None; b._drain_immune = set()
+g.max_hp = 199
+from mudpilot.spells import calc as _calc
+_dt = b.s.spellbook.find("dtch")
+_heal = _calc(_dt, 55, weak, b.spellcasting(), 0).round_dmg
+_avg = float(weak["attack_data"]["mme_avg"])
+check(f"small max HP: a monster the drain out-heals ({_avg:.0f} < {_heal}) is drained (12-24)",
+      _avg < _heal and go(weak, 100))
+b._drain_track = None; _ad = weak["attack_data"]; _old = _ad["mme_avg"]; _ad["mme_avg"] = _heal + 5
+check("…one that out-hits the drain is killed fast", not go(weak, 100))
+_ad["mme_avg"] = _old; g.max_hp = _mh; b._drain_track = None; b._drain_immune = set()
 check("doesn't know dtch: no", not go(weak, 500, known=["mmis", "magm"]))
 g.known_spells = ["mmis", "magm", "dtch", "simp"]
 # through fight(): two monsters → the normal pick; the last one → dtch
