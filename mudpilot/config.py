@@ -424,6 +424,12 @@ class Settings:
     attack_cmd: str = "a {target}"
     min_mobs: int = 1
     max_mobs: int = 99
+    # 12-24 (Dan): more than this many here → lure: engage one just after a round goes off and step back out before
+    # the next, fight what follows in the room behind, go back in. 0 = off
+    lure_above: int = 0
+    # the tracker panel right of the game text (12-24, Dan): boss hunt lairs + quest steps. Collapsed = a small button
+    side_panel_open: bool = True
+    side_panel_width: int = 260
     defend_out_of_range: bool = True     # fight back if attacked even outside min/max
     skip_zero_exp: bool = True           # don't attack shopkeepers/NPCs worth 0 exp
     attack_neutral: bool = False         # MME alignment Neutral (shopkeepers, slaves) — not hostile

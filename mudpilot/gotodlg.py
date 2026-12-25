@@ -81,6 +81,11 @@ class Picker(tk.Toplevel):
         mode = "goto" if self.run else mode
         self.app, self.s, self.mode = app, app.s, mode
         self.title("Goto location…" if mode == "goto" else "Run a loop…")
+        if mode != "goto":
+            try:
+                self.s.pick_up_new_paths()           # (loop files dropped in the paths folder since the last look)
+            except Exception:
+                pass
         self._how = tk.StringVar(value=self.run or "walk")
         if self.adding:
             self.title("Add stops to Multi Go to…")

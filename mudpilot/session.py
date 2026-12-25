@@ -1147,6 +1147,8 @@ class Session:
             self.pageback.tick()
         except Exception:
             pass
+        if now - getattr(self, "_paths_scan_at", now - 30) >= 60:
+            self.pick_up_new_paths()
         while not self._bg.empty():
             try:
                 self._bg.get_nowait()()
@@ -2636,6 +2638,7 @@ class Session:
     def load_saved_paths(self):
         """Read every saved path; reuse cached room matches, match the rest in the background."""
         self.paths = []
+        self._paths_loaded = True
         os.makedirs(self.paths_dir, exist_ok=True)
         self._match_cache = self._load_cache()
         todo = []
@@ -2687,6 +2690,37 @@ class Session:
         self.on_paths_changed()
         if then:
             then()
+
+    def pick_up_new_paths(self):
+        """Loop / path files dropped into the paths folder while MudPilot runs show up in the lists by themselves
+        (12-24, Dan: two new white dragon loops copied in weren't in the Loop list until a restart or an import).
+        Looked for once a minute (Session.poll) and when the loop picker opens; the folder is read off the window's
+        thread, and new files are matched like an import."""
+        import threading
+        self._paths_scan_at = time.time()
+        if not getattr(self, "_paths_loaded", False) or getattr(self, "paths_busy", None) or \
+                getattr(self, "_paths_scanning", False):
+            return                                   # (paths never read here — tests, headless: nothing to add to)
+        d = self.paths_dir
+        known = {os.path.normcase(os.path.abspath(p.filename)) for p in (self.paths or []) if p.filename}
+        self._paths_scanning = True
+
+        def work():
+            try:
+                new = [f for f in find_mp_files(d) if os.path.normcase(os.path.abspath(f)) not in known] \
+                    if os.path.isdir(d) else []
+            except OSError:
+                new = []
+            self._bg.put(lambda: self._new_paths_found(new, d))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _new_paths_found(self, new, d):
+        self._paths_scanning = False
+        if not new or d != self.paths_dir or getattr(self, "paths_busy", None):
+            return
+        self.log(f"New path file(s) in the paths folder: {', '.join(os.path.basename(f) for f in new[:6])}"
+                 + (f" +{len(new) - 6} more" if len(new) > 6 else "") + " — adding them")
+        self.import_paths(new)
 
     def import_paths(self, files: list[str], on_done=None):
         """Copy .mp files into this board's paths folder and match them to MME rooms in the

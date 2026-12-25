@@ -41,8 +41,9 @@ b.goto = fake_goto
 held = {"v": set()}
 b.held_items = lambda: set(held["v"])
 plans = []
-def fake_plan(mp, loop, nums, near=None):
-    plans.append(list(nums)); return True, ""
+plan_kw = []
+def fake_plan(mp, loop, nums, near=None, **k):
+    plans.append(list(nums)); plan_kw.append(k); return True, ""
 b.errands.plan = fake_plan
 
 AB = 126
@@ -127,8 +128,9 @@ tick()
 tick(1, age=False)
 qr.have_answer("Tommy", "{no}")
 tick()
-check(f"nobody spare: gets one for Tommy ({plans}, {logs[-1:]})", plans == [[917]]
-      and any("for Tommy" in x for x in logs[-3:]))
+check(f"nobody spare: gets one for Tommy and one for us in one trip ({plans}, {plan_kw[-1:]}, {logs[-1:]})",
+      plans == [[917]] and any("Tommy" in x and "2 gleaming shards" in x for x in logs[-3:])
+      and (plan_kw[-1].get("counts") == {917: 2} or plan_kw[-1].get("for_members") == {917: ["Tommy"]}))
 
 # a kill step: waits for the monster, a kill counts for everyone
 qr.cancel("test")

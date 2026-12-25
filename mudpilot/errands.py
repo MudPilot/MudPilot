@@ -690,7 +690,10 @@ class Errands:
                     + (f" ({who} has it — MudPilot won't kill an NPC for it)" if who else ""))
         return None
 
-    def plan(self, mp, loop, missing: list, near=None) -> tuple[bool, str]:
+    def plan(self, mp, loop, missing: list, near=None, for_members=None, counts=None) -> tuple[bool, str]:
+        """for_members: {item: [member, …]} — one bought / asked for each of them at the same shop and handed over
+        there; counts: {item: n} — farm till you carry n (12-24, the quest runner: a saracen head or a dwarven ale for
+        each of four, in one trip, not four)."""
         w = self.s.world
         todo, bad = [], []
         self.too_strong = {}                          # (item droppers source_for left out this time: too strong)
@@ -720,7 +723,12 @@ class Errands:
             hurting = num in w.spell_items(self.s.world.room_spells.get(self.s.state.room))                 if self.s.state.room and (getattr(self.s.world, "room_spells", {}) or {}).get(self.s.state.room) else False
             src = self.source_for(num, toward if len(left) == 1 and not hurting else None, got, at, near=near,
                                   without=set(left) - {num})
-            todo += self._expand(src)               # (a trade: its items' fetches first — 12-21, the glowing key)
+            steps_ = self._expand(src)               # (a trade: its items' fetches first — 12-21, the glowing key)
+            if counts and counts.get(num, 1) > 1:
+                steps_ = [dict(x, count=counts[num]) if x.get("num") == num else x for x in steps_]
+            todo += steps_
+            if for_members and for_members.get(num) and src.get("kind") in ("shop", "ask") and not src.get("chain"):
+                todo += [dict(src, **{"for": m}) for m in for_members[num]]
             got.add(num)
             left.remove(num)
             at = src["room"]
@@ -1196,8 +1204,9 @@ class Errands:
         """Before going after a key: does someone in the party carry one? ('@have black star key' →
         '@do give black star key to Miserable'.) True = waiting on them."""
         bot, w = self.bot, self.s.world
-        if cur.get("for") or cur.get("party_done") or cur["kind"] in ("shop", "recipe", "stash"):
-            return False
+        if cur.get("for") or cur.get("party_done") or cur["kind"] in ("shop", "recipe", "stash") or \
+                cur.get("count", 1) > 1:
+            return False                              # (one each for the party: the quest runner asked them already)
         me = (self.s.settings.my_name or "").lower()
         members = [n for n in (self.s.state.party or {}) if n.lower() != me]
         ca = getattr(self, "_carry_all", None)
@@ -1250,7 +1259,7 @@ class Errands:
         bot, st, w = self.bot, self.bot.st, self.s.world
         a = self.active
         cur.setdefault("t0", now)
-        if now - cur["t0"] > self.FARM_MINS * 60:
+        if now - cur["t0"] > self.FARM_MINS * 60 * max(1, cur.get("count", 1)):
             return self._give_up(f"Stopped: no {w.item_name(cur['num'])} after {self.FARM_MINS} min farming")
         cfg = self.s.settings
         if not cfg.auto_combat:
@@ -1277,7 +1286,8 @@ class Errands:
         nxt = rooms[(i + 1) % len(rooms)] if st.room in rooms or i >= 0 else \
             min(rooms, key=lambda k: (k[0] != (st.room or k)[0], abs(k[1] - (st.room or k)[1])))
         cur["i"] = rooms.index(nxt)
-        bot.status = f"Farming for the {w.item_name(cur['num'])} — {nxt[0]}/{nxt[1]} next"
+        cnt = f" ({bot.held_count(cur['num'])} of {cur['count']})" if cur.get("count", 1) > 1 else ""
+        bot.status = f"Farming for the {w.item_name(cur['num'])}{cnt} — {nxt[0]}/{nxt[1]} next"
         if st.room != nxt:
             def done(ok, cur=cur):
                 if not ok:
@@ -1388,10 +1398,12 @@ class Errands:
         bot, st, w, cfg = self.bot, self.bot.st, self.s.world, self.s.settings
         now = time.time()
         have = bot.held_items() or set()
-        if any(t.get("key") in have for t in a["todo"]):
+        if any(t.get("key") in have and t.get("count", 1) <= 1 for t in a["todo"]):
             # the key turned up (the party handed one over, or it dropped): no farming or slot for it
-            a["todo"] = [t for t in a["todo"] if t.get("key") not in have]
-        while a["todo"] and not a["todo"][0].get("for") and a["todo"][0]["num"] in have and not (
+            a["todo"] = [t for t in a["todo"] if t.get("key") not in have or t.get("count", 1) > 1]
+        while a["todo"] and not a["todo"][0].get("for") and a["todo"][0]["num"] in have and (
+                a["todo"][0].get("count", 1) <= 1 or bot.held_count(a["todo"][0]["num"]) >= a["todo"][0]["count"]) \
+                and not (
                 a["todo"][0]["kind"] == "stash" and (self.bot.stash.busy() or now - a["todo"][0].get("started", 0) < 6)):
             got = a["todo"].pop(0)
             bot.log(f"Got the {w.item_name(got['num'])}")
@@ -1407,7 +1419,7 @@ class Errands:
         # (before the farm: the black star key lying in the room was walked past to farm cultists for it —
         # tests/test_black_house_door.py; the farm branch returned before this check)
         floor = " ".join(n for _q, n in (st.view.items if st.view else [])).lower()
-        if w.item_name(cur["num"]).lower() in floor and not cur.get("for") and cur.get("floor_gets", 0) < SHOP_TRIES + 1:
+        if w.item_name(cur["num"]).lower() in floor and not cur.get("for") and cur.get("floor_gets", 0) < SHOP_TRIES + cur.get("count", 1):
             # (0.8.227.19, errands bug hunt: capped — one it can't pick up (too heavy, or a longer name with ours in
             #  it) sent 'get' every 3 s for good; after that the errand goes on as if it weren't there)
             if bot.ready("errand_floor", 3):

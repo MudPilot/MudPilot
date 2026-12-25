@@ -637,10 +637,15 @@ class App:
 
         left = ttk.Frame(pane)
         stf = self.s.settings
-        self.term = tk.Text(left, background=BG, foreground=FG[None][0], insertbackground=TEXT,
+        # the game text, and the tracker panel right of it (boss hunt lairs / quest steps — sidepanel.py)
+        self.term_pane = tk.PanedWindow(left, orient="horizontal", sashwidth=5, background=PANEL, borderwidth=0,
+                                        sashrelief="flat", opaqueresize=True)
+        termf = tk.Frame(self.term_pane, background=BG)
+        self.term_pane.add(termf, stretch="always")
+        self.term = tk.Text(termf, background=BG, foreground=FG[None][0], insertbackground=TEXT,
                             font=self._term_font(), wrap="word",
                             borderwidth=0, padx=6, pady=4, state="disabled", width=60, height=10)
-        sb = ttk.Scrollbar(left, command=lambda *a: (self._see_cancel(), self.term.yview(*a)))
+        sb = ttk.Scrollbar(termf, command=lambda *a: (self._see_cancel(), self.term.yview(*a)))
         self._term_sb = sb
         self.term.configure(yscrollcommand=self._on_term_scroll)
         for k, (n, b) in FG.items():
@@ -659,8 +664,15 @@ class App:
                               borderwidth=0, relief="flat")
         self.entry.pack(fill="x", ipady=5)
         ent_row.pack(side="bottom", fill="x", pady=(4, 0))
+        self.term_pane.pack(fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.term.pack(side="left", fill="both", expand=True)
+        try:
+            from .sidepanel import SidePanel
+            self.side_panel = SidePanel(self, self.term_pane)
+        except Exception as ex:
+            self.side_panel = None
+            self.s.log(f"Tracker panel couldn't start ({ex})")
         # number pad / F-key macros must win over the command line's own typing (else "8" lands in the box)
         self.entry.bindtags(("MPScreen", "MPMacro") + self.entry.bindtags())
         self.entry.bind_class("MPMacro", "<KeyPress>", self._macro_key)
@@ -1333,6 +1345,10 @@ class App:
         ttk.Label(f, text="Engage rules", style="Head.TLabel").grid(row=r, column=0, sticky="w"); r += 1
         self._row(f, r, "Attack only if mobs ≥", "min_mobs", to=20, hint="minimum attackable mobs in room"); r += 1
         self._row(f, r, "…and mobs ≤", "max_mobs", to=99, hint="skip rooms with more than this"); r += 1
+        self._row(f, r, "Lure when mobs >", "lure_above", to=20, hint="pull a few out to the room behind (0 = off)",
+                  tip="More monsters here than this: MudPilot attacks one just after a round goes off and steps back "
+                      "the way it came before the next round, fights whatever follows, then goes back in. It uses "
+                      "your plain attack, not a backstab, so sneaking is broken and they follow."); r += 1
         self._check(f, "defend_out_of_range", "Fight back if attacked outside that range").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "danger_check", "Danger check: before a lair, rest up if what spawns there could hurt too much "

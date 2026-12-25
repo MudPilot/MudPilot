@@ -88,5 +88,15 @@ n = len(calls)
 s.bosshunt.tick()
 check(f"room unsure after the rest: on to the next lair, not 'the walk there stopped' ({calls[n:]})",
       s.bosshunt.active is a and len(calls) == n + 1 and calls[-1] != first)
+# Omni 12-24: one lair only through Black Wasteland (avoided) ended the hunt with 8 of 16 unchecked — skip it instead
+blocked = a["sweep"][0]
+b.goto = lambda room, then=None, ask=None: (calls.append(room) or room != blocked)
+g.candidates = [a["room"]]
+a["arrived"] = time.time() - BH.SWEEP_LOOK - 1
+left = len(a["sweep"])
+n = len(calls)
+s.bosshunt.tick()
+check(f"a lair it can't get to is skipped ({calls[n:]})", s.bosshunt.active is a and calls[n:n + 1] == [blocked]
+      and len(calls) == n + 2 and len(a["sweep"]) == left - 2 and blocked in a.get("skipped", []))
 os.remove(bosses.BOSS_FILE_OVERRIDE)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

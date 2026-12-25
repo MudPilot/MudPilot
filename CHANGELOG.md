@@ -2,6 +2,35 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.313
+**New: Lure** (Settings → Combat → "Lure when mobs >", 0 = off)
+- With more monsters in a room than that number, MudPilot waits for a round to go off, attacks one with your plain
+  attack and steps straight back the way it came before the next round lands. It fights whatever follows in the room
+  behind (looting and resting there as usual), then goes back in, and lures again while there are still too many.
+- A lure never uses a backstab, so sneaking is always broken and the monsters follow.
+- If nothing follows twice in a row, that room is fought as usual for 10 minutes. Party followers don't lure; they go
+  with the leader.
+
+**Boss hunts**
+- A lair the hunt can't get to is skipped, and the hunt checks the rest instead of giving up halfway.
+- In a party, a door key you don't carry (one with no shop or drop, like the dragon key) is asked for from the party
+  instead of the way being called "only through an avoided area".
+
+**Quests (Run it)**
+- With a party, a step's item is got for everyone who needs one in one trip: a drop is farmed until there's one each,
+  a shop item is bought for each member at the shop and handed over there.
+- An item an NPC hands out (like the heavy box) is asked for by each member, instead of the run stopping.
+- Steps that roll a stat (reading a book against intellect) are tried up to 50 times.
+
+**Tracker panel**
+- A panel right of the game text while a boss hunt checks several lairs or a quest run is going: lairs ticked off
+  (and the ones it can't reach), quest steps done / now / to do. Drag its edge to size it; the ▸ button folds it to a
+  slim strip with the counts.
+
+**Paths**
+- Loop and path files copied into the paths folder while MudPilot runs show up in the lists by themselves within a
+  minute (or as soon as you open Run a loop…) — no import or restart needed.
+
 ## 0.8.312
 **New: Passive monsters** (Game Data → Monsters → Attitude → Passive, or `@passive <monster>` remotely)
 - For monsters that only fight when provoked: MudPilot kills them one at a time, never uses an area spell on them

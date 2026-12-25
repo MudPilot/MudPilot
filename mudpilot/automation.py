@@ -625,6 +625,25 @@ class Automation:
         self._held_cache = (ck, nums, w.items)
         return set(nums) | picked
 
+    def held_count(self, num) -> int:
+        """How many of item #num you carry ('2 saracen heads' → 2; 12-24, the quest runner farming one for each
+        member). 0 = none, or the pack not read yet."""
+        st, w = self.st, self.s.world
+        name = (w.item_name(num) or "").lower()
+        if not name:
+            return 0
+        n = 0
+        for part in re.split(r",\s*", f"{st.carrying or ''}, {st.keys or ''}".lower()):
+            p = re.sub(r"\s*\([^)]*\)\s*$", "", part.strip().rstrip("."))
+            m = re.match(r"^(\d+)\s+(.*)$", p)
+            k, p = (int(m.group(1)), m.group(2)) if m else (1, p)
+            p = re.sub(r"^(?:an?\s+|the\s+|some\s+)", "", p).strip()
+            if p in (name, name + "s", name + "es") or (name.endswith("y") and p == name[:-1] + "ies"):
+                n += k
+        if not n and num in (self.picked_items() or ()):
+            n = 1
+        return n
+
     def path_needs(self, mp: MPath) -> list:
         """[(item number, soft)] the exits on this path need, in order, no repeats."""
         w, out, seen = self.s.world, [], set()
@@ -733,7 +752,11 @@ class Automation:
             if hit and time.time() - hit[0] < 600:
                 missing = hit[1]
             else:
-                missing = frozenset(n for n in need if not self.errands.source_for(n))
+                # (12-24, Omni: Tommy carried the dragon key for the Unholy Temple door — MME has nowhere to get one,
+                #  so the way in was thrown out and the crimson mist hunt stopped at "only through Black Wasteland".
+                #  With party members, a key MME can't place is still asked for: errands.plan's party step)
+                mates = [m for m in (self.st.party or {}) if m.lower() != (self.cfg.my_name or "").lower()]
+                missing = frozenset(n for n in need if not self.errands.source_for(n) and not mates)
                 self._opener_ok = {**cache, ck: (time.time(), missing)}
             if not missing:
                 # (goto_sweep 2026-12-06: only "over the limit?" matters — stop adding up once it is; a 14-room Go to
@@ -5073,6 +5096,8 @@ class Automation:
             self.log("Held and being hit with Combat off — fighting back" if held_ else
                      "Being hit with Combat off and not moving on — fighting back")
         no_attack_room = self._no_attack_room()
+        if self._lure_tick(mobs, being_hit):
+            return
         fmobs = self._leave_alone(mobs)               # (jeweled vipers: never, unless someone's pinned — Dan, 12-08)
         if mobs and not fmobs:
             no_attack_room = True                     # only monsters we leave alone here: walk on, even being bitten
@@ -6293,6 +6318,101 @@ class Automation:
         if self.st.resting or self._under_rest_line():
             return []
         return idle[:1]
+
+    _lure = None           # a lure under way (see _lure_tick)
+    LURE_WAIT = 6.0        # longest wait for the gap between rounds before going anyway
+    LURE_GIVE_UP = 2       # lures in a row that brought nothing out: stop luring this room for a while
+    LURE_REST_SECS = 600
+
+    def _lure_tick(self, mobs, being_hit) -> bool:
+        """12-24 (Dan): "Luring works best when running in mid round, engaging, and getting out before the round goes
+        off." More monsters here than Settings → Combat 'Lure when mobs >': wait for a round to go off, attack one
+        with the plain attack (a backstab keeps you sneaking and nothing follows), step straight back the way we came,
+        fight what followed there, then walk back in — and again while there are still too many. True = this tick
+        is the lure's."""
+        cfg, st, now = self.cfg, self.st, time.time()
+        lu = getattr(self, "_lure", None)
+        if lu is None:
+            n = int(getattr(cfg, "lure_above", 0) or 0)
+            if n <= 0 or len(mobs) <= n or not cfg.auto_combat or not self.walking or not self.path:
+                return False
+            if st.party and len(st.party) > 1 and not self.x.leading():
+                return False                       # a follower goes where the leader goes
+            if self.in_deadly() or self._rushing() or not st.room or len(st.history) < 2:
+                return False
+            if st.in_combat and now - getattr(self, "_room_at", (None, now))[1] > 4:
+                return False                       # already in a fight here a while: just fight it
+            back = st.history[-2]
+            if back == st.room:
+                return False
+            if time.time() < (getattr(self, "_lure_off", {}) or {}).get(st.room, 0):
+                return False                       # nothing came out the last few times: fight it as usual
+            w = self.s.world
+            here, there = w.room(st.room), w.room(back)
+            out = next((d for d, ex in (here.exits.items() if here else []) if ex.to == back and ex.kind == "normal"), None)
+            inn = next((d for d, ex in (there.exits.items() if there else []) if ex.to == st.room and ex.kind == "normal"),
+                       None)
+            if not out or not inn or (st.view and st.view.exits and out not in st.view.exits):
+                return False
+            self._lure = lu = {"phase": "wait", "room": st.room, "back": back, "out": out, "in": inn, "t": now,
+                               "n": len(mobs)}
+            self.log(f"{len(mobs)} monsters here (lure above {n}) — luring some out to the room {DIR_WORDS.get(out, out).lower()}")
+        ph = lu["phase"]
+        if ph == "wait":
+            if st.room != lu["room"]:
+                self._lure = None
+                return False
+            left = self.s.clock.left()
+            if left is not None and not (left[1] >= 0.55 and left[0] > 1.0) and now - lu["t"] < self.LURE_WAIT:
+                self.status = "Luring — waiting for the round to go off"
+                return True
+            tgt = self.target_word(mobs[0]) if mobs else ""
+            atk = (cfg.attack_cmd or "a {target}").format(target=tgt)
+            self.send(atk.strip())
+            self.send(lu["out"].lower())
+            lu.update(phase="out", t=now)
+            self.status = f"Luring {tgt} — stepping {DIR_WORDS.get(lu['out'], lu['out']).lower()}"
+            return True
+        if ph == "out":
+            if st.room == lu["back"]:
+                if mobs or st.in_combat:
+                    lu.update(phase="fight", t=now)
+                    self._lure_none = 0
+                    self.log(f"Lured {', '.join(sh for sh, _r in mobs) or 'a monster'} out")
+                    return False                   # fight it here (the walk waits: walk())
+                p = float(getattr(self.s.clock, "period", 5.0) or 5.0)
+                if now - lu["t"] > p + 3:
+                    self._lure_none = getattr(self, "_lure_none", 0) + 1
+                    if self._lure_none >= self.LURE_GIVE_UP:
+                        self.__dict__.setdefault("_lure_off", {})[lu["room"]] = now + self.LURE_REST_SECS
+                        self._lure_none = 0
+                        self.log("Nothing followed — fighting that room as usual for a while")
+                    self.send(lu["in"].lower())
+                    lu.update(phase="return", t=now)
+                self.status = "Luring — seeing what follows"
+                return True
+            if now - lu["t"] > 5:
+                self._lure = None                  # the step out never happened (a door, held): fight as usual
+                self.__dict__.setdefault("_lure_off", {})[lu["room"]] = now + self.LURE_REST_SECS
+                self.log("Couldn't step out to lure — fighting here")
+                return False
+            return True
+        if ph == "fight":
+            if mobs or st.in_combat or st.resting or self._under_rest_line() or st.room != lu["back"]:
+                if st.room != lu["back"] and not st.in_combat and not mobs:
+                    self._lure = None              # moved off (a run, a Go to): the lure's over
+                return False                       # fight / loot / rest as usual; the walk waits
+            self.send(lu["in"].lower())
+            lu.update(phase="return", t=now)
+            self.status = "Lured ones done — going back in"
+            return True
+        if ph == "return":
+            if st.room == lu["room"] or now - lu["t"] > 6:
+                self._lure = None
+                return False
+            return True
+        self._lure = None
+        return False
 
     def _run_from_here(self):
         """The name of a monster in this room whose attitude is Run (Dan 12-14: 'there's a couple monsters that should
@@ -12849,6 +12969,8 @@ class Automation:
     def walk(self, mobs, in_range):
         st, cfg, mp = self.st, self.cfg, self.path
         now = time.time()
+        if getattr(self, "_lure", None):
+            return                             # luring: the step back in is the lure's (see _lure_tick)
         if getattr(self, "_planning", False):
             self.status = "Calculating route — one moment please…"
             return                             # the new route is on its way (bgplan): don't walk the old one

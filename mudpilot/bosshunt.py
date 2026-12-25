@@ -235,7 +235,7 @@ class BossHunt:
         s, b = self.s, self.s.bot
         self.active = {"num": mon["num"], "name": mon["name"], "room": room, "dead_since": rec.get("dead_since") or 0,
                        "back": back, "from": origin, "t": time.time(), "arrived": 0,
-                       "killed": 0, "sweep": list(sweep[1:]), "lairs": len(sweep),
+                       "killed": 0, "sweep": list(sweep[1:]), "lairs": len(sweep), "order": list(sweep),
                        "trip": WALK_SECS * len(route)}     # (a far one — Hunt now from 263 steps — gets the walk too)
         b._boss_ok = room                              # stop-before-boss doesn't stop us at its door
         s.log(f"Boss hunt: {mon['name']} {why} — "
@@ -370,13 +370,7 @@ class BossHunt:
             if not present and self._blind_attack(a, now):
                 return
             if not present and a.get("sweep") and now - a["arrived"] > SWEEP_LOOK:
-                nxt = a["sweep"].pop(0)                # not in this lair: the next one
-                a.update(room=nxt, arrived=0, leg_t=now, leg0=now)
-                b._boss_ok = nxt
-                done_n = a["lairs"] - len(a["sweep"])
-                s.log(f"Boss hunt: no {a['name']} here — lair {done_n} of {a['lairs']}: {nxt[0]}/{nxt[1]}")
-                b.goto_bg(nxt, done=lambda ok, a=a, nxt=nxt: ok or self.active is not a
-                          or self._done(f"no way on to {nxt[0]}/{nxt[1]}"))
+                self._sweep_next(a, f"no {a['name']} here")                    # not in this lair: the next one
                 return
             if not present and now - a["arrived"] > (SWEEP_LOOK if a.get("lairs") else WAIT_THERE):
                 return self._done(f"{a['name']} wasn't in any of its {a['lairs']} lairs (someone got it first?)"
@@ -510,6 +504,27 @@ class BossHunt:
         mins = regen / 60
         self.s.log(f"Boss hunt: looking for {mon['name']} again in "
                    + (f"{mins / 60:.0f} h" if mins >= 90 else f"{mins:.0f} min"))
+
+    def _sweep_next(self, a, why):
+        """On to the next lair of a sweep. One we can't get to (12-24, Omni: crimson mist's 3/611 — "only through Black
+        Wasteland" — ended the hunt with 8 of 16 lairs unchecked) is passed over for the one after it."""
+        s, b, now = self.s, self.s.bot, time.time()
+        if self.active is not a:
+            return
+        if not a.get("sweep"):
+            return self._done(f"{a['name']} wasn't in any lair it could get to (someone got it first?)")
+        nxt = a["sweep"].pop(0)
+        a.update(room=nxt, arrived=0, leg_t=now, leg0=now)
+        b._boss_ok = nxt
+        done_n = a["lairs"] - len(a["sweep"])
+        s.log(f"Boss hunt: {why} — lair {done_n} of {a['lairs']}: {nxt[0]}/{nxt[1]}")
+
+        def after(ok, a=a, nxt=nxt):
+            if ok or self.active is not a:
+                return
+            a.setdefault("skipped", []).append(nxt)
+            self._sweep_next(a, f"can't get to {nxt[0]}/{nxt[1]}, skipping it")
+        b.goto_bg(nxt, done=after)
 
     def _done(self, why):
         s, b = self.s, self.s.bot

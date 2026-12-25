@@ -30,6 +30,7 @@ from __future__ import annotations
 import re
 import time
 
+SKILL_TRIES = 50       # a step that rolls a stat ('peruse red book' vs intellect): tried this many times
 TRIES = 3              # a step that doesn't move anyone's flag this many times: stop
 CHECK_SECS = 14.0      # after a step: this long for the flags to come back
 SETTLE_SECS = 2.5      # out of combat this long after arriving before the step
@@ -231,9 +232,10 @@ class QuestRun:
                 elif key:
                     n = r["tries"].get(key, 0) + 1
                     r["tries"][key] = n
-                    if n >= TRIES:
+                    if n >= (SKILL_TRIES if self._skill_check(r["step"]) else TRIES):
                         return self._fail(f"'{r['step']['how']}' didn't move anyone's flag after {n} tries")
-                    s.log(f"Quest run: {r['step']['how']} — no flag moved yet; again ({n}/{TRIES})")
+                    s.log(f"Quest run: {r['step']['how']} — no flag moved yet; again ({n}/"
+                          f"{SKILL_TRIES if self._skill_check(r['step']) else TRIES})")
             step, who = self.next_step(ab)
             if not step:
                 self.run = None
@@ -286,21 +288,18 @@ class QuestRun:
                     num, member = todo
                     if num in have:
                         return
-                    # nobody spare: get one more (for them) — then round again to hand it over
-                    if not r.get("fetched_for") == (num, member):
-                        from types import SimpleNamespace
-                        where = step["where"]
-                        mp = SimpleNamespace(title=f"Go to {where[0]}/{where[1]}", steps=[])
-                        b._goto_target = where
-                        ok, why = b.errands.plan(mp, False, [num])
-                        r["fetched_for"] = (num, member)
-                        if not ok:
-                            return self._fail(f"'{step['how']}' needs a {s.world.item_name(num)} for {member} — {why}")
-                        s.log(f"Quest run: getting a {s.world.item_name(num)} for {member}")
-                        r.update(phase="walking", t=now, target=where, idle=None, back="items")
-                        self._changed()
+                    # nobody spare: one for everyone short, in one go (12-24, Dan's sunstone wristband run with four:
+                    # a saracen head each, a dwarven ale each — one trip, not one per member), then round again to
+                    # hand them over
+                    if r.get("fetched_for") != num:
+                        r["fetched_for"] = num
+                        return self._fetch_for_all(r, step, num, now)
                     return
             missing = [i for i in items if i not in have]
+            npc_ = [i for i in missing if (getattr(s.world, "npc_gives", None) or {}).get(i)]
+            if npc_ and not r.get("fetched"):
+                r["fetched"] = True                 # (Tolgard's heavy box: you ask for it yourself)
+                return self._fetch_for_all(r, step, npc_[0], now)
             if missing and not r.get("fetched"):
                 from types import SimpleNamespace
                 where = step["where"]
@@ -351,7 +350,11 @@ class QuestRun:
             return
         if ph == "walking":
             if st.room and tuple(st.room) == r.get("target") and not b.walking and not b.errands.active:
-                if r.pop("back", None) == "items":
+                back_ = r.pop("back", None)
+                if back_ == "npcask":
+                    r.update(phase="npcask", t=now, npc_i=-1, npc_t=0.0)
+                    return
+                if back_ == "items":
                     # (asked again: a member may have looted one while we farmed — their own MudPilot picks it up)
                     r.update(phase="items", t=now, fetched_for=None, have_asked=0.0,
                              have={k: v for k, v in (r.get("have") or {}).items() if v})
@@ -376,6 +379,8 @@ class QuestRun:
                     return
                 return self._fail(f"the Go to stopped short ({(b.status or 'not walking')[:80]})")
             return
+        if ph == "npcask":
+            return self._npc_ask_tick(r, now)
         if ph == "settle":
             if st.in_combat or b.walking:
                 r["t"] = now
@@ -392,7 +397,9 @@ class QuestRun:
                 return
             if not r["sent"]:
                 r["before"] = self.flags(r["ab"])
-                s.send(step["cmd"])
+                me_ = s.settings.my_name or "me"
+                if not r["party"] or me_ in r["who"] or not r["who"]:
+                    s.send(step["cmd"])             # (past it already: only the members do it)
                 r["sent"] = True
                 r["do_t"] = now
                 return
@@ -436,6 +443,105 @@ class QuestRun:
                 r["looked"] = now
                 s.send("l", from_bot=True)
             return
+
+    def _skill_check(self, step) -> bool:
+        """The step's command rolls a stat (MME 'testskill' — 'peruse red book' against intellect): it fails often and
+        is simply tried again (mudinfo: "Wait 10 seconds and try again")."""
+        w, cmd = self.s.world, (step or {}).get("cmd") or ""
+        if not cmd or step.get("kill"):
+            return False
+        cf = "Room {}/{}".format(*step["where"]) if step.get("where") else None
+        for tb in (getattr(w, "textblocks", {}) or {}).values():
+            if cf and tb[2] != cf:
+                continue
+            for line in str(tb[0]).splitlines():
+                if line.lower().startswith(cmd.lower() + ":") and "testskill" in line.lower():
+                    return True
+        return False
+
+    def _fetch_for_all(self, r, step, num, now):
+        """Get item #num for everyone the step is for who hasn't one: an NPC that hands it out (Tolgard's heavy box)
+        → each of them asks; a shop → one each, bought and handed over there; a drop → farmed till there's one each."""
+        s, b, w = self.s, self.s.bot, self.s.world
+        me = s.settings.my_name or "me"
+        hv = r.get("have") or {}
+        short = [n for n in r["who"] if n != me and not hv.get((n, num))]
+        mine = (me in r["who"] or not r["party"]) and num not in (b.held_items() or set())
+        if not r["party"]:
+            short = []
+        name = w.item_name(num)
+        g = next((g_ for g_ in (getattr(w, "npc_gives", None) or {}).get(num) or []
+                  if self._ask_ok(g_, step)), None)
+        if g:
+            who = ([me] if mine else []) + short
+            r.update(npc=g, npc_who=who, npc_num=num)
+            s.log(f"Quest run: '{g['cmd']}' at {g['room'][0]}/{g['room'][1]} gives the {name} — "
+                  f"{', '.join(who)} ask{'s' if len(who) == 1 else ''}")
+            if s.state.room and tuple(s.state.room) == tuple(g["room"]):
+                r.update(phase="npcask", t=now, npc_i=-1, npc_t=0.0)
+                return
+            r.update(phase="walking", t=now, target=tuple(g["room"]), idle=None, back="npcask")
+            b.goto_bg(tuple(g["room"]), done=lambda ok, r=r: ok or self.run is not r
+                      or self._fail(f"no way to {g['room'][0]}/{g['room'][1]} for the {name}"))
+            self._changed()
+            return
+        from types import SimpleNamespace
+        where = step["where"]
+        mp = SimpleNamespace(title=f"Go to {where[0]}/{where[1]}", steps=[])
+        b._goto_target = where
+        src = b.errands.source_for(num)
+        n_all = len(short) + (1 if me in r["who"] else 0)
+        if src and src.get("kind") in ("shop", "ask"):
+            ok, why = b.errands.plan(mp, False, [num], for_members={num: short})
+        else:
+            ok, why = b.errands.plan(mp, False, [num], counts={num: max(1, n_all)})
+        if not ok:
+            return self._fail(f"'{step['how']}' needs a {name} for {', '.join(short) or me} — {why}")
+        s.log(f"Quest run: getting {n_all if n_all > 1 else 'a'} {name}{'s' if n_all > 1 else ''} "
+              f"({', '.join(([me] if me in r['who'] else []) + short)})")
+        r.update(phase="walking", t=now, target=where, idle=None, back="items")
+        self._changed()
+
+    def _ask_ok(self, g, step) -> bool:
+        """An NPC's hand-out is for the people at this step: its quest-flag need is the step's own 'from'."""
+        q = g.get("req") or {}
+        ab = self.run["ab"] if self.run else None
+        for a, v in (q.get("abil_eq") or []) + (q.get("abil") or []):
+            if int(a) == int(ab) and int(v) != int(step["from"]):
+                return False
+        return True
+
+    def _npc_ask_tick(self, r, now):
+        """At the NPC: the ask for each of them (ours, then '@do' to members), then the pack and '@have' again."""
+        s, b = self.s, self.s.bot
+        if s.state.in_combat or b.walking:
+            r["t"] = now
+            return
+        me = s.settings.my_name or "me"
+        who, g = r.get("npc_who") or [], r["npc"]
+        i = r.get("npc_i", -1)
+        if i + 1 < len(who):
+            if now - r.get("npc_t", 0) < DO_GAP:
+                return
+            n = who[i + 1]
+            s.send(g["cmd"] if n == me else f"/{n} @do {g['cmd']}", from_bot=n != me)
+            r.update(npc_i=i + 1, npc_t=now)
+            return
+        if now - r.get("npc_t", 0) < AFTER_DO:
+            return
+        num = r.get("npc_num")
+        r["npc_tries"] = r.get("npc_tries", 0) + 1
+        if r["npc_tries"] > TRIES:
+            return self._fail(f"'{g['cmd']}' didn't hand out the {s.world.item_name(num)}")
+        try:
+            s.send("i", from_bot=True)
+        except Exception:
+            pass
+        # ask the members again: they have theirs now
+        r.update(phase="items", t=now, fetched_for=None, have_asked=0.0, gave_t=now,
+                 have={k: v for k, v in (r.get("have") or {}).items() if v and k[1] != num})
+        if num in (b.held_items() or set()) or (r["party"] and (s.settings.my_name or "me") not in (r.get("who") or [])):
+            r["fetched"] = False                # (ours came: a later item may still need fetching)
 
     def _members_items(self, r, step, items, have, now):
         """Every member the step is for needs their own copy of each item. True = busy (asking '@have' / handing one
