@@ -1469,12 +1469,14 @@ class Extras:
                                                                        == low)] + ([f"{name}: {', '.join(ps)}"] if ps else [])
         cfg.save()
 
-    def to_stash(self, flagged_only=False, coins_only=False) -> list:
+    def to_stash(self, flagged_only=False, coins_only=False, member=False) -> list:
         """[(qty, name)] you carry that belong in the stash. flagged_only: just the Auto-stash items (a member's
-        stash room, set with '@stash': no coins, no ears — Dan, 2026-11-15)."""
+        stash room, set with '@stash': no ears — Dan, 2026-11-15; coins of the kinds ticked to stash since 12-25, member=True)."""
         cfg, st = self.cfg, self.st
         out = []
-        for k in ([] if flagged_only else cfg.stash_coins or []):
+        # (Dan 12-25: a member at the leader's stash room hides its coins too — only the kinds ticked to stash. A member
+        #  never stashed coins and walked round at 100% weight with 10,924 gold crowns)
+        for k in ([] if flagged_only and not member else cfg.stash_coins or []):
             n = st.coins.get(k, 0)
             if n > 0:
                 out.append((n, self._coin_word(k, n)))
@@ -1509,6 +1511,9 @@ class Extras:
     def stash_tick(self) -> bool:
         """Standing in the stash room with things to stash: drop (and hide) them."""
         st, cfg = self.st, self.cfg
+        cl = getattr(self.b, "cleanup", None)
+        if cl is not None and (cl.busy() or cl.holding()):
+            return False                         # moving the stash to the gang house / cleanup's close: carry it
         room = self.stash_room()
         mine = bool(room) and st.room == room
         if not mine and st.room and getattr(self.b, "_lap_path", None) is None and self.leader() is not None:
@@ -1538,7 +1543,7 @@ class Extras:
             return False
         if mine and self._party_stash():
             return True
-        items = self.to_stash(flagged_only=member, coins_only=mine and bool(self.loop_start_stash())
+        items = self.to_stash(flagged_only=member, member=member, coins_only=mine and bool(self.loop_start_stash())
                               and st.room == self.loop_start_stash())
         if not items:
             if self.looted and not member and self.b.ready("stash_inv", 30):
@@ -1557,6 +1562,11 @@ class Extras:
             for _ in range(min(qty, 30)):            # items one at a time, as before (14 cudgels = 14 hides)
                 self.send(cmd.replace("{qty} ", "").format(qty=1, item=name))
         self.b.log("Stashed " + ", ".join(f"{q} {n}" for q, n in items))
+        if mine:
+            try:
+                self.b.cleanup.note_hidden(tuple(st.room), items)   # the tally the cleanup run picks up from
+            except Exception:
+                pass
         self._stashed_visit = True
         for _q, n in items:
             self.looted.discard(n.lower())
@@ -1582,6 +1592,9 @@ class Extras:
     def stash_at_lap_end(self, loop) -> bool:
         """End of a lap: if the loop doesn't pass the stash room and you're carrying enough, go stash."""
         cfg = self.cfg
+        cl = getattr(self.b, "cleanup", None)
+        if cl is not None and (cl.busy() or cl.holding()):
+            return False
         room = self.stash_room(loop)
         if not cfg.stash_each_lap or not room or not self.to_stash():
             return False

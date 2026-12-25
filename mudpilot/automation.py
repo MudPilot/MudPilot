@@ -79,6 +79,10 @@ class Automation:
         self.partyflags = PartyFlags(self)
         from .stash import Stash
         self.stash = Stash(self)
+        from .cleanupstash import CleanupStash
+        from . import config as _cfgm
+        self.cleanup = CleanupStash(self, os.path.join(_cfgm.DATA_DIR, "cleanup_stash.json")
+                                    if not os.environ.get("MUDPILOT_NO_RECORD") else None)
         from .manualfight import ManualFight
         self.manual = ManualFight(self)
         from .doorhelp import DoorHelp
@@ -3440,16 +3444,34 @@ class Automation:
                 # not yours: no sys goto (tokens.shortcut). A Find or a Multi Go to you started is yours (Dan, 12-22:
                 # "use sys goto's instead of walking if it speeds things up")
                 # (12-24, Dan: boss hunts too — Hunt now and the timed ones; the necromancer is close by sys goto)
-                self._goto_auto = None if by.startswith(("monfind.", "multigoto.", "meet.", "bosshunt.", "questrun.")) \
-                    else tuple(target)
+                yours_ = getattr(self, "_goto_yours", None)
+                if yours_ and yours_[0] == tuple(target) and time.time() - yours_[1] < 3600:
+                    # (Dan 12-24: the party-flags re-plan of the quest run's Go to to Meia walked 323 rooms instead
+                    #  of 'sys goto sil' + 15 — it took the Go to's place as "not yours". A re-plan of a Go to that was
+                    #  yours (party flags, doors, fights, regroups) to the same room is still yours)
+                    self._goto_auto = None
+                elif by.startswith(("monfind.", "multigoto.", "meet.", "bosshunt.", "questrun.")) \
+                        or (by.startswith(("errands.", "partyflags.", "trips."))
+                            and getattr(getattr(self.s, "questrun", None), "run", None)):
+                    # (Dan 12-24: "it should be able to use sys gotos — that cuts the time to complete the quest in
+                    #  like half") a quest run you started: its item errands (heavy box, waterskins, ale) are yours too
+                    self._goto_auto = None
+                    self._goto_yours = (tuple(target), time.time())
+                else:
+                    self._goto_auto = tuple(target)
             else:
                 self._goto_auto = None
+                self._goto_yours = (tuple(target), time.time())
                 self._user_goto_at = time.time()      # your own Go to: you're taking it from here (session._rejoin)
                 self._goto_by_user = (tuple(target), time.time())   # (its 'no route' pops up; nobody else's does)
                 self._called_off = None
                 # (Dan, 2026-12-05: Goto 13/354 picked while already there left Rego aimed at the Go to before it,
                 #  13/13 — Rego then fetched a runic key from the Negative Power Plane, 244 rooms away)
                 self.resume = None
+                if getattr(getattr(self, "errands", None), "_rounds", None):
+                    # (report 12-25: 'asked the party twice … someone still has none' — after the party picked up
+                    #  rafts by hand, every Go to you picked for the next 10 min was refused without asking again)
+                    self.errands._rounds.clear()
                 if getattr(self, "errands", None) is not None and self.errands.active:
                     self.errands.cancel("Errand dropped — your Go to takes over")
                 tr_ = getattr(self.s, "trips", None)
@@ -5142,6 +5164,8 @@ class Automation:
         # 4. loot (Cash and Get are separate switches, as in MegaMUD)
         if (cfg.auto_loot or cfg.loot_cash or self.errands.active or cfg.recover_corpse) and self.loot():
             return
+        if self.cleanup.tick():
+            return                                   # moving the stash before cleanup (cleanupstash.py)
         if self.x.stash_tick():
             return
         if self.stash.tick():
@@ -7847,6 +7871,11 @@ class Automation:
         names = list(self.s.spell_candidates()) if cfg.auto_spells else list(cfg.attack_spells or [])
         cur = self.s.world.spells.get(self._last_spell) if self._last_spell is not None else None
         cur_cost = int((cur or {}).get("ManaCost") or 0) or 10 ** 6
+        if getattr(self, "_overkill_pick", None) == ((rec or {}).get("name"), self._last_spell):
+            # already finishing it with the cheaper spell: compare with the normal pick, not with itself — "nothing
+            # cheaper than magic missile" handed back to sunbolt, then magic missile again, every tick (12-25 report:
+            # ~250 'Switching spell' lines a second on one bugbear at ~0 HP)
+            cur_cost = 10 ** 6
         best = None
         for sp, rated, eff, ratio, c, src in sb.evaluate(names, rec, st.level or cfg.char_level,
                                                          self.spellcasting(), cfg.spell_dmg_bonus):
@@ -7864,6 +7893,7 @@ class Automation:
             self.log(f"Finishing {rec['name']} with {sp['Name']} — about {left} HP left (Overkill under "
                      f"{int(getattr(cfg, 'overkill_pct', 25) or 0)}%)")
         self._overkill_force = True
+        self._overkill_pick = ((rec or {}).get("name"), sp["Number"])
         try:
             self._cast_pick(sp, eff, ratio, f"finishing it, ~{left} HP left", mob, rec, tgt, len(mobs))
         finally:
@@ -7933,6 +7963,18 @@ class Automation:
         return st.ma_pct() >= floor
 
     def _drain_heal(self, mob, rec, tgt, risky) -> bool:
+        draining = getattr(self, "_drain_track", None) and time.time() - self._drain_track[3] < 40
+        r = self._drain_heal_(mob, rec, tgt, risky)
+        if not r and draining and self._cast_target and \
+                (getattr(self, "_drain_num", None) is not None and self._last_spell == self._drain_num):
+            # (12-25, a level-20 mage's report: the drain re-fires every round by itself, and the switch to the attack
+            #  spell sat out the cast cooldown the last dtch had set — one more dtch at 206/206 HP every time, 25 mana
+            #  gone, then a 90 s mana rest) the drain's done: the attack spell goes out now, not a round later
+            self._cool.pop("cast", None)
+            self._drain_track = None
+        return r
+
+    def _drain_heal_(self, mob, rec, tgt, risky) -> bool:
         """Dan: the last monster, a weak one, and you're down to where you'd rest after the fight — drain it
         (dtch: a little mana for 50-100 HP) to come out of the fight not needing that rest. Not on one that's
         kicking your ass (kill that as fast as you can), not on undead (nothing to drain), not with the mana
@@ -7991,13 +8033,24 @@ class Automation:
         floor = int(st.max_ma * int(cfg.rest_below_ma or 0) / 100)
         if st.ma - cost < floor:
             return False
+        now_ = time.time()
+        if st.in_combat and self._last_spell == sp["Number"] and self._cast_target == rec.get("name") and \
+                now_ - max(getattr(self, "_last_hit_at", 0), getattr(self, "_cast_sent_at", 0)) \
+                < float(cfg.spell_round_secs) * 2.2:
+            # (12-25, same report: a second 'dtch' a few seconds after the first restarted the fight — *Combat Off* /
+            #  *Combat Engaged*. The game repeats it every round by itself, like any attack spell: don't re-send)
+            self.status = f"Draining {mob[0]} ({sp.get('Name')}) — HP {st.hp}/{st.max_hp}"
+            dr = getattr(self, "_drain_track", None)
+            if dr and dr[0] == nm_ and getattr(self, "_last_hit_at", 0) > dr[3]:
+                self._drain_track = (nm_, dr[1], dr[2] + 1, now_)   # each drain that lands counts ('isn't working')
+            return True
         if not self.ready("cast", cfg.spell_round_secs if st.in_combat else 2.0):
             return True
         self.status = f"Draining {mob[0]} ({sp.get('Name')}) — HP {st.hp}/{st.max_hp}, back over {goal}% before it dies"
         if self.ready("drain_note", 30):
             self.log(self.status)
         self.why("cast", spell=short, target=(rec or {}).get("name"), area=False, note="drain heal", hp=st.hp, mobs=1)
-        self._last_spell = sp["Number"]
+        self._last_spell = self._drain_num = sp["Number"]
         self._cast_sent_at, self._cast_target, self._cast_area = time.time(), (rec or {}).get("name"), False
         self.s.spellbook.note_cast(rec, sp)
         self.x.counted_cast()
@@ -11995,6 +12048,71 @@ class Automation:
             self._attack_cmd = (ac[0], now)
         return True
 
+    # ---------------------------------------------------------- jail
+    # Town guards beat an evil character to 0 HP and drag it off to a locked cell; the game lets it out after its jail
+    # time (MME 'exit jail': a teleport out to Slum Street). A report (12-25, stock board, an Outlaw mage): the Rego'd
+    # Go to through Silvermere ended in a Jail Cell, "Stopped: the door south is locked" — then stood an hour after
+    # being let out, until an update restarted it. In jail the walk waits; let out, it carries on as if Rego was pressed.
+    JAIL_OUT_RE = re.compile(r"let out of jail", re.I)
+    JAIL_MAX_SECS = 90 * 60
+
+    def on_jail(self, text=""):
+        if self.JAIL_OUT_RE.search(text or ""):
+            j = getattr(self, "_jail", None)
+            if j:
+                j["out"] = True
+            return
+        self._arm_jail("dragged off to jail")
+
+    def in_jail_cell(self, room=None) -> bool:
+        st = self.st
+        r = self.s.world.room(room or st.room) if (room or st.room) else None
+        name = (r.name if r else "") or (st.view.name if st.view else "")
+        return "jail cell" in (name or "").lower()
+
+    def _arm_jail(self, why):
+        j = getattr(self, "_jail", None)
+        if j and not j.get("out") and time.time() - j["t"] < 60:
+            return                                   # (the arrest line, then the cell's locked door: one jailing)
+        if self.walking:
+            self.stop(f"Stopped: {why} — carrying on by itself once let out")
+        self.stop_note = "in jail"
+        self._jail = {"t": time.time(), "resume": getattr(self, "resume", None), "out": False}
+        if self._jail["resume"]:
+            self.log(f"In jail ({why}) — waiting to be let out, then carrying on as if Rego was pressed")
+        else:
+            self.log(f"In jail ({why}) — waiting to be let out")
+
+    def jail_tick(self):
+        j = getattr(self, "_jail", None)
+        if not j:
+            return
+        st, now = self.st, time.time()
+        if now - j["t"] > self.JAIL_MAX_SECS or (getattr(self, "_user_stop_at", 0) or 0) > j["t"] or \
+                (getattr(self, "_user_moved_at", 0) or 0) > j["t"] or self.walking or \
+                getattr(self, "resume", None) is not j["resume"] or st.dead:
+            self._jail = None                        # you took over, something else started, or it's been too long
+            return
+        v = st.view
+        if not j["out"] and v is not None and v.t > j["t"] and v.name and "jail" not in v.name.lower():
+            j["out"] = True                          # shown a room that isn't a cell: let out (or never in one)
+        if not j["out"]:
+            self.status = "In jail — carrying on by itself once let out"
+            return
+        if not j["resume"]:
+            self._jail = None
+            self.log("Let out of jail")
+            return
+        if getattr(self.cfg, "hands_off", False) or st.in_combat or getattr(self, "_planning", False) or \
+                not self.s.telnet.connected:
+            return
+        self._jail = None
+        self.log("Let out of jail — carrying on by itself, as if Rego was pressed")
+        try:
+            self.rego()
+        except Exception as ex:
+            self.log(f"Let out of jail: Rego failed ({ex})")
+
     # ---------------------------------------------------------- after a death
     def sys_out(self, cmd):
         """'sys goto …' answered "You may not be in autocombat when you do that.": break off and send it again
@@ -13196,6 +13314,9 @@ class Automation:
                 #  L60 thief left inside the Stone Barracks after 3 missed picks)
                 keep_pick = bool(not keep_bash and pick_ok and cfg.pick_cmd and not unbashable and n < len(order) + 40)
                 if not (keep_bash or keep_pick):
+                    if self.in_jail_cell(st.room):
+                        self._arm_jail(f"a jail cell, the door {DIR_WORDS.get(d, d)} locked")   # (12-25 report)
+                        return
                     self.stop(f"Stopped: the door {DIR_WORDS.get(d, d)} is locked")
                     return
                 # the only way there: keep bashing it (Dan, 2026-11-02: "Need to bash if its closed")
@@ -13364,6 +13485,8 @@ class Automation:
                     self.log(f"Advisor: {ex}")
                 if self.stop_after_lap:
                     self.stop_after_lap = "clear"     # (stops below, in the first room that isn't a lair)
+                if self.cleanup.lap_end(mp):
+                    return                            # cleanup soon: the stash goes to the gang house first
                 if self.x.stash_at_lap_end(mp):
                     return
                 if self.s.training.lap_end(mp):

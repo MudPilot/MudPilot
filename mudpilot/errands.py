@@ -911,9 +911,22 @@ class Errands:
         g_after = ea.get("after") if ea else bot.after_goto
         g_target = ea.get("target") if ea else (getattr(bot, "_goto_target", None) if mp.title.startswith("Go to ")
                                                 else None)
-        def _has(m, i):
-            # handed one by us lately, or said '{yes: …}' to @have lately
+        try:
+            info_ = {k.lower(): v for k, v in self.s.partysync.info().items()}
+        except Exception:
+            info_ = {}
+
+        def _gv(m, i):
+            # handed one by us lately — or their MudPilot's party sync 'kit=' lists it (report 12-25: the follower
+            # carried a log raft, was asked only '@have wooden skiff', said no, and the Go to was refused for good)
             if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS:
+                return True
+            kit = (info_.get(m.lower()) or {}).get("kit")
+            return isinstance(kit, (list, tuple, set, frozenset)) and i in kit
+
+        def _has(m, i):
+            # handed one by us lately / their kit, or said '{yes: …}' to @have lately
+            if _gv(m, i):
                 return True
             kh = self.known_have.get((m.lower(), i))
             return bool(kh and kh[0] and time.time() - kh[1] < RECENT_HAVE_SECS)
@@ -951,9 +964,7 @@ class Errands:
 
         def given(m):
             # handed one by us lately, for every set this walk needs: no need to ask (they may not answer @have)
-            def has(i):
-                return time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS
-            return all(any(has(i) for i in c) for c in sets)
+            return all(any(_gv(m, i) for i in c) for c in sets)
         handed = [m for m in members if given(m)]
         if handed and len(handed) == len(members):
             # we handed every member what this walk needs, lately: nobody to ask. (Hunt 12-20, pathing3: a round with
@@ -962,8 +973,7 @@ class Errands:
             self._rounds.pop(mp.title, None)
             bot.log(f"Party items: everyone has what '{g_mp.title}' needs (theirs or handed over) — walking")
             return False
-        ans0 = {(m, i): True for m in handed for c in sets for i in c
-                if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS}
+        ans0 = {(m, i): True for m in handed for c in sets for i in c if _gv(m, i)}
         # a 'yes' they gave a few minutes ago still counts if this round's answer gets lost (12-13: Dimebag's
         # '{yes: potion of levitation}' never arrived the second time, 22 s after the first — 'Not walking: the party
         # needs potion of levitation for Dimebag', with the potion in his pack)
@@ -973,19 +983,19 @@ class Errands:
         # per item too (12-13, Dan: the leader gave Dimebag a raft 2 s earlier, then asked '@have log raft' again —
         # only the potion was still unknown): a set we handed them lately isn't asked about
         def covered(m, c):
-            return any(time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS for i in c)
+            return any(_gv(m, i) for i in c)
         for m in members:
             for c in sets:
                 if covered(m, c):
-                    ans0.update({(m, i): True for i in c
-                                 if time.time() - self.given_to.get((m.lower(), i), 0) < GIVEN_HAVE_SECS})
+                    ans0.update({(m, i): True for i in c if _gv(m, i)})
         qs = {m: ([] if m in handed else [i for i in asks if not any(i in c and covered(m, c) for c in sets)])
               for m in members}
         self.asking = {"mp": mp, "loop": loop, "picks": picks, "sets": sets, "t": time.time(), "ans": ans0,
                        "q": qs, "after": g_after,
                        "target": g_target, "leg": ea is not None, "gmp": g_mp}
         if handed:
-            bot.log(f"Party items: {', '.join(handed)} got theirs from us just now — not asking them")
+            bot.log(f"Party items: {', '.join(handed)} carry theirs (handed over just now, or their MudPilot says "
+                    f"so) — not asking them")
         members = [m for m in members if m not in handed]
         names = "; ".join(" or ".join(w.item_name(i) for i in [p] + sorted(c - {p}) if i == p or not _boat(i))
                           for p, c in zip(picks, sets))

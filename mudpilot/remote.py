@@ -416,6 +416,11 @@ class RemoteControl:
             #  "party" tick, our leader, or a member for the everyday ones in MEMBER_OK)
             if "party" in perms or self._is_leader(sender):
                 return True
+            if cmd == "@comeback" and "move" in perms:
+                # (report 12-25: a follower ticked for everything was refused '@comeback' after the leader's restart
+                #  emptied our party list — there's no "party" box on the Talk tab, so even full control never had
+                #  it. Someone who may @goto / @loop us may ask us to walk to them)
+                return True
             return sender in self.s.state.party and (cmd is None or cmd in self.MEMBER_OK)
         if need == "update":
             # (Dan, 2026-12-05: "those in party don't need it, save it for best of mud buds that have @'s only") —

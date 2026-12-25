@@ -72,6 +72,12 @@ fresh("cheaper")
 c = go(); check(f"cheaper: opens with sunbolt ({c})", any(x.startswith("sbol") for x in c))
 g.in_combat = True; hit(40)
 c = go(); check(f"cheaper: 10 HP left (20%) → harm, the cheapest that still kills it ({c})", any(x.startswith("harm") for x in c))
+# 12-25 report: the next ticks flipped back to sunbolt and to harm again, every tick (~250 'Switching spell' lines a second)
+harm_no = w.spells_by_short["harm"]["Number"] if hasattr(w, "spells_by_short") else b._last_spell
+picks = []
+for _ in range(6):
+    go(); picks.append(b._last_spell)
+check(f"cheaper: stays on harm tick after tick, no flipping back to sunbolt ({picks})", set(picks) == {harm_no})
 # too much left for the cheap spell to kill in a round: keep the big one
 fresh("cheaper", 100)
 c = go(); g.in_combat = True

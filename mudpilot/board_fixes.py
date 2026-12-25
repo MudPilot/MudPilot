@@ -217,12 +217,31 @@ def _item_verbs(world):
                         a["cmds"] = pref + [c for c in cm if c not in pref]
 
 
+# (Dan 12-25: "not need a raft to go from the pier to Island Beach Landing — it's 1 room on the water, not worth getting
+#  a raft for") water rooms you just swim through: their room spell (Stock: 753, up to 20 damage) is dropped, so no
+#  raft errand, no raft check, no detour. Checked by name so another board's room with that number is left alone.
+NO_RAFT_ROOMS = {(1, 2342): "The Silver River, Silvermere Docks"}
+
+
+def _no_raft_rooms(world):
+    rs = getattr(world, "room_spells", None)
+    if not rs:
+        return
+    for k, name in NO_RAFT_ROOMS.items():
+        r = world.rooms.get(k)
+        if r is not None and (r.name or "") == name and k in rs:
+            del rs[k]
+            for c in ("_room_top_dmg", "_hc"):
+                (world.__dict__.get(c) or {}).pop(k, None)
+
+
 def apply(world, realm=None) -> int:
     """Check each segment against this map; keep the ones that fit. Returns how many apply.
     realm: lair_camp.realm_of(session) — not Paradigm (and not Paradigm's MME data): nothing applies."""
     world.paradigm = is_paradigm(world, realm)
     _door_actions(world)
     _item_verbs(world)
+    _no_raft_rooms(world)
     if not world.paradigm:
         world.segments, world.room_tasks, world.seg_progress = [], {}, {}
         world.segment_exits, world.shut_doors, world.carry_exits = set(), set(), {}

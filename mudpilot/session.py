@@ -27,7 +27,7 @@ UNLOCK_CMD_RE = re.compile(r"^\s*(?:use\s+\S.*?|pick(?:lock)?|unlock)\s+(\w+)\s*
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 7       # bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates; 7: rooms renamed since the path was recorded)
+RESOLVER_VERSION = 8       # (8: a start room with an exit more/less than MME's) bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates; 7: rooms renamed since the path was recorded)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -193,6 +193,7 @@ class Session:
         self.control = ControlBox(self)
         self.state.on_event.append(lambda kind, data: kind == "death" and self.bot.on_death())
         self.state.on_event.append(lambda kind, data: kind == "sys_combat" and self.bot.sys_out(data))
+        self.state.on_event.append(lambda kind, data: kind == "jail" and self.bot.on_jail(data))
         from .combatclock import CombatClock
         self.clock = CombatClock(os.path.join(config.DATA_DIR, "round_clock.json")
                                  if not os.environ.get("MUDPILOT_NO_RECORD") else None)   # tests: no saved beat
@@ -1367,6 +1368,10 @@ class Session:
         self.stats.tick()
         self.watchdog.tick()
         self.watchdog.after_tick()
+        try:
+            self.bot.jail_tick()                       # let out of jail: carry on (12-25 report)
+        except Exception as ex:
+            self.log(f"Jail check failed: {ex}")
         self.history.tick()
         self.phone.tick()
         self.partysync.tick()
@@ -2167,6 +2172,12 @@ class Session:
             masked = self._mask_secret(segs)
             self.on_line(masked)
             self.web.add_line(masked)
+            try:
+                # (report 12-25: a long gangpath showed only its first line in Conversations - this early return kept
+                #  the wrapped piece from the convo box; only joins a chat line already open there)
+                self.chat.feed_wrapped(plain(segs))
+            except Exception as ex:
+                self.log(f"Chat: {ex}")
             return
         if self.ansi.screen.active and re.match(r"^\s*\[HP=", plain(segs)):
             self.ansi.screen.active = False          # back at a game prompt: the full-screen page is over
@@ -2309,6 +2320,8 @@ class Session:
                              r"|\bsex\b|\bphone\b|street|address|choose your (?:race|class)|\blawful\b|\bchaotic\b",
                              re.I)
     LEARN_PER_CHAR = re.compile(r"realm|character|\bchar\b", re.I)
+    CREATION_STEP = re.compile(r"first and last name|real name|full name|date of birth|birth ?day|\b(?:fe)?male\b"
+                               r"|gender|\bsex\b|choose your (?:race|class)|\blawful\b|\bchaotic\b", re.I)
 
     def _learn_logon(self, cmd):
         """(Dan, 12-10: "auto learn the first time … capture the Please make your selection: with the input being M")
@@ -2452,6 +2465,11 @@ class Session:
         out = []
         for i, r in enumerate(self.settings.logon_steps or []):
             m = (r.get("match") or "").strip()
+            if m and self.CREATION_STEP.search(m):
+                # (report 12-25) a new account's / character's one-time questions are never answered by a step:
+                # ones learned before the 12-20 fix (or copied in from the saved BBS list) typed a name, birth
+                # date, sex, race, class and Lawful on a brand-new character
+                continue
             if m and (r.get("send") or "").strip():
                 out.append((f"logon-{i}", {"match": re.escape(m), "send": r["send"], "once": not r.get("every"),
                                            "every": bool(r.get("every"))}))

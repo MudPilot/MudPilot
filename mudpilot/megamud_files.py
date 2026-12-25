@@ -249,6 +249,15 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
     starts = list(world.by_hash.get(mp.steps[0].hash, []))
     if not starts and mp.steps[0].hash.upper() == ANY_ROOM:
         starts = list(world.by_hash.get(mp.start_hash, []))
+    # (report 12-25, Stock board: the shared 'Newhaven Arena' loops were recorded where 1/2150 has a down exit too —
+    #  hash ABC50002; Stock MME's arena is ABC10002. Steps after the first already let the exits part differ, the
+    #  start didn't: the whole loop came out unmatched and stopped 6 s after starting IN the arena. A start whose
+    #  name part matches and that takes step 1's move is tried when no room has the exact hash — no bridges, and at
+    #  least half the steps exact, so a same-named stranger can't win)
+    fuzzy = not starts and _near_starts(world, mp.steps[0])
+    if fuzzy:
+        starts = fuzzy
+    tied = False
     if hint and hint in starts:
         starts.remove(hint)
         starts.insert(0, hint)
@@ -303,14 +312,20 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         #  'went' to 1/2685, not its end room 16/9504. The one that ends in a room with the path's end hash wins)
         last = rooms[-1][1] if rooms else None
         end_ok = bool(last and world.room(last) and world.room(last).mega_hash == mp.end_hash)
+        if fuzzy and (bridges or score * 2 < len(mp.steps)):
+            continue
+        if fuzzy and len(rooms) == len(mp.steps) and best and \
+                (score, end_ok, -len(bridges)) == (best_score, best_end, -len(best_bridges)):
+            tied = True                            # two near starts walk it equally well: can't tell which
         if len(rooms) == len(mp.steps) and (score, end_ok, -len(bridges)) > (best_score, best_end, -len(best_bridges)):
+            tied = False
             best, best_score, best_bridges, best_end = rooms, score, bridges, end_ok
             best_stays = stays
             if score == len(mp.steps) and not bridges and end_ok:
                 break
-    if not best:
+    if not best or tied:
         mp.resolved = False
-        mp.resolve_note = f"start hash {mp.steps[0].hash} not found in MME data" if not starts \
+        mp.resolve_note = f"start hash {mp.steps[0].hash} not found in MME data" if not starts or fuzzy \
             else "steps don't line up with MME exits"
         return False
     for s, (r, d) in zip(mp.steps, best):
@@ -337,8 +352,29 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
             continue
         world.add_learned(src, move, dst)          # now routes can use it too
     mp.resolve_note = f"{best_score}/{len(mp.steps)} steps exact" + (
-        f", {len(best_bridges)} move(s) MME doesn't have" if best_bridges else "")
+        f", {len(best_bridges)} move(s) MME doesn't have" if best_bridges else "") + (
+        ", start room's exits differ from MME's" if fuzzy else "")
     return True
+
+
+def _near_starts(world, step) -> list:
+    """Rooms whose hash has the step's name part (first 3 digits) but other exits, and that take the step's move —
+    the start room as recorded on a board / game version with an exit more or less."""
+    h = (step.hash or "").upper()
+    if len(h) != 8 or h == ANY_ROOM:
+        return []
+    idx = getattr(world, "_by_name_hash", None)
+    if idx is None or idx[0] is not world.by_hash or idx[1] != len(world.by_hash):
+        d = {}
+        for k, rooms in world.by_hash.items():
+            if k and len(k) == 8:
+                d.setdefault(k[:3].upper(), []).extend(rooms)
+        idx = (world.by_hash, len(world.by_hash), d)
+        try:
+            world._by_name_hash = idx
+        except AttributeError:
+            pass
+    return [r for r in idx[2].get(h[:3], []) if _advance(world, r, step) is not None]
 
 
 # a text exit's first word: a real move even when both rooms look alike (the pyramid, portals between twins)

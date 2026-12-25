@@ -2,7 +2,7 @@
 box was off. Once a sys goto has worked on a realm, Go to plans with them (the setting isn't touched; the low-HP
 escape still goes by it). A Find / Multi Go to you started counts as yours (sys goto allowed).
 2. Find by monster number: two master assassins share the name — the Bosses tab / Goto row says which."""
-import os, sys, tempfile
+import os, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["MUDPILOT_NO_RECORD"] = "1"
 from mudpilot import config, tokens
@@ -52,6 +52,24 @@ check("…not on an automatic Go to (comeback etc.)", tr.shortcut(here, gnome, w
 src = open(os.path.join(HERE, "mudpilot", "automation.py"), encoding="utf-8").read()
 check("a Find / Multi Go to / @name meet counts as yours",
       'by.startswith(("monfind.", "multigoto.", "meet.", "bosshunt.", "questrun."))' in src)
+# (Dan 12-24) the party-flags re-plan of a quest run's Go to keeps it the quest run's: sys goto allowed
+def _owner(by, prev="?"):
+    if prev != "?":
+        b._goto_auto = prev
+    b._goto_by_next = by
+    try:
+        b.goto(gnome)
+    except Exception as ex:
+        print("goto:", ex)
+    b.stop("test")
+    return b._goto_auto
+check("questrun's Go to: yours", _owner("questrun.go") is None)
+check("…its party-flags re-plan stays yours", _owner("partyflags.tick", None) is None)
+b._goto_yours = None
+check("a comeback's Go to: not yours", _owner("comeback.tick") == tuple(gnome))
+check("…its party-flags re-plan stays not yours", _owner("partyflags.tick", tuple(gnome)) == tuple(gnome))
+b._goto_yours = (tuple(gnome), time.time() - 7200)
+check("an hour-old Go to of yours doesn't count", _owner("comeback.tick") == tuple(gnome))
 
 # 2. Find by number
 mas = [m for m in w.monsters.values() if (m.get("name") or "").lower() == "master assassin"]

@@ -793,6 +793,12 @@ class Settings:
     stash_looted: bool = True           # (not used any more) also stash every item the Get button picks up (weapons that sell, etc.)
     stash_each_lap: bool = True         # walk to the stash room at the end of each lap if you're carrying any
     stash_min_copper: int = 500         # ...but only when it's worth this much (copper value) or more
+    # (Dan 12-24) before the daily cleanup (cleanup_time), move the loop's stash where it lasts — the gang house
+    # (cleanupstash.py). Off unless ticked and a room is set
+    cleanup_stash_on: bool = False
+    cleanup_stash_room: str = ""        # "map/room": the gang house room (or the room at its door)
+    cleanup_stash_mins: int = 30        # go this many minutes before the cleanup
+    cleanup_stash_hide: bool = False    # hide it there instead of dropping it
     get_cash_cmd: str = "get {qty} {item}"
     get_item_cmd: str = "get {item}"
     # PvP / awareness

@@ -18,6 +18,42 @@ KNOWN = {
 }
 TALK_RE = re.compile(r"^talk to (.+?) about ", re.I)
 
+# MME's own ability names for quest flags, made readable (Dan 12-24: "ice sorceress… the alignment quests, the spell
+# quests, friendlier labels"). Any other '…Quest' name is split at its capitals.
+QUEST_WORDS = {"IceSorcQuest": "Ice sorceress quest", "DarkDruidQuest": "Dark druid quest",
+               "BloodChampQuest": "Blood champion quest", "SheDragonQuest": "She-dragon quest",
+               "WereratQuest": "Wererat quest", "Volums Quest": "Volum's quest", "Mandos Quest": "Mandos quest",
+               "DreadWraith": "Dread wraith quest", "GrizzledRanger": "Grizzled ranger quest",
+               "AmazonHuntress": "Amazon huntress quest", "EtherealWatcher": "Ethereal watcher quest",
+               "NagaQuest": "Naga quest"}
+NOT_QUESTS = {"GoodCheck", "NeutralCheck", "Rune", "Witchy Badges"}
+# low-numbered abilities are character stats: a 'quest' on one is a reward step (Chancellor Annora raising your AC,
+# max mana or spellcasting at the end of the alignment quests)
+STAT_WORDS = {"AC": "AC", "MaxDamage": "Max damage", "Accuracy": "Accuracy", "Stealth": "Stealth", "Smash": "Smash",
+              "Dodge": "Dodge", "Strength": "Strength", "Crits": "Crits", "MaxMana": "Max mana",
+              "Spellcasting": "Spellcasting", "MaxHP": "Max HP", "Encum%": "Carry weight", "BsMinDmg":
+              "Backstab damage (min)", "BsMaxDmg": "Backstab damage (max)", "ManaRgn": "Mana regen",
+              "Meditate": "Meditate", "HPRegen": "HP regen", "Perception": "Perception", "Tracking": "Tracking",
+              "Picklocks": "Picklocks", "Traps": "Traps", "M.R.": "Magic resist", "Intellect": "Intellect",
+              "Wisdom": "Wisdom", "Agility": "Agility", "Health": "Health", "Charm": "Charm"}
+
+
+def _abil_name(ab) -> str:
+    try:
+        from .gearcalc import ABIL_NAMES
+        return ABIL_NAMES.get(int(ab), "") or ""
+    except Exception:
+        return ""
+
+
+def _quest_word(an: str) -> str:
+    if an in QUEST_WORDS:
+        return QUEST_WORDS[an]
+    if an in NOT_QUESTS or not re.search(r"quest$", an, re.I):
+        return ""
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", re.sub(r"\s*quest$", "", an, flags=re.I)).strip()
+    return (words[:1].upper() + words[1:].lower() + " quest") if words else ""
+
 
 def _class_names(world, classes) -> str:
     names = []
@@ -46,6 +82,25 @@ def title(world, ab, abil_name: str = "") -> str:
     k = KNOWN.get(ab)
     if k and k[1](text):
         name = k[0]
+    mme = _abil_name(ab)
+    if not name and mme:
+        qw = _quest_word(mme)
+        stat = STAT_WORDS.get(mme)
+        if qw and (mme in QUEST_WORDS or not rnames):
+            name = qw
+        elif stat:
+            whos = {TALK_RE.match(s_.get("how") or "").group(1) for s_ in steps if TALK_RE.match(s_.get("how") or "")}
+            who = next(iter(sorted(whos)), "")
+            if whos & set(ALIGN_NPCS):
+                # (Dan 12-24: Annora for good, the Grey Lord for neutral, Balthazar for evil — the reward each class
+                #  gets at the end of an alignment quest part)
+                name = f"{stat} reward (alignment quests)"
+            else:
+                name = f"{stat} reward" + (f" from {who}" if who else "")
+            if rnames:
+                name += f" ({rnames[-1]})"
+        if name and classes and len(classes) <= 4:
+            name += f" — {_class_names(world, classes)}"
     if not name:
         final = [s_ for s_ in steps if not s_.get("add")]
         top = max((s_.get("value") or 0 for s_ in final), default=0)
@@ -69,12 +124,51 @@ def title(world, ab, abil_name: str = "") -> str:
     name = name or "quest"
     name = name[0].upper() + name[1:]
     an = (abil_name or "").strip()
+    from_mme = bool(mme) and (name.startswith(_quest_word(mme) or "\0") or name.startswith(STAT_WORDS.get(mme, "\0")))
+    if an and ((an == mme and from_mme) or an.lower() in name.replace(" ", "").lower()):
+        an = ""                                       # (the same MME name, already said in words)
     if an and an.lower() not in name.lower() and not an.lower().startswith("quest flag"):
         return f"{name} ({an}, flag {ab})"
     return f"{name} (flag {ab})"
 
 
 ALIGN_QUEST = {"Good quest": "good", "Neutral quest": "neutral", "Evil quest": "evil"}
+ALIGN_NPCS = ("Chancellor Annora", "The Grey Lord", "Balthazar")
+
+
+def parts(world, ab) -> list:
+    """The good / neutral / evil quest in its parts (Dan 12-24: "level 10 restricted is the first quest, 20 the 2nd,
+    30 the 3rd, 40 the 4th, 50 the 5th"): [(level, first flag value of that part)], from the steps MME gates on a
+    level. [] for any other quest."""
+    k = KNOWN.get(int(ab))
+    if not k or k[0] not in ALIGN_QUEST:
+        return []
+    starts = {}
+    for s_ in (getattr(world, "quest_steps", {}) or {}).get(int(ab)) or []:
+        lv = int((s_.get("req") or {}).get("level") or 0)
+        if lv and not s_.get("add"):
+            v = int(s_.get("value") or 0)
+            starts[lv] = min(starts.get(lv, v), v)
+    if not starts:
+        return []
+    out, first = [], min(starts)
+    out.append((first, 1))
+    for lv in sorted(starts):
+        if lv != first:
+            out.append((lv, starts[lv]))
+    return out
+
+
+def part_of(world, ab, value) -> str:
+    """'Part 2 (level 20)' for a step that moves the flag to `value`, '' outside the alignment quests."""
+    ps = parts(world, ab)
+    if not ps:
+        return ""
+    got = None
+    for i, (lv, frm) in enumerate(ps):
+        if int(value) >= frm:
+            got = (i + 1, lv)
+    return f"Part {max(1, got[1] // 10)} (level {got[1]}+)" if got else ""
 GOOD = {"saint", "good", "lawful"}
 EVIL = {"seedy", "outlaw", "criminal", "villain", "fiend", "evil"}
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import re
 import tkinter as tk
 from tkinter import ttk
 
@@ -247,9 +248,54 @@ def quest_guide(world, state, cfg, ab) -> list:
         else:
             st_ = "later"
         out.append({"from": frm, "to": s_["value"], "how": s_["how"], "where": s_["where"][:1], "needs": needs,
-                    "level": q.get("level") or 0, "state": st_})
+                    "level": q.get("level") or 0, "state": st_, "_items": list(q.get("items") or [])})
+    out = _merge_alternatives(out)
+    out += _npc_item_rows(world, state, ab, out)
     out += _quest_extras(world, state, ab, have)
     out.sort(key=lambda x: (x["to"], not x.get("extra"), x["from"]))
+    return out
+
+
+_ABOUT_RE = re.compile(r"^(talk to .+? about )'(.+)'$")
+
+
+def _merge_alternatives(rows) -> list:
+    """'talk to Meia about 'tolgard'' / 'box' / 'package' — the same step said three ways: one line,
+    "talk to Meia about 'tolgard' (or 'box', 'package')" (Dan 12-24: three ► next rows for one step)."""
+    out, by = [], {}
+    for x in rows:
+        m = _ABOUT_RE.match(x["how"] or "")
+        key = (x["from"], x["to"], tuple(map(tuple, x["where"] or [])), m.group(1) if m else None)
+        if m and key in by:
+            first = by[key]
+            first.setdefault("alts", []).append(m.group(2))
+            continue
+        if m:
+            by[key] = x
+        out.append(x)
+    for x in out:
+        if x.get("alts"):
+            x["how"] = f"{x['how']} (or {', '.join(repr(a) for a in x.pop('alts'))})".replace('"', "'")
+    return out
+
+
+def _npc_item_rows(world, state, ab, rows) -> list:
+    """A step needing an item an NPC hands out (the heavy box from Master Trader Tolgard) gets its own row before it:
+    "get the heavy box: 'ask Tolgard favour'" — it moves no flag, so MME has it only as the step's need (Dan 12-24)."""
+    out = []
+    gives = getattr(world, "npc_gives", {}) or {}
+    for x in rows:
+        if x.get("extra"):
+            continue
+        for it in x.get("_items") or []:
+            asks = [a for a in gives.get(it) or []
+                    if not any(int(k) == int(ab) and int(v) != x["from"] for k, v in
+                               ((a.get("req") or {}).get("abil_eq") or []))]
+            if not asks:
+                continue
+            a = asks[0]
+            out.append({"from": x["from"], "to": x["to"], "how": f"get the {world.item_name(it)}: '{a['cmd']}'",
+                        "where": [tuple(a["room"])], "needs": [], "level": 0, "state": x["state"], "extra": True})
     return out
 
 
@@ -389,7 +435,16 @@ class QuestGuidePane(ttk.Frame):
                        ("" if nx["state"] == "now" else f" ({nx['state']})"))
             else:
                 nxt = "all done" if done == len(g) else ""
-            self.qt.insert("", "end", iid=str(ab), values=(self._qname(ab), yours, f"{done}/{len(g)}", nxt))
+            nm = self._qname(ab)
+            try:
+                from .questnames import part_of
+                nx_ = next((x for x in g if x["state"] in ("now",) or x["state"].startswith("level")), None)
+                pt = part_of(w, ab, nx_["to"]) if nx_ else ""
+                if pt:
+                    nm = nm.replace(" (flag", f" — {pt.lower()} (flag", 1)
+            except Exception:
+                pass
+            self.qt.insert("", "end", iid=str(ab), values=(nm, yours, f"{done}/{len(g)}", nxt))
         if sel and self.qt.exists(sel[0]):
             self.qt.selection_set(sel)
         elif self.qt.get_children():
@@ -405,7 +460,17 @@ class QuestGuidePane(ttk.Frame):
         ab = int(sel[0])
         w = self.s.world
         self.txt.insert("end", f"{self._qname(ab)}\n\n", ("head",))
+        try:
+            from .questnames import part_of
+        except Exception:
+            part_of = None
+        last_part = ""
         for i, x in enumerate(quest_guide(w, self.s.state, self.s.settings, ab), 1):
+            pt = part_of(w, ab, x["to"]) if part_of else ""
+            if pt and pt != last_part:
+                # (Dan 12-24: the alignment quest's parts, one per level gate)
+                self.txt.insert("end", f"{'' if not last_part else chr(10)}— {pt} —\n", ("head",))
+                last_part = pt
             tag = "level" if x["state"].startswith("level") else x["state"]
             label = {"done": "✓ done", "now": "► next", "later": "later"}.get(x["state"], f"needs {x['state']}")
             if x.get("extra"):                     # a tutorial step that doesn't move the flag

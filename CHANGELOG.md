@@ -2,6 +2,63 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.315
+**Quests**
+- Quest runs take a sys goto when it's quicker, all the way through, including after checking the party's quest
+  flags and on the errands for a step's items. (The sunstone run walked 323 rooms to the Curio Shop; sys goto sil
+  lands about 15 rooms away.)
+- The Quest guide shows getting an item an NPC hands out as its own step (the heavy box from the trader before Meia),
+  and a step you can ask about several ways as one line.
+- The Quest guide's names read better: the ice sorceress, dark druid, she-dragon and other quests by name, stat
+  rewards as "Max mana reward (alignment quests)", and the good, neutral and evil quests split into their parts by
+  level (part 1 at level 10, part 2 at 20…).
+
+**Bosses tab**
+- Simpler: what you're hunting, when it was killed ("12-24 6pm"), hours till it's up ("47h", "UP") and whether it was
+  home last trip. ⤢ Full view (next to Boss settings) opens a big window with all the details, where you add, remove
+  and edit bosses.
+
+**Loot and stash**
+- New: before the realm's daily cleanup, MudPilot can take the loop's stash to your gang house, so things like white
+  dragon hides aren't cleaned up. Settings → Loot, under the stash settings: tick it, set the cleanup time, the gang
+  house room ("this room" fills it in) and how many minutes before. Off unless you set it.
+- A party member in the leader's stash room now hides its coins too — only the coin kinds ticked in its own Stash
+  coins.
+
+**Combat**
+- Drain heal no longer casts one more drain at full health every fight (it wasted the mana the attack spell needed),
+  and no longer re-sends the drain a few seconds in, which restarted the fight round.
+
+**Window**
+- The status bar's spell-round bar is gone (spells in a fight go on the combat round). The path, rooms-to-go and lag
+  cells have tooltips: the green blocks are lag, one per half second.
+
+**Walking**
+- Crossing from the Silvermere pier to Island, Beach Landing no longer fetches a raft — it's one room of water.
+
+**Also**
+- Conversations box: a long gangpath, gossip, telepath, auction or say that the game wraps onto a second line now
+  really shows in full — the earlier fix never reached the box, so only the first line was kept.
+- A brand-new character's creation screens are left to you: logon steps saved by older versions (or copied from a
+  saved BBS) for sign-up and creation questions (name, birth date, sex, race, class, Lawful) no longer type
+  themselves. Your real BBS menu steps still do.
+- @comeback from a follower you've given full control now works when they're outside the party (after the leader
+  restarted, or its party list had dropped them): anyone allowed to move you (@goto / @loop) may ask you to come
+  back for them. Nobody else gets anything new.
+- Fixed: after an update restart, a party member already standing in the room wasn't invited back — "Invite if
+  seen" fired before you were fully in the realm, so the invite never went out. It now goes on your first look once
+  you're in, so the member joins and the loop carries on.
+- A Go to refused with "asked the party twice … someone still has none" no longer stays refused for 10 minutes:
+  picking the Go to again asks the party afresh. A follower whose MudPilot reports a boat in its pack (party sync)
+  now counts as having one, even if it was asked about a different boat.
+- Fixed: a MegaMUD loop recorded where its start room has an exit more or less than MME's map (the shared Newhaven
+  Arena loops on the Stock board) came out unmatched and stopped a few seconds after starting, even in its own start
+  room. Such loops now match, and MudPilot can walk to them and back onto them.
+- Fixed: a character dragged off to jail by town guards stopped for good at the cell's locked door, and stood there
+  after being let out. It now waits out the jail time and carries on by itself once it's let out, as if Rego was pressed.
+- Fixed: finishing a nearly dead monster with a cheaper spell (Overkill "cheaper") flipped between that spell and your
+  attack spell many times a second, filling the log. It now stays on the cheaper spell until the monster dies.
+
 ## 0.8.314
 **Quests (Run it)**
 - The Quest guide lists quests by name ("Sunstone wristband quest (flag 134)", "Feather quest", "Good quest") instead

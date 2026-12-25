@@ -158,6 +158,28 @@ class ChatLog:
             return False
         return not re.match(r"^(?:Also here:|Obvious exits:|You |\*)", t)
 
+    def feed_wrapped(self, text: str) -> bool:
+        """The game's wrapped piece of a chat line (GameState.continuation — the session shows it but reads nothing
+        else from it): the rest of the gossip / telepath / gangpath / say still open here. Nothing open = dropped."""
+        t = (text or "").strip()
+        if not t:
+            return False
+        op = getattr(self, "_open", None)
+        if op is not None and len(op["parts"]) < self.WRAP_LINES:
+            op["parts"].append(t)
+            op["t"] = time.time()
+            if len(t) < self.WRAP_AT:
+                self._flush_open()
+            return True
+        part = getattr(self, "_partial", None)
+        if part is not None and len(part) < self.WRAP_LINES:
+            part.append(t)
+            if t.endswith('"'):
+                self._partial = None
+                return self._feed_one(" ".join(part))
+            return True
+        return False
+
     def feed(self, text: str, wrapped=None):
         """wrapped: the game's own say on it (GameState.continuation) — False = a new message (Paradigm tidies the
         line first), never the rest of a long chat line. (12-24, Dan: a dragon's breath and a kick landed in the convo

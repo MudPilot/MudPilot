@@ -3006,6 +3006,26 @@ class App:
         ttk.Spinbox(fr2, from_=0, to=999, width=5, textvariable=self._var("stash_max_steps")).pack(side="left", padx=4)
         ttk.Label(fr2, text="steps away (0 = no limit). Each loop can have its own stash: Paths tab → More → "
                             "Stash room for this loop.", style="Muted.TLabel").pack(side="left")
+        # (Dan 12-24: white dragon hides and the like vanish at cleanup — move the stash to the gang house first)
+        cr = ttk.Frame(stf)
+        cr.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        c = self._check(cr, "cleanup_stash_on", "Before the daily cleanup at")
+        c.pack(side="left")
+        Tip(c, "Things left in a stash room are gone after the realm's daily cleanup. This many minutes before it, "
+               "at the end of a lap, MudPilot picks the loop's stash back up, takes it to this room (your gang house) "
+               "and leaves it there, then goes back to the loop.")
+        ttk.Entry(cr, textvariable=self._var("cleanup_time"), width=6).pack(side="left", padx=4)
+        ttk.Label(cr, text="move the stash to room").pack(side="left")
+        ttk.Entry(cr, textvariable=self._var("cleanup_stash_room"), width=9).pack(side="left", padx=4)
+
+        def _here():
+            r = self.s.state.room
+            if r:
+                self._var("cleanup_stash_room").set(f"{r[0]}/{r[1]}")
+        ttk.Button(cr, text="this room", command=_here).pack(side="left")
+        ttk.Spinbox(cr, from_=5, to=240, width=4, textvariable=self._var("cleanup_stash_mins")).pack(side="left", padx=4)
+        ttk.Label(cr, text="min before").pack(side="left")
+        self._check(cr, "cleanup_stash_hide", "hide it there (else drop)").pack(side="left", padx=8)
         ttk.Label(f, text="Defaults: copper stops at level 5, silver at 10; gold, platinum and runic are always picked up "
                           "and stashed. When MudPilot is in the stash room it drops (and hides) them, then carries on.",
                   style="Muted.TLabel", wraplength=860, justify="left").grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
@@ -5250,8 +5270,13 @@ Good to know
         f = ttk.Frame(nb, padding=8)
         # (Dan, 12-21: the settings pushed the list off the page — "a drop down box to see the settings on top of the
         #  bosses tab and not have them display all the time". Closed at first; a click shows / hides them)
-        tog = ttk.Button(f, text="Boss settings ▸", style="Toolbutton")
-        tog.pack(anchor="w")
+        tb_ = ttk.Frame(f)
+        tb_.pack(anchor="w", fill="x")
+        tog = ttk.Button(tb_, text="Boss settings ▸", style="Toolbutton")
+        tog.pack(side="left")
+        # (Dan 12-24: "next to boss settings a biggy-size button that gives you the full scoop… a good spot to modify
+        #  it too, add bosses, remove bosses")
+        ttk.Button(tb_, text="⤢ Full view", style="Toolbutton", command=self.open_boss_details).pack(side="left", padx=6)
         top_f = f
         f = sett_f = ttk.Frame(top_f)
 
@@ -5260,7 +5285,7 @@ Good to know
                 sett_f.pack_forget()
                 tog.configure(text="Boss settings ▸")
             else:
-                sett_f.pack(anchor="w", fill="x", after=tog)
+                sett_f.pack(anchor="w", fill="x", after=tb_)
                 tog.configure(text="Boss settings ▾")
         tog.configure(command=_toggle)
         self._boss_settings_toggle = _toggle
@@ -5301,16 +5326,16 @@ Good to know
         self.boss_next.pack(anchor="w")
         # (Dan, 2026-12-09: the Last hunt column sat off the right edge — "last killed or checked" goes next to the
         #  Hunt box; hover a row for the kill history)
-        cols = ("stop", "hunt", "contact", "status", "next", "regen", "kills", "last", "lasthunt", "room")
+        # (Dan 12-24: "too much going on… I just wanna see what I'm hunting at a glance, how many hours til it's up
+        #  again, and was it home last time I went" — five short columns; Details… has the full grid)
+        cols = ("hunt", "killed", "upin", "trip")
         self.boss_tree = ttk.Treeview(f, columns=cols, show="tree headings", height=12)
         self.boss_tree.heading("#0", text="Boss")
-        self.boss_tree.column("#0", width=150)
+        self.boss_tree.column("#0", width=150, minwidth=110)
         self.boss_tree.bind("<Button-1>", self._boss_click, add="+")
-        for c, w, t in zip(cols, (40, 40, 190, 150, 110, 50, 44, 150, 230, 70),
-                           ("Stop", "Hunt", "Last killed / checked", "Status", "Next spawn", "Regen", "Kills",
-                            "Last kill", "Last hunt", "Room")):
+        for c, w, t in zip(cols, (46, 90, 70, 80), ("Hunt", "Killed", "Up in", "Last trip")):
             self.boss_tree.heading(c, text=t)
-            self.boss_tree.column(c, width=w)
+            self.boss_tree.column(c, width=w, minwidth=40, anchor="center" if c != "trip" else "w", stretch=(c == "trip"))
         self.boss_tree.tag_configure("dead", foreground="#ff8a8a")
         self.boss_tree.tag_configure("up", foreground="#5cff7a")
         self.boss_tree.tag_configure("unk", foreground=MUTED)
@@ -5319,38 +5344,15 @@ Good to know
         self.boss_tree.bind("<Button-3>", self._boss_menu, add="+")      # (Dan 12-21) right-click → Remove
         # the rows under the list go in first, from the bottom up: the list takes what height is left, so a short
         # or narrow window squeezes the list, never the buttons or the Track box
-        a = ttk.Frame(f)
-        a.pack(side="bottom", fill="x", pady=(8, 0))
         bb = FlowRow(f)
         bb.pack(side="bottom", fill="x", pady=(4, 0))
-        for text, cmd, style in (("Killed now", self._boss_killed, None), ("Seen alive", self._boss_alive, None),
+        for text, cmd, style in (("Hunt now", self._boss_hunt_now, "Accent.TButton"),
                                  ("Go to spawn", self._boss_goto, "Accent.TButton"),
-                                 ("Hunt now", self._boss_hunt_now, "Accent.TButton"),
-                                 ("Find (stop outside)", self._boss_find, None),
-                                 ("Set kill time…", lambda: self._boss_set_time("kill"), None),
-                                 ("Set next spawn…", lambda: self._boss_set_time("next"), None),
-                                 ("Respawn time…", self._boss_set_respawn, None),
-                                 ("Ask the party (@spawn)", self._boss_ask_party, None),
-                                 ("Remove", self._boss_forget, None)):
+                                 ("Killed now", self._boss_killed, None), ("Seen alive", self._boss_alive, None)):
             bb.add(ttk.Button(bb, text=text, command=cmd, **({"style": style} if style else {})))
+        bb.add(ttk.Button(bb, text="⤢ Full view", command=self.open_boss_details))
         self.boss_tree.pack(fill="both", expand=True, pady=6)
-        # search as you type, pick one, Add (Dan, 2026-12-16: "search and add monsters to the boss list")
-        ttk.Label(a, text="Search for a boss or any monster to track (bosses you kill show up by themselves and "
-                          "drop off after 48 h back up without a kill):", style="Muted.TLabel",
-                  wraplength=420).pack(anchor="w")
-        er = ttk.Frame(a)
-        er.pack(fill="x")
-        ttk.Button(er, text="Add", command=self._boss_track).pack(side="right")
-        self.boss_add = tk.StringVar()
-        e = ttk.Entry(er, textvariable=self.boss_add, width=12)
-        e.pack(side="left", padx=4, fill="x", expand=True)
-        e.bind("<Return>", lambda ev: self._boss_track())
-        e.bind("<Down>", lambda ev: self._boss_hits_focus())
-        self.boss_hits = tk.Listbox(a, height=6, activestyle="none", exportselection=False)
-        self.boss_hits.bind("<Double-Button-1>", lambda ev: self._boss_track())
-        self.boss_hits.bind("<Return>", lambda ev: self._boss_track())
-        self._boss_hit_mons = []
-        self.boss_add.trace_add("write", lambda *_: self._boss_search())
+
         self.s.bosses.on_change = lambda: self.root.after(0, self.refresh_bosses)
         self.s.on_alert = lambda msg, ding=False: self.root.after(0, self._alert, msg, ding)
         self.s.ask_hide = lambda q: messagebox.askyesno("Hide here?", q, parent=self.root)   # (Session._hide_unsure)
@@ -5380,35 +5382,73 @@ Good to know
         except tk.TclError:
             pass
 
+    def _boss_rows(self):
+        """Every tracked boss, sorted (hunted first, soonest due on top): [(mon, record, status text, secs left, tag)]."""
+        b = self.s.bosses
+        rows = []
+        for mon in b.tracked():
+            text, left = b.status(mon["num"])
+            rows.append((left is None, left or 0, mon, text))
+        rows.sort(key=lambda r: (not (b.data.get(str(r[2]["num"])) or {}).get("hunt"), r[0], r[1]))
+        out = []
+        for _n, left, mon, text in rows:
+            r = b.data.get(str(mon["num"]), {})
+            tag = "dead" if text.startswith("dead") else ("up" if ("up" in text or "alive" in text) else "unk")
+            out.append((mon, r, text, left if not _n else None, tag))
+        return out
+
+    @staticmethod
+    def _boss_when(t) -> str:
+        """'12-24 6pm' (Dan 12-24)."""
+        if not t:
+            return "—"
+        lt = time.localtime(t)
+        h = lt.tm_hour % 12 or 12
+        return f"{lt.tm_mon}-{lt.tm_mday} {h}{'' if not lt.tm_min else ':%02d' % lt.tm_min}{'am' if lt.tm_hour < 12 else 'pm'}"
+
+    @staticmethod
+    def _boss_upin(left, tag) -> str:
+        """'47h', '35m', 'UP' / 'UP 3h' — how long till it's back."""
+        if left is None:
+            return "UP" if tag == "up" else "?"
+        if left <= 0:
+            return "UP" if -left < 3600 else f"UP {int(-left // 3600)}h"
+        return f"{int(round(left / 3600))}h" if left >= 3600 else f"{max(1, int(left // 60))}m"
+
+    def _boss_trip(self, num) -> str:
+        """Last trip: '✓ home' (killed it / it was there), '✗ gone' (went and it wasn't), 'hunting', '—'."""
+        a = getattr(self.s.bosshunt, "active", None)
+        if a and int(a["num"]) == int(num):
+            return "hunting"
+        r = self.s.bosses.data.get(str(num)) or {}
+        lh = r.get("last_hunt") or {}
+        ev = []
+        if r.get("last_kill"):
+            ev.append((r["last_kill"], "✓ home"))
+        if r.get("seen"):
+            ev.append((r["seen"], "✓ home"))
+        if lh.get("end"):
+            res = str(lh.get("result") or "").lower()
+            if "killed" in res:
+                ev.append((lh["end"], "✓ home"))
+            elif "wasn't in" in res or "wasn't there" in res:
+                ev.append((lh["end"], "✗ gone"))
+        return max(ev, key=lambda e: e[0])[1] if ev else "—"
+
     def refresh_bosses(self):
         if not hasattr(self, "boss_tree"):
             return
         sel = self.boss_tree.selection()
         from .bosses import fmt_dur as _bfmt
         self.boss_tree.delete(*self.boss_tree.get_children())
-        b = self.s.bosses
-        rows = []
-        for mon in b.tracked():
-            text, left = b.status(mon["num"])
-            rows.append((left is None, left or 0, mon, text))
-        # hunted ones first (soonest due on top), then the rest as before
-        rows.sort(key=lambda r: (not (b.data.get(str(r[2]["num"])) or {}).get("hunt"), r[0], r[1]))
-        for _n, left, mon, text in rows:
-            r = b.data.get(str(mon["num"]), {})
-            last = (time.strftime("%b %d %H:%M", time.localtime(r["last_kill"])) + f" ({_bfmt(time.time() - r['last_kill'])} ago)"
-                    if r.get("last_kill") else "—")
-            room = r.get("seen_room") or (list(mon["spawn_rooms"][0]) if mon.get("spawn_rooms") else None)
-            tag = "dead" if text.startswith("dead") else ("up" if ("up" in text or "alive" in text) else "unk")
-            stop = "☐" if mon["name"].lower() in {n.lower() for n in (self.s.settings.boss_no_stop or [])} else "☑"
-            hunt = "☑" if r.get("hunt") else "☐"
-            regen = b.respawn_secs(mon["num"])
-            nxt = (time.strftime("%b %d %I:%M %p", time.localtime(r["dead_since"] + regen))
-                   if r.get("dead_since") and regen else "—")
-            rg = (f"{regen / 3600:g}h" if regen >= 3600 else f"{regen / 60:g}m") if regen else "—"
+        for mon, r, text, left, tag in self._boss_rows():
             self.boss_tree.insert("", "end", iid=str(mon["num"]), text=mon["name"],
-                                  values=(stop, hunt, b.last_contact(mon["num"])[1], text, nxt, rg,
-                                          len(r.get("kills") or []), last, self.s.bosshunt.last_text(mon["num"]),
-                                          f"{room[0]}/{room[1]}" if room else "—"), tags=(tag,))
+                                  values=("☑" if r.get("hunt") else "☐", self._boss_when(r.get("last_kill")),
+                                          self._boss_upin(left, tag), self._boss_trip(mon["num"])), tags=(tag,))
+        try:
+            self._boss_details_fill()
+        except Exception:
+            pass
         if sel and self.boss_tree.exists(sel[0]):
             self.boss_tree.selection_set(sel)
         try:
@@ -5421,6 +5461,112 @@ Good to know
                 self.boss_next.configure(text="Tick Hunt on a boss to have MudPilot go kill it when it's back up.")
         except Exception:
             pass
+
+    def _boss_toggle_stop(self):
+        """More ▾ → Stop before fighting it: the old Stop box (Details… still has it as a column)."""
+        sel = self.boss_tree.selection()
+        mon = self.s.world.monsters.get(int(sel[0])) if sel and sel[0].isdigit() else None
+        if not mon:
+            return
+        cfg = self.s.settings
+        lst = [n for n in (cfg.boss_no_stop or []) if n.lower() != mon["name"].lower()]
+        stops = len(lst) != len(cfg.boss_no_stop or [])
+        if not stops:
+            lst.append(mon["name"])
+        cfg.boss_no_stop = lst
+        cfg.save()
+        self.s.log(f"Boss: {mon['name']} — " + ("stops before fighting it" if stops else "walks in and fights it"))
+        self.refresh_bosses()
+
+    BOSS_FULL = (("stop", 46, "Stop"), ("hunt", 46, "Hunt"), ("contact", 200, "Last killed / checked"),
+                 ("status", 200, "Status"), ("next", 150, "Next spawn"), ("regen", 55, "Regen"), ("kills", 50, "Kills"),
+                 ("last", 170, "Last kill"), ("room", 70, "Room"), ("lasthunt", 300, "Last hunt"))
+
+    def open_boss_details(self):
+        """Details… — the full boss grid in its own big window (Dan 12-24: "I don't mind a full sized window for all
+        the details")."""
+        w = getattr(self, "_boss_details", None)
+        if w is not None and w.winfo_exists():
+            w.deiconify(); w.lift()
+            return
+        w = self._boss_details = tk.Toplevel(self.root)
+        w.title("Bosses — details")
+        w.geometry("1560x640")
+        cols = tuple(c for c, _w, _t in self.BOSS_FULL)
+        t = self.boss_tree_full = ttk.Treeview(w, columns=cols, show="tree headings")
+        t.heading("#0", text="Boss")
+        t.column("#0", width=190)
+        for c, wd, tx in self.BOSS_FULL:
+            t.heading(c, text=tx)
+            t.column(c, width=wd, stretch=(c == "lasthunt"))
+        for tg, col in (("dead", "#ff8a8a"), ("up", "#5cff7a"), ("unk", MUTED)):
+            t.tag_configure(tg, foreground=col)
+        sb = ttk.Scrollbar(w, orient="vertical", command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(fill="both", expand=True, padx=6, pady=6)
+        t.bind("<Button-1>", self._boss_full_click, add="+")
+        t.bind("<Button-3>", lambda e: (self._boss_full_click(e), self._boss_menu_at(e, t)), add="+")
+        low = ttk.Frame(w, padding=(6, 0, 6, 6))
+        low.pack(side="bottom", fill="x", before=t)
+        bb = FlowRow(low)
+        bb.pack(fill="x")
+        for text, cmd, style in (("Hunt now", self._boss_hunt_now, "Accent.TButton"),
+                                 ("Go to spawn", self._boss_goto, "Accent.TButton"),
+                                 ("Killed now", self._boss_killed, None), ("Seen alive", self._boss_alive, None),
+                                 ("Find (stop outside)", self._boss_find, None),
+                                 ("Set kill time…", lambda: self._boss_set_time("kill"), None),
+                                 ("Set next spawn…", lambda: self._boss_set_time("next"), None),
+                                 ("Respawn time…", self._boss_set_respawn, None),
+                                 ("Ask the party (@spawn)", self._boss_ask_party, None),
+                                 ("Remove", self._boss_forget, None)):
+            bb.add(ttk.Button(bb, text=text, command=cmd, **({"style": style} if style else {})))
+        ttk.Label(low, text="Click a Stop or Hunt box to flip it. Pick a row, then a button.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(4, 6))
+        self._boss_add_box(low)
+        self._boss_details_fill()
+
+    def _boss_details_fill(self):
+        t = getattr(self, "boss_tree_full", None)
+        if t is None or not t.winfo_exists():
+            return
+        from .bosses import fmt_dur as _bfmt
+        b = self.s.bosses
+        t.delete(*t.get_children())
+        no_stop = {n.lower() for n in (self.s.settings.boss_no_stop or [])}
+        for mon, r, text, left, tag in self._boss_rows():
+            last = (time.strftime("%b %d %H:%M", time.localtime(r["last_kill"])) + f" ({_bfmt(time.time() - r['last_kill'])} ago)"
+                    if r.get("last_kill") else "—")
+            room = r.get("seen_room") or (list(mon["spawn_rooms"][0]) if mon.get("spawn_rooms") else None)
+            regen = b.respawn_secs(mon["num"])
+            nxt = (time.strftime("%b %d %I:%M %p", time.localtime(r["dead_since"] + regen))
+                   if r.get("dead_since") and regen else "—")
+            rg = (f"{regen / 3600:g}h" if regen >= 3600 else f"{regen / 60:g}m") if regen else "—"
+            t.insert("", "end", iid=str(mon["num"]), text=mon["name"],
+                     values=("☐" if mon["name"].lower() in no_stop else "☑", "☑" if r.get("hunt") else "☐",
+                             b.last_contact(mon["num"])[1], text, nxt, rg, len(r.get("kills") or []), last,
+                             f"{room[0]}/{room[1]}" if room else "—", self.s.bosshunt.last_text(mon["num"])),
+                     tags=(tag,))
+
+    def _boss_full_click(self, e):
+        """Details window: the Stop and Hunt boxes click as they used to; a row picks that boss on the tab too."""
+        t = self.boss_tree_full
+        iid = t.identify_row(e.y)
+        if iid and self.boss_tree.exists(iid):
+            self.boss_tree.selection_set(iid)
+        col = t.column(t.identify_column(e.x), "id") if t.identify_region(e.x, e.y) == "cell" else None
+        mon = self.s.world.monsters.get(int(iid)) if iid and iid.isdigit() else None
+        if not mon or col not in ("stop", "hunt"):
+            return None
+        if col == "hunt":
+            r = self.s.bosses.rec(mon)
+            r["hunt"] = not r.get("hunt")
+            self.s.bosses.save()
+            self.s.log(f"Boss hunt: {mon['name']} {'on' if r['hunt'] else 'off'}")
+        else:
+            self._boss_toggle_stop()
+        self.refresh_bosses()
+        return "break"
 
     def _boss_hover(self, e):
         """A boss's kill history while the mouse is over its row (Dan, 2026-12-09)."""
@@ -5498,12 +5644,16 @@ Good to know
             self.s.log(f"Boss list: removed {m['name']} (search + Add brings it back)")
 
     def _boss_menu(self, e):
+        return self._boss_menu_at(e, self.boss_tree)
+
+    def _boss_menu_at(self, e, t):
         """Right-click a boss: Remove from the list (stays off after later kills), and the usual buttons."""
-        t = self.boss_tree
         iid = t.identify_row(e.y)
         if not iid:
             return
         t.selection_set(iid)
+        if t is not self.boss_tree and self.boss_tree.exists(iid):
+            self.boss_tree.selection_set(iid)
         mon = self.s.world.monsters.get(int(iid)) if iid.isdigit() else None
         if not mon:
             return
@@ -5514,6 +5664,8 @@ Good to know
         mm.add_command(label="Hunt now", command=self._boss_hunt_now)
         mm.add_command(label="Killed now", command=self._boss_killed)
         mm.add_command(label="Seen alive", command=self._boss_alive)
+        mm.add_command(label="Stop before fighting it (on/off)", command=self._boss_toggle_stop)
+        mm.add_command(label="Details…", command=self.open_boss_details)
         try:
             mm.tk_popup(e.x_root, e.y_root)
         finally:
@@ -5561,6 +5713,26 @@ Good to know
         def go(target, err):
             self.goto_room(tuple(target) if target else tuple(rooms[0]))
         self.bg_work(nearest, go)
+
+    def _boss_add_box(self, a):
+        """Search for a monster and Add it to the boss list (in the full view since 12-24)."""
+        # search as you type, pick one, Add (Dan, 2026-12-16: "search and add monsters to the boss list")
+        ttk.Label(a, text="Search for a boss or any monster to track (bosses you kill show up by themselves and "
+                          "drop off after 48 h back up without a kill):", style="Muted.TLabel",
+                  wraplength=900).pack(anchor="w")
+        er = ttk.Frame(a)
+        er.pack(fill="x")
+        ttk.Button(er, text="Add", command=self._boss_track).pack(side="right")
+        self.boss_add = tk.StringVar()
+        e = ttk.Entry(er, textvariable=self.boss_add, width=12)
+        e.pack(side="left", padx=4, fill="x", expand=True)
+        e.bind("<Return>", lambda ev: self._boss_track())
+        e.bind("<Down>", lambda ev: self._boss_hits_focus())
+        self.boss_hits = tk.Listbox(a, height=6, activestyle="none", exportselection=False)
+        self.boss_hits.bind("<Double-Button-1>", lambda ev: self._boss_track())
+        self.boss_hits.bind("<Return>", lambda ev: self._boss_track())
+        self._boss_hit_mons = []
+        self.boss_add.trace_add("write", lambda *_: self._boss_search())
 
     def _boss_search(self):
         """Fill the list under the search box with matching monsters (hidden while the box is empty)."""
@@ -6779,18 +6951,18 @@ Good to know
         self.sb_lagbar = tk.Canvas(lf, width=60, height=10, background="#0f1318", highlightthickness=1,
                                    highlightbackground="#3a4556")
         self.sb_lagbar.pack(side="left", padx=(0, 6))
+        Tip(self.sb_path, "The path or loop you're on (→ name: a Go to on the way to that loop)")
+        Tip(self.sb_step, "Rooms left to go (on a loop: left this lap)")
+        for w_ in (self.sb_lag, self.sb_lagbar):
+            Tip(w_, "Lag: seconds between sending a command and the game answering. Green under 2 s, yellow under 4, "
+                    "red over that — one block per half second")
         rf, self.sb_round = cell(5, "e")
         self.sb_roundbar = tk.Canvas(rf, width=70, height=10, background="#0f1318", highlightthickness=1,
                                      highlightbackground="#3a4556")
         self.sb_roundbar.pack(side="left", padx=(0, 6))
         Tip(self.sb_round, "Next combat round (learned from when the hits land)")
-        sf, self.sb_sround = cell(5, "e")
-        self.sb_sroundbar = tk.Canvas(sf, width=50, height=10, background="#0f1318", highlightthickness=1,
-                                      highlightbackground="#3a4556")
-        self.sb_sroundbar.pack(side="left", padx=(0, 6))
-        Tip(self.sb_sround, "Next spell round — every 3 s, separate from combat rounds: blesses, curses and heals "
-                            "over time wear off / tick on it (learned from when spells wear off)")
-        Tip(self.sb_sroundbar, "Next spell round (3 s; blesses/curses/heals tick on it)")
+        # (the purple spell-round bar is gone — Dan 12-25: "I don't know the purple bar does any good"; casts go on the
+        #  combat round. spellclock still learns the 3 s wear-off beat, nothing on screen)
         self.root.after(200, self._round_tick)
         # (Dan, 12-23: "put the messages in the bottom bar to the right of rooms to go... There's room there" — it
         #  was cut at 26 letters: "Moving on — waiting for th") the mode cell first, then what MudPilot's doing, full
@@ -6822,9 +6994,7 @@ Good to know
         """Reverse bar counting down to the next combat round (10x a second)."""
         try:
             for clock, cv, lbl, w, cols in ((self.s.clock, self.sb_roundbar, self.sb_round, 68,
-                                              ((0.6, "#ff5c5c"), (1.5, "#e6b450"), (None, "#3d7eff"))),
-                                             (self.s.spellclock, self.sb_sroundbar, self.sb_sround, 48,
-                                              ((0.5, "#ff5c5c"), (1.0, "#e6b450"), (None, "#a070e0")))):
+                                              ((0.6, "#ff5c5c"), (1.5, "#e6b450"), (None, "#3d7eff"))),):
                 r = clock.left()
                 if r:
                     rem, frac = r

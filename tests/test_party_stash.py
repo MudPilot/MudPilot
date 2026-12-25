@@ -2,7 +2,7 @@
 Revolution picked it up, and it never reached the stash: Revolution has no stash room of his own.
 - Game Data → Items: an item can be ticked Auto-stash ('runed stone cudgel: get, stash').
 - '/Revolution @stash' in the stash room: Revolution remembers it and hides his Auto-stash items there each pass —
-  only those (no coins, no ears).
+  only those (no ears; coins only of the kinds ticked to stash, since 12-25).
 - Miserable, in his stash room, asks a member to hide Auto-stash items they picked up for him."""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -62,7 +62,14 @@ x.looted.update({"kobold ear", "runed stone cudgel"})
 b._cool.clear() if hasattr(b, "_cool") else None
 x.stash_tick()
 hides = [c for c in sent if c.startswith("hide")]
-check(f"hid the cudgel only — no coins, no ears ({hides})", hides == ["hide runed stone cudgel"])
+check(f"hid the cudgel and the gold ticked to stash — no ears ({hides})",
+      hides == ["hide 40 gold crowns", "hide runed stone cudgel"])     # (12-25: members hide their chosen coins)
+g.candidates = [(14, 6534)]; x._stashed_visit = False; b._cool.clear(); sent.clear()
+st.stash_coins = []
+g.carrying = "runed stone cudgel, 40 gold crowns"
+x.stash_tick()
+hides = [c for c in sent if c.startswith("hide")]
+check(f"no coin kinds ticked: the coins stay ({hides})", hides == ["hide runed stone cudgel"])
 g.candidates = [(14, 6545)]
 sent.clear()
 x.stash_tick()

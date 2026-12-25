@@ -144,6 +144,12 @@ class PlayerDB:
             return
         here_now = {w.split()[0].strip(".,").lower() for w in v.players if w.split()}
         before, self._here_before = getattr(self, "_here_before", (None, set())), (state.room, here_now)
+        # (report 12-25: back from an update restart, the realm's first room view came before the first HP prompt —
+        #  session.send drops anything automatic until then — so 'invite Grimor' never went out, was marked done, and
+        #  he wasn't "arriving" in any later look: the party stayed apart. Not in yet: invite on the next room view)
+        in_realm = not (getattr(self.s, "_at_login", False) and not getattr(self.s, "_entered", True))
+        if not in_realm:
+            self._here_before = (None, set())
         for who in v.players:
             nm = who.split()[0].strip(".,")
             new = nm.lower() not in self.data
@@ -152,7 +158,7 @@ class PlayerDB:
                 self._place(p, state, v)
             # (once, as they come into the room or we come into theirs — Dan, 2026-10-30: Revolution kept inviting)
             arrived = before[0] != state.room or nm.lower() not in before[1]
-            if p and p.get("invite_if_seen") and nm not in self.s.state.party and arrived and \
+            if p and in_realm and p.get("invite_if_seen") and nm not in self.s.state.party and arrived and \
                     time.time() - p.get("_invited", 0) > 60 and nm.lower() != self.s.my_leader().lower():
                 # (never my own leader: I join them — 0.8.212)
                 p["_invited"] = time.time()

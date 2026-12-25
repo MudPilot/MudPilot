@@ -47,9 +47,16 @@ b._goto_by_next = "bosshunt._start ← bosshunt.tick ← automation.tick"
 b.goto(nb)
 check(f"timed boss hunt: sys goto allowed too ({b._goto_auto})", b._goto_auto is None)
 b.stop()
+b._goto_yours = None                 # (a Go to of yours to the same room within the hour: still yours — 12-24)
 b._goto_by_next = "errands.tick ← automation.tick ← session.poll"
 b.goto(nb)
 check(f"an errand's Go to: still no sys goto ({b._goto_auto})", b._goto_auto == tuple(nb))
+b.stop(); b._goto_yours = None
+b.s.questrun.run = {"ab": 134, "phase": "items"}
+b._goto_by_next = "errands.tick ← automation.tick ← session.poll"
+b.goto(nb)
+check(f"…but an errand for a quest run you started may sys goto ({b._goto_auto})", b._goto_auto is None)
+b.s.questrun.run = None
 b.stop()
 
 # 2. after you stop going after Tommy, his @comeback is ignored
