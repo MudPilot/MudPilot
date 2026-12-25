@@ -88,4 +88,28 @@ check(f"helm worn, then the ask ({[x for x in sent if 'wear' in x or 'ask' in x]
       "wear gnomish fish-helm" in sent and any(x.startswith("ask spirit") for x in sent)
       and sent.index("wear gnomish fish-helm") < next(i for i, x in enumerate(sent) if x.startswith("ask spirit")))
 qr.cancel("test")
+
+# (Dan 12-25) a party following along: everyone gets a fish-helm and wears it
+g.party = {n: {} for n in ["Leader", "Tommy", "Dimebag"]}
+s.partysync.members = lambda: list(g.party)
+held["v"] = {941, 949, 935}
+g.candidates = [(6, 3109)]; b.walking = False
+sent.clear(); goes.clear()
+qr.start(AB, party=False)
+qr.run.update(phase="items", step=sa, who=["Leader"], fetched=False); b.walking = False
+run(3)
+g.candidates = [(6, 644)]; b.walking = False
+run(6)
+asks = [x for x in sent if "inventor" in x]
+check(f"party: the helm asked for by everyone ({asks})",
+      "ask inventor helmet" in asks and "/Tommy @do ask inventor helmet" in asks and "/Dimebag @do ask inventor helmet" in asks)
+held["v"] = {941, 949, 935, 929}
+qr.run.update(phase="items", fetched=False, fetched_for=None); b.walking = False
+run(3)
+g.candidates = [(6, 1209)]; b.walking = False
+sent.clear(); run(5)
+wears = [x for x in sent if "wear" in x]
+check(f"…and everyone wears it before the ask ({wears})",
+      "wear gnomish fish-helm" in wears and "/Tommy @do wear gnomish fish-helm" in wears and "/Dimebag @do wear gnomish fish-helm" in wears)
+qr.cancel("test")
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

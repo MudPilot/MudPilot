@@ -39,5 +39,28 @@ check(f"right side: just part 3's steps", "summon avatar" in txt and "dark phoen
 pane._run()
 sb = started and started[-1][1]
 check(f"Run it on the 3rd: stops at the 4th's first step ({sb})", sb and sb[0] >= 10 and sb[1] >= 11)
+# (12-25) Miserable: neutral quest at 8, alignment now Good — his neutral quest shows, not the good one
+s.state = make_state({}); s.state.alignment = "Good"; s.state.abil_names = {}
+cfg.known_abils = {"127": 8}
+s.partysync = SimpleNamespace(quest_flags=lambda: {})
+pane.fill()
+ids = pane.qt.get_children()
+check(f"turned Good after starting neutral: neutral shown, good not ({[i for i in ids if i.split(':')[0] in ('126', '127', '128')]})",
+      "127" in ids and "126" not in ids and "128" not in ids)
+v127 = pane.qt.item("127", "values")
+check(f"…with a warning: too good ({v127[3][:70]})", "too good for the neutral quest" in v127[3])
+pane.qt.selection_set("127"); root.update(); pane.show()
+check("…and on the right", "too good for the neutral quest" in pane.txt.get("1.0", "end"))
+from mudpilot.questnames import align_warning
+check("evil quest while neutral: not evil enough", "not evil enough" in align_warning(w, 128, "Neutral"))
+check("neutral quest while neutral: no warning", align_warning(w, 127, "Neutral") == "")
+s.partysync = SimpleNamespace(quest_flags=lambda: {"Tommy": {"126": 3}})
+s.state.party = {"Leader": {}, "Tommy": {}}
+pane.fill()
+check("…a party member on the good quest: shown too", "126" in pane.qt.get_children())
+cfg.known_abils = {}
+s.partysync = SimpleNamespace(quest_flags=lambda: {})
+pane.fill()
+check("nothing started: by alignment (Good → good quest)", "126" in pane.qt.get_children() and "127" not in pane.qt.get_children())
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

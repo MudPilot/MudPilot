@@ -219,3 +219,19 @@ def party_alignments(world) -> list:
     """Your alignment and the party's, as the map knows them (Game Data → Players / 'who')."""
     c = getattr(world, "char", None) or {}
     return [a for a in [c.get("align")] + list(c.get("party_aligns") or []) if a]
+
+
+def align_warning(world, ab, alignment: str) -> str:
+    """'too good for the neutral quest — get back to neutral first' when your alignment won't let its steps work
+    (Dan 12-25: "a warning message, too good to complete … on the neutral quest if he's good, on the evil quest if
+    he's neutral"); '' when it fits, it's not an alignment quest, or the alignment isn't known."""
+    me = side(alignment)
+    k = KNOWN.get(int(ab))
+    if not me or not k or k[0] not in ALIGN_QUEST or for_alignment(world, ab, alignment):
+        return ""
+    want = ALIGN_QUEST[k[0]]
+    if want == "neutral":
+        why = f"too {me} for the neutral quest"
+    else:
+        why = f"not {want} enough for the {want} quest"
+    return f"⚠ {why} (you're {alignment}) — get back to {want} first; its steps won't work till then"

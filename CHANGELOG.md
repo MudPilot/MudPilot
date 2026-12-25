@@ -2,6 +2,16 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.317
+**Quests**
+- On the 3rd neutral quest, everyone in the party gets a gnomish fish-helm from the inventor and puts it on before the
+  water spirit, not just the one questing.
+- The Quest guide keeps showing the good, neutral or evil quest you've started even after your alignment has changed,
+  instead of swapping in the other side's (you can only do one). Another side's quest shows only when a party
+  member's MudPilot says they're on it.
+- It warns when your alignment won't let the quest's steps work — "too good for the neutral quest", "not evil enough
+  for the evil quest" — on the quest's row and above its steps, and ▶ Run it won't start a run you can't finish.
+
 ## 0.8.316
 **Quests**
 - The 3rd neutral quest can be run by itself. Its 'summon avatar' step at the Overgrown Shrine was missing (and with

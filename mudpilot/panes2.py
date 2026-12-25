@@ -430,6 +430,29 @@ class QuestGuidePane(ttk.Frame):
             self.s.send("abil", from_bot=True)
             self.after(4000, self.fill)
 
+    def _align_started(self):
+        """({alignment quests you've started}, {ones a party member's MudPilot says they're on}) — flag above 0."""
+        from .questnames import KNOWN, ALIGN_QUEST
+        st, cfg = self.s.state, self.s.settings
+        mine, theirs = set(), set()
+        for ab, (nm, _t) in KNOWN.items():
+            if nm not in ALIGN_QUEST:
+                continue
+            cur = st.abil_rows.get(("granted", ab)) or st.abil_rows.get(("total", ab))
+            v = cur[0] if cur else (cfg.known_abils or {}).get(str(ab))
+            try:
+                if v is not None and int(v) > 0:
+                    mine.add(ab)
+            except (TypeError, ValueError):
+                pass
+            try:
+                for _n, q in (self.s.partysync.quest_flags() or {}).items():
+                    if int((q or {}).get(str(ab)) or 0) > 0:
+                        theirs.add(ab)
+            except Exception:
+                pass
+        return mine, theirs
+
     def _party_needs(self, ab, g) -> bool:
         """Someone in the party (their MudPilot's quest flags) hasn't finished this quest — you can lead them through
         it even when you're done (Dan 12-25)."""
@@ -462,16 +485,26 @@ class QuestGuidePane(ttk.Frame):
             self.s.route_char()
         except Exception:
             pass
+        started_align, member_align = self._align_started()
         for ab in sorted(getattr(w, "quest_steps", {}) or {}):
             g = quest_guide(w, st, cfg, ab)
             if not g:
                 continue
             try:
-                from .questnames import for_alignment, party_alignments
-                aligns = [getattr(st, "alignment", "")] + party_alignments(w)
-                if not any(for_alignment(w, ab, a) for a in aligns if a) and any(aligns):
-                    continue                       # (Dan, 12-24: the good quest for good characters, and so on —
-                    #                                 12-25: or for someone in your party, so you can lead them through)
+                from .questnames import for_alignment, party_alignments, KNOWN, ALIGN_QUEST
+                if ab in started_align:
+                    pass                           # (yours, started: whatever your alignment is now)
+                elif KNOWN.get(ab, ("",))[0] in ALIGN_QUEST and (started_align or member_align):
+                    # (Dan 12-25: Miserable did the neutral quest to 8, then turned Good — the guide swapped in the
+                    #  Good quest and hid his. One you've started wins; another side shows only for a party member
+                    #  whose MudPilot says they're on it)
+                    if ab not in member_align:
+                        continue
+                else:
+                    aligns = [getattr(st, "alignment", "")] + party_alignments(w)
+                    if not any(for_alignment(w, ab, a) for a in aligns if a) and any(aligns):
+                        continue                   # (Dan, 12-24: the good quest for good characters, and so on —
+                        #                             12-25: or for someone in your party, so you can lead them through)
             except Exception:
                 pass
             done = sum(1 for x in g if x["state"] == "done")
@@ -509,6 +542,13 @@ class QuestGuidePane(ttk.Frame):
                     nm = re.sub(r" \(", f" — {pt.lower()} (", nm, count=1) if " (" in nm else f"{nm} — {pt.lower()}"
             except Exception:
                 pass
+            try:
+                from .questnames import align_warning
+                aw = align_warning(w, ab, getattr(st, "alignment", "") or "")
+                if aw:
+                    nxt = aw.split(" (you're")[0] + " — " + nxt
+            except Exception:
+                pass
             self.qt.insert("", "end", iid=str(ab), values=(nm, yours, f"{done}/{len(g)}", nxt))
             try:
                 ords = {1: "1st", 2: "2nd", 3: "3rd"}
@@ -544,6 +584,13 @@ class QuestGuidePane(ttk.Frame):
         only = self._sel_part()
         w = self.s.world
         self.txt.insert("end", f"{self._qname(ab)}\n\n", ("head",))
+        try:
+            from .questnames import align_warning
+            aw = align_warning(w, ab, getattr(self.s.state, "alignment", "") or "")
+            if aw:
+                self.txt.insert("end", aw + "\n\n", ("level",))
+        except Exception:
+            pass
         try:
             from .questnames import part_of
         except Exception:

@@ -152,6 +152,15 @@ class QuestRun:
             return "Hands off is on"
         if not self.steps(ab):
             return "MME has no steps for that quest flag for your class and race"
+        try:
+            from .questnames import align_warning
+            aw = align_warning(s.world, ab, getattr(s.state, "alignment", "") or "")
+            if aw and not (party and self.members()):
+                return aw.lstrip("⚠ ")              # (every step checks it: nothing would happen)
+            if aw:
+                s.log(f"Quest run: {aw.lstrip('⚠ ')} — the party members it fits still get their steps")
+        except Exception:
+            pass
         party = bool(party and self.members())
         self.run = {"ab": int(ab), "party": party, "phase": "check", "t": time.time(), "tries": {}, "step": None,
                     "who": [], "asked": 0.0, "before": None, "stop_before": tuple(stop_before) if stop_before else None}
@@ -596,6 +605,12 @@ class QuestRun:
             for n in left:
                 s.send(f"invite {n}", from_bot=True)
 
+    def _wear_items(self) -> set:
+        """Items worn to meet an NPC (board_fixes.ASK_WEARING: the gnomish fish-helm) — everyone in the party gets one."""
+        from .board_fixes import ASK_WEARING
+        names = getattr(self.s.world, "item_names", None) or {}
+        return {(names.get(v) or {}).get("num") for v in ASK_WEARING.values()} - {None}
+
     def _death(self) -> dict:
         return getattr(self.s.world, "death_gives", None) or {}
 
@@ -704,13 +719,17 @@ class QuestRun:
             from .board_fixes import ASK_WEARING
             wear = ASK_WEARING.get((name or "").lower())
             wnum = ((getattr(w, "item_names", None) or {}).get(wear or "") or {}).get("num")
-            if wnum and wnum not in (b.held_items() or set()) and r.get("wear_for") != num:
+            if wnum and r.get("wear_for") != num and (wnum not in (b.held_items() or set()) or self.members()):
                 # (3rd neutral: "wear gnomish fish-helm when going to the water spirit" — get it first)
                 r["wear_for"] = num
                 s.log(f"Quest run: the {name} needs the {wear} worn — getting that first")
                 return self._fetch_for_all(r, step, wnum, now)
             r["wear"] = wear if wnum else None
             who = ([me] if mine else []) + short
+            # (Dan 12-25: "will it get a gnomish fish helm for everybody in the party and make them wear it before going
+            #  to get the ice tear?") — the helm's for everyone who walks in with us, not just the ones on the quest
+            if num in self._wear_items():
+                who = ([me] if num not in (b.held_items() or set()) else []) + [n for n in self.members() if n != me]
             r.update(npc=g, npc_who=who, npc_num=num)
             s.log(f"Quest run: '{g['cmd']}' at {g['room'][0]}/{g['room'][1]} gives the {name} — "
                   f"{', '.join(who)} ask{'s' if len(who) == 1 else ''}")
@@ -759,7 +778,8 @@ class QuestRun:
         i = r.get("npc_i", -1)
         if i == -1 and r.get("wear") and not r.get("worn"):
             r["worn"] = True                       # (the fish-helm on before the water spirit — each of us)
-            for n in who:
+            me_ = s.settings.my_name or "me"
+            for n in [me_] + [x for x in self.members() if x != me_]:
                 s.send(f"wear {r['wear']}" if n == me else f"/{n} @do wear {r['wear']}", from_bot=n != me)
             r["npc_t"] = now
             return
