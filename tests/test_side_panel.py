@@ -45,6 +45,15 @@ sp.refresh(); root.update()
 txt = sp.text.get("1.0", "end")
 check(f"quest steps shown ({txt.splitlines()[:1]}, shown={sp.shown}, panes={len(app.term_pane.panes())})", sp.shown and "QUEST" in txt)
 check(f"done steps and the current one ({txt.splitlines()[1:3]})", ("✓ " + st_[0]["cmd"]) in txt and ("› " + st_[1]["cmd"]) in txt)
+# (Dan 12-25) 'stop here' on a later step: the tracker ends there
+late = next(x for x in st_ if x["from"] >= st_[1]["from"] + 3)
+s.questrun.run["stop_before"] = (late["from"], late["to"])
+sp.refresh(); root.update()
+txt = sp.text.get("1.0", "end")
+past = [x for x in st_ if x["from"] > late["from"]]
+check(f"stop here: the list ends at the stop ({[l for l in txt.splitlines() if 'stops here' in l]})",
+      "■ stops here, before: " in txt and not any(("· " + (x.get("cmd") or x["how"])) in txt for x in past
+                                                 if (x.get("cmd") or x["how"]) not in [y.get("cmd") or y["how"] for y in st_ if y["from"] < late["from"]]))
 s.questrun.run = None
 sp.refresh(); root.update()
 check("run over: panel gone", not sp.shown)
@@ -54,6 +63,12 @@ sp.refresh(); root.update()
 txt = sp.text.get("1.0", "end")
 check(f"member: the leader's run shown ({txt.splitlines()[:1]})", sp.shown and "QUEST" in txt and "Miserable's run" in txt
       and ("› " + st_[3]["cmd"]) in txt)
+# (12-25) the leader's 'stop here' comes over too: the member's list ends there
+s.partysync.command("Miserable", f"quest 134 2 3 stop {late['from']} {late['to']}")
+sp.refresh(); root.update()
+txt = sp.text.get("1.0", "end")
+check(f"member: the list ends at the leader's stop ({[l for l in txt.splitlines() if 'stops here' in l]})",
+      "■ stops here, before: " in txt)
 s.partysync.command("Miserable", "quest off")
 sp.refresh(); root.update()
 check("leader's run over: gone here too", not sp.shown)

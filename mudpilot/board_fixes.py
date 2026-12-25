@@ -217,6 +217,20 @@ def _item_verbs(world):
                         a["cmds"] = pref + [c for c in cm if c not in pref]
 
 
+# Quest runs that need items from monsters' deaths (3rd neutral: Kai Master → Storm Spirit, gemstone juggernaut →
+# Heartstone, efreeti → Eternal Fire): those kills go first, before anything you'd lose by dying, and these first of
+# all (Dan 12-25: "I would like kai master to be the first boss it kills since that's the one most likely to go bad —
+# if you die with the items on you they poof and you're starting over on a 3 hour regen")
+KILL_FIRST = ("kai master",)
+# an NPC you can only ask wearing something (mudinfo, 3rd neutral: "wear gnomish fish-helm when going to the water
+# spirit") — by item name: the item asked for → the item to fetch and wear first
+ASK_WEARING = {"ice tear": "gnomish fish-helm"}
+
+# (Dan 12-25: "The moat in Dark-Elf City — it should just run or sneak past everything. You gobble dirty water and take
+#  damage the whole time, in addition to drowning if you're not fast enough, so that area shouldn't be a fight area
+#  unless you're looping.") Rooms by name that count as deadly (run past everything, never stop) while travelling.
+RUN_THROUGH_ROOMS = {"black moat"}
+
 # (Dan 12-25: "not need a raft to go from the pier to Island Beach Landing — it's 1 room on the water, not worth getting
 #  a raft for") water rooms you just swim through: their room spell (Stock: 753, up to 20 damage) is dropped, so no
 #  raft errand, no raft check, no detour. Checked by name so another board's room with that number is left alone.

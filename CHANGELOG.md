@@ -2,6 +2,31 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.316
+**Quests**
+- The 3rd neutral quest can be run by itself. Its 'summon avatar' step at the Overgrown Shrine was missing (and with
+  it the four things it needs). A quest run now kills the Kai Master, the gemstone juggernaut and the efreeti for the
+  Storm Spirit, Heartstone and Eternal Fire — the Kai Master first, so a bad fight costs nothing you've collected —
+  then gets the gnomish fish-helm from the inventor, wears it, and asks the water spirit for the Ice Tear.
+- The good, neutral and evil quests have a row for each part in the Quest guide ("3rd neutral"). Pick one and ▶ Run it
+  stops at the end of that part; the steps on the right are just that part's.
+- When only you can get to a quest step (Jorah's transport to the Grey Lord lets the neutral quester through, not the
+  rest of the party), MudPilot tells the party's MudPilots "brb" so they sit tight, leaves the party, does the step,
+  comes back to them, invites them again and carries on — no @comeback chasing.
+- A character that's done a quest can lead a smaller one through it: the Quest guide lists quests a party member
+  still needs (their alignment, class and race count too), and ▶ Run it walks the steps and has them ask. Members
+  whose alignment can't do the quest just come along.
+- The tracker panel's quest list ends at the step you marked "stop here" (or the end of the part you picked), on every
+  party member's MudPilot too.
+- With a quest flag not read yet, the Quest guide's Next step shows the quest's first step (marked as not read)
+  instead of a step from near the end.
+
+**Walking**
+- Travelling through the Black Moat in the Dark-Elf City, MudPilot swims straight through without stopping to fight,
+  even when hurt: the water hurts every tick and you drown if you dawdle. A loop you run in the moat still fights.
+- The "picking or bashing the door instead of fetching the key" note is only logged when the route really goes that
+  way.
+
 ## 0.8.315
 **Quests**
 - Quest runs take a sys goto when it's quicker, all the way through, including after checking the party's quest

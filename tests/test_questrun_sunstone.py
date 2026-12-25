@@ -71,6 +71,10 @@ check(f"step 1 → 2 is the guard sergeant ({qr.run and qr.run['step']['how']})"
 tick()
 check(f"the party's MudPilots told the run's step ({[x for x in sent if 'mpsync quest' in x]})",
       all(f"/{n} @mpsync quest 134 1 2" in sent for n in MEM))
+qr.run["stop_before"] = (5, 6); sent.clear(); qr._tell_party()
+check(f"a 'stop here' set: told to them too ({[x for x in sent if 'mpsync quest' in x][:1]})",
+      all(f"/{n} @mpsync quest 134 1 2 stop 5 6" in sent for n in MEM))
+qr.run["stop_before"] = None
 say_no(1152)
 tick(); tick()
 check(f"four saracen heads farmed in one go ({plans[-1:]})", plans and plans[-1][0] == [1152]

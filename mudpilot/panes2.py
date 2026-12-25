@@ -216,11 +216,9 @@ def quest_guide(world, state, cfg, ab) -> list:
         if s_["add"]:
             continue
         q = s_["req"]
-        if q.get("classes") and my_cls is not None and my_cls not in q["classes"]:
-            continue
-        my_race = (world.char or {}).get("race") if getattr(world, "char", None) else None
-        if q.get("races") and my_race and my_race not in q["races"]:
-            continue                       # (12-24: flag 57 is Gaunt Ones only — Run it walked into 'no route')
+        from .questnames import fits_party
+        if not fits_party(world, q):
+            continue                       # (12-24: flag 57 is Gaunt Ones only; 12-25: or someone in the party's)
         frm = 0
         for a, v in (q.get("abil_eq") or []) + (q.get("abil") or []):
             if int(a) == int(ab):
@@ -342,7 +340,36 @@ class QuestGuidePane(ttk.Frame):
 
     def _sel_ab(self):
         sel = self.qt.selection()
-        return int(sel[0]) if sel else None
+        return int(str(sel[0]).split(":")[0]) if sel else None
+
+    def _sel_part(self):
+        """The part row picked ('127:3' = the 3rd neutral quest), else None (Dan 12-25: "click do 3rd neutral and not
+        have to find the part that goes into 4th to click stop")."""
+        sel = self.qt.selection()
+        if not sel or ":" not in str(sel[0]):
+            return None
+        return int(str(sel[0]).split(":")[1])
+
+    def _part_rows(self, ab):
+        """{part number: [guide rows]} for an alignment quest, in order; {} for any other quest."""
+        from .questnames import part_of
+        w = self.s.world
+        out = {}
+        for x in quest_guide(w, self.s.state, self.s.settings, ab):
+            pt = part_of(w, ab, x["to"])
+            m = re.match(r"Part (\d+)", pt or "")
+            if m:
+                out.setdefault(int(m.group(1)), []).append(x)
+        return out
+
+    def _part_stop(self, ab, part):
+        """(from, to) of the first step after that part — where its run stops."""
+        rows = self._part_rows(ab)
+        later = [x for n, xs in rows.items() if n > part for x in xs if not x.get("extra")]
+        if not later:
+            return None
+        f = min(later, key=lambda x: (x["to"], x["from"]))
+        return (f["from"], f["to"])
 
     def _run(self):
         ab = self._sel_ab()
@@ -362,12 +389,19 @@ class QuestGuidePane(ttk.Frame):
             except Exception:
                 pass
             return
-        why = qr.start(ab, party=self.run_party.get(), stop_before=self.stop_at.get(ab))
+        stop = self.stop_at.get(ab)
+        part = self._sel_part()
+        if part is not None:
+            ps = self._part_stop(ab, part)
+            if ps and (not stop or ps[1] < stop[1]):
+                stop = ps                          # (the end of the part picked, unless you marked a stop before it)
+        why = qr.start(ab, party=self.run_party.get(), stop_before=stop)
         self.run_lbl.configure(text=why or "running…")
         if why:
             return
-        if ab in self.stop_at:
-            self.s.log(f"Quest run: will stop before step {self.stop_at[ab][0]} → {self.stop_at[ab][1]}")
+        if stop:
+            self.s.log(f"Quest run: will stop before step {stop[0]} → {stop[1]}"
+                       + (f" (the end of part {part})" if part is not None and stop != self.stop_at.get(ab) else ""))
 
     def _stop_run(self):
         self.s.questrun.cancel("Stopped by you (Quest guide)")
@@ -396,6 +430,23 @@ class QuestGuidePane(ttk.Frame):
             self.s.send("abil", from_bot=True)
             self.after(4000, self.fill)
 
+    def _party_needs(self, ab, g) -> bool:
+        """Someone in the party (their MudPilot's quest flags) hasn't finished this quest — you can lead them through
+        it even when you're done (Dan 12-25)."""
+        try:
+            last = max(x["to"] for x in g if not x.get("extra"))
+            q = self.s.partysync.quest_flags() or {}
+            me = (self.s.settings.my_name or "").lower()
+            for n in (self.s.state.party or {}):
+                if n.lower() == me:
+                    continue
+                v = next((d for k, d in q.items() if k.lower() == n.lower()), {}).get(str(ab))
+                if v is None or int(v) < last:
+                    return True
+        except Exception:
+            pass
+        return False
+
     def _qname(self, ab):
         from .questnames import title
         try:
@@ -416,20 +467,32 @@ class QuestGuidePane(ttk.Frame):
             if not g:
                 continue
             try:
-                from .questnames import for_alignment
-                if not for_alignment(w, ab, getattr(st, "alignment", "")):
-                    continue                       # (Dan, 12-24: the good quest for good characters, and so on)
+                from .questnames import for_alignment, party_alignments
+                aligns = [getattr(st, "alignment", "")] + party_alignments(w)
+                if not any(for_alignment(w, ab, a) for a in aligns if a) and any(aligns):
+                    continue                       # (Dan, 12-24: the good quest for good characters, and so on —
+                    #                                 12-25: or for someone in your party, so you can lead them through)
             except Exception:
                 pass
             done = sum(1 for x in g if x["state"] == "done")
-            if self.hide_done.get() and done == len(g):
+            if self.hide_done.get() and done == len(g) and not self._party_needs(ab, g):
                 continue
             cur = st.abil_rows.get(("granted", ab)) or st.abil_rows.get(("total", ab))
             yours = cur[0] if cur else (cfg.known_abils or {}).get(str(ab), "?")
             # the next step at a glance (0.8.208, Dan: GoodQuest 16 — the dark phoenix is 17's, 16 is 'success')
+            unread = not cur and str(yours) == "?"
             nx = next((x for x in g if x["state"] == "now"), None) or \
                 next((x for x in g if x["state"].startswith("level")), None)
-            if nx:
+            if unread:
+                # (Dan 12-25: Tank's Good quest, flag not read, said "kill the dark phoenix" — the first step needing a
+                #  higher level, 39 steps in. Not read yet: the quest's first step, and say so)
+                first = min((x for x in g if not x.get("extra")), key=lambda x: (x["from"], x["to"]), default=None)
+                if first:
+                    r = w.room(tuple(first["where"][0])) if first["where"] else None
+                    nxt = f"{first['how']}" + (f" — {r.name}" if r else "") + " (if not started — flag not read yet)"
+                else:
+                    nxt = "flag not read yet"
+            elif nx:
                 r = w.room(tuple(nx["where"][0])) if nx["where"] else None
                 nxt = (f"{nx['how']}" + (f" — {r.name}" if r else "") +
                        ("" if nx["state"] == "now" else f" ({nx['state']})"))
@@ -438,13 +501,33 @@ class QuestGuidePane(ttk.Frame):
             nm = self._qname(ab)
             try:
                 from .questnames import part_of
-                nx_ = next((x for x in g if x["state"] in ("now",) or x["state"].startswith("level")), None)
+                nx_ = None if unread else next((x for x in g if x["state"] in ("now",) or x["state"].startswith("level")),
+                                               None)
                 pt = part_of(w, ab, nx_["to"]) if nx_ else ""
                 if pt:
-                    nm = nm.replace(" (flag", f" — {pt.lower()} (flag", 1)
+                    # (12-25: '(NeutralQuest, flag 127)' — the name's bracket isn't always '(flag')
+                    nm = re.sub(r" \(", f" — {pt.lower()} (", nm, count=1) if " (" in nm else f"{nm} — {pt.lower()}"
             except Exception:
                 pass
             self.qt.insert("", "end", iid=str(ab), values=(nm, yours, f"{done}/{len(g)}", nxt))
+            try:
+                ords = {1: "1st", 2: "2nd", 3: "3rd"}
+                for n, xs in self._part_rows(ab).items():
+                    core = [x for x in xs if not x.get("extra")]
+                    pd = sum(1 for x in xs if x["state"] == "done")
+                    if self.hide_done.get() and pd == len(xs) and not self._party_needs(ab, xs):
+                        continue
+                    px = next((x for x in xs if x["state"] == "now"), None) or \
+                        next((x for x in xs if x["state"] != "done"), None)
+                    lv = min((int((x.get("req") or {}).get("level") or 0) for x in core
+                              if (x.get("req") or {}).get("level")), default=n * 10)
+                    side_ = self._qname(ab).split(" quest")[0].lower()
+                    pr = w.room(tuple(px["where"][0])) if px and px["where"] else None
+                    self.qt.insert("", "end", iid=f"{ab}:{n}", values=(
+                        f"    ↳ {ords.get(n, f'{n}th')} {side_} (level {lv}+)", "", f"{pd}/{len(xs)}",
+                        (f"{px['how']}" + (f" — {pr.name}" if pr else "")) if px else "all done"))
+            except Exception:
+                pass
         if sel and self.qt.exists(sel[0]):
             self.qt.selection_set(sel)
         elif self.qt.get_children():
@@ -457,7 +540,8 @@ class QuestGuidePane(ttk.Frame):
         if not sel:
             self.txt.insert("end", "No quest steps found in MME for your class and race.")
             return
-        ab = int(sel[0])
+        ab = int(str(sel[0]).split(":")[0])
+        only = self._sel_part()
         w = self.s.world
         self.txt.insert("end", f"{self._qname(ab)}\n\n", ("head",))
         try:
@@ -467,6 +551,8 @@ class QuestGuidePane(ttk.Frame):
         last_part = ""
         for i, x in enumerate(quest_guide(w, self.s.state, self.s.settings, ab), 1):
             pt = part_of(w, ab, x["to"]) if part_of else ""
+            if only is not None and not (pt or "").startswith(f"Part {only} "):
+                continue                           # (a part row picked: just its steps)
             if pt and pt != last_part:
                 # (Dan 12-24: the alignment quest's parts, one per level gate)
                 self.txt.insert("end", f"{'' if not last_part else chr(10)}— {pt} —\n", ("head",))

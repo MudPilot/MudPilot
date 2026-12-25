@@ -195,3 +195,27 @@ def for_alignment(world, ab, alignment: str) -> bool:
                                       for i in ((s_.get("req") or {}).get("give_items") or []))):
         return True                                   # another board's flag: not ours to judge
     return want == me
+
+
+def fits_party(world, req) -> bool:
+    """A quest step's class / race lock lets you or someone in your party do it (Dan 12-25: "a character that's already
+    quested should be able to lead a smaller character through a quest" — a step for the small one's class or race
+    is still on the list when the leader isn't that class or race). Unknown class/race: it fits."""
+    c = getattr(world, "char", None) or {}
+    for key, mine, party in (("classes", c.get("class"), c.get("party_classes")),
+                             ("races", c.get("race"), c.get("party_races"))):
+        allowed = (req or {}).get(key)
+        if not allowed:
+            continue
+        whos = [mine] + list(party or [])
+        if any(x in allowed for x in whos if x is not None):
+            continue                                  # you, or someone in the party, may do it
+        if all(x is not None for x in whos):
+            return False                              # nobody here is that class / race
+    return True
+
+
+def party_alignments(world) -> list:
+    """Your alignment and the party's, as the map knows them (Game Data → Players / 'who')."""
+    c = getattr(world, "char", None) or {}
+    return [a for a in [c.get("align")] + list(c.get("party_aligns") or []) if a]

@@ -41,6 +41,9 @@ def block_lines(tbs: dict, num: int) -> list[list[str]]:
 
 def is_trigger(seg: str) -> bool:
     w = seg.split(" ")[0].lower() if seg else ""
+    parts = seg.split() if seg else []
+    if w == "summon" and len(parts) > 1 and not parts[1].lstrip("-").isdigit():
+        return True               # 'summon avatar' you type (3rd neutral quest, Dan 12-25) — not 'summon 123'
     return bool(w) and w not in VERBS and not w.lstrip("-").isdigit()
 
 

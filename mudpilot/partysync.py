@@ -536,6 +536,9 @@ class PartySync:
             if m:
                 self.quest_from = {"by": sender, "ab": int(m.group(1)), "from": int(m.group(2)),
                                    "to": int(m.group(3)), "t": time.time()}
+                ms = re.search(r"\bstop\s+(\d+)\s+(\d+)", a)      # (12-25: the leader's 'stop here' step)
+                if ms:
+                    self.quest_from["stop"] = (int(ms.group(1)), int(ms.group(2)))
             elif (self.quest_from or {}).get("by", "").lower() == sender.lower():
                 self.quest_from = None
             return None
@@ -582,6 +585,42 @@ class PartySync:
             except Exception:
                 pass
             self.s.log(f"Party sync: {sender} is taking me out of the party on purpose — no @comeback")
+            return None
+        if a.startswith("brb"):
+            # (Dan 12-25: "he will have to leave the party at Jorah to go talk to the Grey Lord … then go back to Jorah
+            #  to pick up the rest of the party … a MudPilot to MudPilot message saying brb that lets the other
+            #  MudPilots know to just sit tight and wait") 'brb 15' = sit tight up to 15 min: no @comeback, no chasing,
+            #  no automatic regrouping with them; 'brb off' = they're back — their invite is joined as usual
+            from .session import PARTY_HOLD_SECS
+            s, now = self.s, time.time()
+            m = re.match(r"brb\s+(off|\d+)", a)
+            if m and m.group(1) == "off":
+                if (getattr(s, "_party_hold_who", None) or "").lower() == sender.lower():
+                    s._party_hold_until = 0
+                try:
+                    s.comeback._self_left = min(s.comeback._self_left, now - 11)
+                    s.comeback.undismiss(sender)
+                except Exception:
+                    pass
+                s.log(f"Party sync: {sender} is back — joining up again")
+                return None
+            mins = max(1, min(60, int(m.group(1)) if m else 15))
+            s._party_hold_until = now + mins * 60
+            s._party_hold_from = now
+            s._party_hold_who = sender
+            try:
+                s.comeback._self_left = max(s.comeback._self_left, s._party_hold_until - 10)
+                s.comeback.dismiss(sender, "will be right back (quest errand)")
+            except Exception:
+                pass
+            rj = getattr(s, "_rejoin", None)
+            if rj and (rj.get("leader") or "").lower() == sender.lower():
+                s._rejoin = None
+            x = getattr(s.bot, "x", None)
+            if x is not None:
+                x._left_behind, x._behind_since, x._behind_waited = None, 0, None
+            s.log(f"Party sync: {sender} will be right back (a quest step only they can do) — sitting tight here, "
+                  f"no @comeback, up to {mins} min")
             return None
         if a.startswith("disband"):
             # the leader's player disbanded on purpose: not a party that broke — no @comeback, and no automatic

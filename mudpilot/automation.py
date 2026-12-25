@@ -1775,8 +1775,10 @@ class Automation:
             held = set(self.held_items() or ())
             doors = [ex for ex in keyed if ex.kind == "key" and not (w.exit_need(ex) and w.exit_need(ex)[0] in held)]
             if doors and self.cfg.bash_key_doors and all(w.door_beaten(ex, held) is True for ex in doors):
-                self.log(f"Go to: picking / bashing {len(doors)} key door{'s' if len(doors) > 1 else ''} on the way "
-                         f"({len(keyed)} rooms) beats walking round ({len(route)} rooms)")
+                self._shortcut_pending = (tuple(target),
+                                          f"Go to: picking / bashing {len(doors)} key door{'s' if len(doors) > 1 else ''} "
+                                          f"on the way ({len(keyed)} rooms) beats walking round ({len(route)} rooms)",
+                                          frozenset(tuple(ex.to) for ex in keyed))
                 return keyed
             no[tuple(target)] = now
             return route
@@ -1793,8 +1795,10 @@ class Automation:
         if cost + 10 >= len(route):
             no[tuple(target)] = now
             return route
-        self.log(f"Go to: a shortcut opens with {', '.join(w.item_name(n) for n in sorted(need))} — fetching it "
-                 f"(~{cost} rooms, detour included) beats walking round ({len(route)} rooms)")
+        self._shortcut_pending = (tuple(target),
+                                  f"Go to: a shortcut opens with {', '.join(w.item_name(n) for n in sorted(need))} — "
+                                  f"fetching it (~{cost} rooms, detour included) beats walking round ({len(route)} rooms)",
+                                  frozenset(tuple(ex.to) for ex in keyed))
         return keyed
 
     def _risky_source(self, src) -> bool:
@@ -1875,10 +1879,28 @@ class Automation:
             r_ = self._boss_free_route(here, target, self._cheapest_way(here, target, self._fewer_jumps(
                 here, target, self._dry_route(here, target, self._plan_route(here, target, ask_)))))
             return self._party_carry_way(here, target, r_)
+        self._shortcut_pending = None
         r = self._ask_doors(here, target, once(ask), ask, lambda: once(None))   # (0.8.201: doors nobody can open)
+        self._shortcut_flush(target, r)
         if not isinstance(target, (set, frozenset)):
             self._danger_note(r, target)
         return r
+
+    def _shortcut_flush(self, target, r):
+        """The shortcut line ("a shortcut opens with black star key — fetching it … beats walking round") only when
+        the plan really takes it. (12-25, Dan: a Go to 1/1450 said the black star key shortcut beat walking round,
+        then the cheapest-way check walked the 43 rooms without the key.) Said once per target per 10 minutes —
+        the pilot re-plans every step."""
+        p, self._shortcut_pending = getattr(self, "_shortcut_pending", None), None
+        if not p or isinstance(target, (set, frozenset)) or p[0] != tuple(target) or not isinstance(r, list) or not r:
+            return
+        if {tuple(ex.to) for ex in r} != p[2]:
+            return                                    # another way won: its own line says which and why
+        said = self.__dict__.setdefault("_shortcut_said", {})
+        if time.time() - said.get(p[0], 0) < 600:
+            return
+        said[p[0]] = time.time()
+        self.log(p[1])
 
     def _carry_short(self, route) -> list:
         """The items on this route every walker needs their own of that not every follower is known to carry."""
@@ -5684,7 +5706,19 @@ class Automation:
         if not v or not getattr(v, "name", None):
             return False
         names = {n.lower() for n in (getattr(self.cfg, "deadly_rooms", None) or [])}
-        return v.name.lower() in names
+        if v.name.lower() in names:
+            return True
+        return self.in_run_through()
+
+    def in_run_through(self) -> bool:
+        """The Black Moat (board_fixes.RUN_THROUGH_ROOMS) on a trip: dirty water hurts every tick and you drown if you
+        dawdle — run past everything like a drowning room. Looping there: fight as usual (Dan 12-25)."""
+        v = self.st.view
+        from .board_fixes import RUN_THROUGH_ROOMS
+        if not v or (getattr(v, "name", "") or "").lower() not in RUN_THROUGH_ROOMS:
+            return False
+        mp = getattr(self, "path", None)
+        return not (self.loop and mp is not None and not (mp.title or "").startswith("Go to "))
 
     def _deadly_line(self, text):
         if not self.DEADLY_RE.search(text.strip()):
@@ -6182,8 +6216,14 @@ class Automation:
         following = bool(getattr(self.x, "_following", None))
         if mobs and ((self.hurrying() and not following) or self.in_deadly()):
             st = self.st
-            if st.max_hp and st.hp_pct() < int(self.cfg.eco_hp_pct or 60):
-                return mobs
+            if st.max_hp and st.hp_pct() < int(self.cfg.eco_hp_pct or 60) and not self.in_run_through():
+                return mobs                 # (the moat: low HP is all the more reason to keep going — Dan 12-25)
+            if self.in_run_through():
+                if getattr(self, "_hurry_said", None) != st.view_seq:
+                    self._hurry_said = st.view_seq
+                    self.log("Black Moat: running past " + ", ".join(sorted({sh for sh, _r in mobs}))
+                             + " — no fighting in the water")
+                return []
             if getattr(self, "_hurry_said", None) != st.view_seq:
                 self._hurry_said = st.view_seq
                 self.log("Timed pyramid: running past " + ", ".join(sorted({sh for sh, _r in mobs})))

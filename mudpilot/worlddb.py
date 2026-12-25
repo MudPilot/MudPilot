@@ -1932,6 +1932,7 @@ class WorldDB:
         self.npc_ways = {}
         self.npc_gives = {}                      # item → [{"cmd", "room", "monster", "req"}]: 'ask commander orb'
         self.quest_steps = {}                    # ability → [{value, add, how, where, req}] from MME textblocks
+        self.death_gives = {}                    # item → monster whose death hands it to everyone in the room
         npc_rooms = {}
         lair_talk = {}
         for k, rr in self.rooms.items():
@@ -2016,6 +2017,10 @@ class WorldDB:
             if not m:
                 continue
             for req, _ch, _to, _op in mmetext.run(self.textblocks, self.spells, [f"cast {sn}"], 0):
+                # (Dan 12-25, 3rd neutral: the Kai Master / juggernaut / efreeti each hand everyone in the room an item
+                #  as they die — Storm Spirit, Heartstone, Eternal Fire. item → monster number)
+                for it in req.get("give_items") or []:
+                    self.death_gives.setdefault(int(it), int(m.get("num")))
                 for ab, val, add in req.get("gives") or []:
                     self.quest_steps.setdefault(ab, []).append(
                         {"value": val, "add": add, "how": f"kill the {m['name']}",

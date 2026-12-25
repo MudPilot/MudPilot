@@ -163,7 +163,7 @@ class SidePanel:
         if not r and qf and time.time() - qf.get("t", 0) < 4 * 3600 and qr:
             # a member: the leader's run, as its party sync tells us (Dan, 12-24: the panel on every MudPilot)
             r = {"ab": qf["ab"], "party": True, "phase": f"{qf['by']}'s run", "who": [],
-                 "step": {"from": qf["from"], "to": qf["to"]}, "low": qf["from"]}
+                 "step": {"from": qf["from"], "to": qf["to"]}, "low": qf["from"], "stop_before": qf.get("stop")}
         if r:
             ab = r["ab"]
             try:
@@ -179,6 +179,15 @@ class SidePanel:
                 seen.add((x["from"], x["to"]))
                 steps.append(x)
             cur = r.get("step") or {}
+            # (Dan 12-25: "the quest tracker should stop where I told it to stop so I can see what's left") the steps
+            # up to the one marked 'stop here' — not the whole quest
+            sb = r.get("stop_before")
+            stop_x, after = None, 0
+            if sb:
+                stop_x = next((x for x in steps if (x["from"], x["to"]) == tuple(sb)), None)
+                cut = [x for x in steps if x["from"] >= sb[0]]
+                after = len(cut)
+                steps = [x for x in steps if x["from"] < sb[0]]
             ndone = sum(1 for x in steps if x["to"] <= low)
             out.append((f"QUEST {qr.qname(ab)}  {ndone}/{len(steps)}\n", "head"))
             short.append(f"Q {ndone}/{len(steps)}")
@@ -197,6 +206,10 @@ class SidePanel:
                     out.append((f"✓ {txt}\n", "done"))
                 else:
                     out.append((f"· {txt}\n", "todo"))
+            if sb:
+                what = (stop_x.get("cmd") or stop_x["how"]) if stop_x else f"step {sb[0]} → {sb[1]}"
+                out.append((f"■ stops here, before: {what}" + (f"  ({after - 1} more after it)" if after > 1 else "")
+                            + "\n", "head"))
             st_ = (getattr(self.s.bot, "status", "") or "")
             if st_:
                 out.append((f"\n{st_[:160]}\n", "todo"))
