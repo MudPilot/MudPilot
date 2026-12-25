@@ -1357,7 +1357,9 @@ class WorldDB:
         c[(sp, kind)] = frozenset(out)
         return c[(sp, kind)]
 
-    FAILSPELL_RE = re.compile(r"\bfailspell\s+(\d+)", re.I)
+    # 'failspell 711' — and 'checkspell 711 2654:random 2655' (the Scorching Desert's heat: whoever is under the
+    # waterskin's spell 711 goes to the empty branch). Only checkspell was in the data, so nobody ever drank (12-24)
+    FAILSPELL_RE = re.compile(r"\b(?:fail|check)spell\s+(\d+)", re.I)
 
     def statue_spawns(self) -> dict:
         """room → (item number, monster number): a room spell that calls a monster up only while an item lies in the
@@ -1440,7 +1442,9 @@ class WorldDB:
             sets = [self.spell_items(int(n), "checkitem") for n in self.CAST_RE.findall(ex.etype or "") if int(n)]                 if ex else []
             sp = getattr(self, "room_spells", {}).get(ex.to if ex else room)
             if sp and i >= skip_spell:
-                sets.append(self.spell_items(sp))
+                # (+ what you drink to be left alone: a waterskin each for the desert — 12-24, the party walked in
+                #  with one between six)
+                sets.append(frozenset(self.spell_items(sp)) | frozenset(self.spell_drinks(sp)))
             if ex is not None and id(ex) in (getattr(self, "carry_exits", None) or {}):
                 sets.append(frozenset({self.carry_exits[id(ex)]}))      # a board fix: levitation potion
             if ex is not None and ex.kind == "item":
@@ -1542,7 +1546,7 @@ class WorldDB:
             for lst in (getattr(self, "negates", None) or {}).values():
                 out |= {int(i) for i in lst}
             for sp in set((getattr(self, "room_spells", None) or {}).values()):
-                out |= set(self.spell_items(int(sp)) or ())
+                out |= set(self.spell_items(int(sp)) or ()) | set(self.spell_drinks(int(sp)) or ())
             c = self._kit_items = frozenset(out)
         return c
 

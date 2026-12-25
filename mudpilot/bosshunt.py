@@ -361,7 +361,10 @@ class BossHunt:
             #  room any more and 20 s later "the walk there stopped" sent the party back to the loop. The Go to
             #  saying it got there is arrival enough)
             a["arrived"] = b._arrived_at
-        if st.in_combat or st.resting:
+        if st.in_combat or (st.resting and getattr(b, "_rest_begun", False)):
+            # (12-24, Omni: Tommy sat down at the 6th crimson mist lair, ⏩ ended the rest, and the game still said
+            #  '(Resting)' — nothing stands you up but a move, and the hunt waited on that for good. Only a rest the
+            #  bot is still having holds the sweep; the next leg's first step stands us up)
             return
         if (st.room == a["room"] or a["arrived"]) and not b.walking:
             if not a["arrived"]:
@@ -505,6 +508,21 @@ class BossHunt:
         self.s.log(f"Boss hunt: looking for {mon['name']} again in "
                    + (f"{mins / 60:.0f} h" if mins >= 90 else f"{mins:.0f} min"))
 
+    def _reachable(self, room) -> bool:
+        """A way to this lair with what we carry, keeping out of avoided areas — no keys or items to fetch first."""
+        s, b, st = self.s, self.s.bot, self.s.state
+        here = st.room
+        if not here:
+            return True
+        try:
+            avoid = b.avoid_for(room, here) or None
+            have = b.held_items() or set()
+            return s.world.route(here, room, level=b.route_level(), avoid=avoid, have=have) is not None or \
+                s.world.route(here, room, level=b.route_level(), have=have) is not None and \
+                (getattr(s.settings, "avoid_mode", "ask") or "ask").lower() == "allow"
+        except Exception:
+            return True
+
     def _sweep_next(self, a, why):
         """On to the next lair of a sweep. One we can't get to (12-24, Omni: crimson mist's 3/611 — "only through Black
         Wasteland" — ended the hunt with 8 of 16 lairs unchecked) is passed over for the one after it."""
@@ -514,6 +532,11 @@ class BossHunt:
         if not a.get("sweep"):
             return self._done(f"{a['name']} wasn't in any lair it could get to (someone got it first?)")
         nxt = a["sweep"].pop(0)
+        if not self._reachable(nxt):
+            # (12-24, Omni: 3/611 needs the dragon key — nobody carried one, so the Go to set off farming the five
+            #  fangs to make one, round and round the Ancient Ruin. A hunt never fetches anything for one lair)
+            a.setdefault("skipped", []).append(nxt)
+            return self._sweep_next(a, f"{nxt[0]}/{nxt[1]} needs something we don't carry, skipping it")
         a.update(room=nxt, arrived=0, leg_t=now, leg0=now)
         b._boss_ok = nxt
         done_n = a["lairs"] - len(a["sweep"])

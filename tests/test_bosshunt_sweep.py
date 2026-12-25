@@ -27,6 +27,7 @@ mon = w.monster_names["crimson mist"]
 lairs = s.bosshunt.lairs(mon)
 check(f"the mist's lairs found ({len(lairs)})", len(lairs) >= 10 and all(k[0] == 3 for k in lairs))
 calls = []
+s.bosshunt._reachable = lambda room: True        # (the way to each lair: its own check below)
 b.plan_route = lambda a, c, ask=None: [1] * 10
 b.goto = lambda room, then=None, ask=None: calls.append(room) or True
 plaza = (3, 560)
@@ -98,5 +99,28 @@ n = len(calls)
 s.bosshunt.tick()
 check(f"a lair it can't get to is skipped ({calls[n:]})", s.bosshunt.active is a and calls[n:n + 1] == [blocked]
       and len(calls) == n + 2 and len(a["sweep"]) == left - 2 and blocked in a.get("skipped", []))
+# Omni 12-24: rest skipped (⏩) at a lair, the game still shows '(Resting)' — the sweep goes on, not parked for good
+g.candidates = [a["room"]]
+g.resting = True
+b._rest_begun = False
+a["arrived"] = time.time() - BH.SWEEP_LOOK - 1
+n = len(calls)
+s.bosshunt.tick()
+check(f"still '(Resting)' after the rest was over: on to the next lair ({calls[n:]})", len(calls) == n + 1)
+b._rest_begun = True
+a["arrived"] = time.time() - BH.SWEEP_LOOK - 1
+n = len(calls)
+s.bosshunt.tick()
+check("a rest the bot's still having holds the sweep", len(calls) == n)
+g.resting = False; b._rest_begun = False
+# Omni 12-24: a lair that needs the dragon key nobody carries — skipped, never an errand to make one
+blocked2 = a["sweep"][0]
+s.bosshunt._reachable = lambda room: room != blocked2
+g.candidates = [a["room"]]
+a["arrived"] = time.time() - BH.SWEEP_LOOK - 1
+n = len(calls)
+s.bosshunt.tick()
+check(f"a lair needing something we don't carry is skipped without a Go to ({calls[n:]})",
+      blocked2 not in calls[n:] and len(calls) == n + 1 and blocked2 in a.get("skipped", []))
 os.remove(bosses.BOSS_FILE_OVERRIDE)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

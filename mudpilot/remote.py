@@ -49,6 +49,7 @@ COMMANDS = {
     "@invite": "invite", "@join": "invite", "@disband": "invite",
     "@do": "execute",
     "@goto": "move", "@loop": "move", "@reloop": "move", "@stop": "move", "@rego": "move", "@summon": "move", "@hunt": "move",
+    "@sneakby": "move",              # (Dan, 12-24) Sneak by on / off from afar; '@summon sneak' walks over sneaking
     "@find": "move",                 # (Dan 12-21) search an area for a monster, look before each step, stop outside
     "@camp": "move",                 # 0.8.201 Camp lairs (lair_camp.py)
     "@auto-all": "settings", "@auto-combat": "settings", "@auto-nuke": "settings", "@auto-cast": "settings", "@auto-heal": "settings",
@@ -139,7 +140,9 @@ HELP = [
     ("move", "@camp ★", "Lair camping: '@camp start' camps the lairs marked on its Paths → Camp lairs list "
      "(never on a follower), '@camp stop' ends it, '@camp' / '@camp list' shows each lair and when it's back",
      "/Miserable @camp start"),
-    ("move", "@summon ★", "Comes to you (your MudPilot adds your room) or to a room", "/Miserable @summon 10 297"),
+    ("move", "@summon ★", "Comes to you (your MudPilot adds your room) or to a room; add 'sneak' to come over in Sneak by",
+     "/Miserable @summon sneak"),
+    ("move", "@sneakby", "Sneak by on / off (sneak past monsters, fight only when spotted)", "/Miserable @sneakby on"),
     ("execute", "@do", "Runs a command; ^M = Enter between several", "/Miserable @do go portal^Me"),
     ("settings", "@auto-combat", "Switch one on/off (also -nuke (area spells) -heal -rest -bless -light -cash -get -sneak "
                                  "-hide -search -preattack -listen); no on/off = show it", "/Miserable @auto-rest off"),
@@ -2033,7 +2036,11 @@ class RemoteControl:
         """MudPilot extra: '@summon 10 297' (or 10/297) walks me to that room to meet you; plain
         '@summon' asks where you are (a MudPilot sender answers that by itself)."""
         m = re.search(r"(\d+)\s*[/,\s]\s*(\d+)", a or "")
+        pend = getattr(self, "_summon_sneak_ask", {})
+        sneak = bool(re.search(r"\bsneak\b", a or "", re.I)) or time.time() - pend.pop(s.lower(), 0) < 120
         if not m:
+            if sneak:
+                self._summon_sneak_ask = {**pend, s.lower(): time.time()}   # (their answer with the room: still sneaking)
             return self.SUMMON_ASK
         key = (int(m.group(1)), int(m.group(2)))
         w, b, st = self.s.world, self.s.bot, self.s.state
@@ -2056,9 +2063,18 @@ class RemoteControl:
             return f"no route from here to {r.name} ({key[0]}/{key[1]})"
         b.set_mode("auto")
         self._summon = {"by": s, "to": key, "channel": self._channel, "t": time.time()}
+        if sneak:
+            msg = self._sneak_on(s, f"@summon sneak from {s}")
+            if msg:
+                self._summon["sneak_note"] = msg
+            else:
+                self._summon["sneak_prev"] = self._summon_sneak_prev
         n = len(b.path.steps) if b.path and b.walking else 0
         self.s.log(f"Summoned by {s} to {r.name} ({key[0]}/{key[1]}) — {n} steps")
-        return f"on my way to {r.name} ({key[0]}/{key[1]})" + (f", {n} steps" if n else "")
+        sn = ""
+        if sneak:
+            sn = f" (not sneaking: {self._summon['sneak_note']})" if self._summon.get("sneak_note") else ", sneaking"
+        return f"on my way to {r.name} ({key[0]}/{key[1]})" + (f", {n} steps" if n else "") + sn
 
     def _summon_tick(self):
         sw = getattr(self, "_summon_wait", None)
@@ -2081,6 +2097,7 @@ class RemoteControl:
         b, st = self.s.bot, self.s.state
         if st.room == sm["to"] and not b.walking:
             self._summon = None
+            self._sneak_back(sm)
             r = self.s.world.room(sm["to"])
             self.reply(sm["channel"], sm["by"], f"here: {r.name if r else ''} ({sm['to'][0]}/{sm['to'][1]})")
             if not any(n.lower() == sm["by"].lower() for n in (st.party or {})):
@@ -2090,6 +2107,51 @@ class RemoteControl:
                 time.time() - sm["t"] > 5:
             # (a Go to still waiting on 'i' / 'abil' hasn't set off yet - not "stopped on the way": remote hunt 11-29)
             self._summon = None                    # stopped on the way (you took over, a fight, a door)
+            self._sneak_back(sm)
+
+    def _sneak_on(self, s, why) -> str:
+        """Sneak by on (Combat on, sneaking). '' = done; else why not (can't sneak)."""
+        cfg, b = self.cfg, self.s.bot
+        try:
+            if b.self_non_sneaker():
+                return "my race / class can't sneak"
+        except Exception:
+            pass
+        if getattr(cfg, "known_stealth", -999) not in (-999,) and cfg.known_stealth <= 0:
+            return "I've no stealth"
+        self._summon_sneak_prev = (cfg.auto_combat, cfg.sneak_by)
+        if not (cfg.auto_combat and cfg.sneak_by):
+            cfg.auto_combat, cfg.sneak_by = True, True
+            self._changed(s, f"Combat to Sneak by ({why})")
+        return ""
+
+    def _sneak_back(self, sm):
+        """The summon's over (there, or stopped): Combat back to what it was before '@summon sneak'."""
+        prev = sm.get("sneak_prev")
+        if not prev:
+            return
+        cfg = self.cfg
+        if (cfg.auto_combat, cfg.sneak_by) != tuple(prev):
+            cfg.auto_combat, cfg.sneak_by = prev
+            self._changed(sm["by"], "Combat back to " + ("Sneak by" if prev[0] and prev[1] else
+                                                          "Fight" if prev[0] else "Run") + " (summon over)")
+
+    def c_sneakby(self, s, a):
+        """'@sneakby on' / 'off' — the Combat button's Sneak by (Dan, 12-24: getting a member over to you past a
+        dangerous stretch). Off = back to Fight. '@sneakby' alone says which."""
+        cfg = self.cfg
+        w = (a or "").strip().lower()
+        if w in ("on", "yes", "1", "true"):
+            why = self._sneak_on(s, "@sneakby")
+            return f"can't sneak by: {why}" if why else "Sneak by on"
+        if w in ("off", "no", "0", "false"):
+            if cfg.sneak_by:
+                cfg.sneak_by = False
+                cfg.auto_combat = True
+                self._changed(s, "Combat to Fight (@sneakby off)")
+            return "Sneak by off — fighting"
+        mode = "Sneak by" if cfg.auto_combat and cfg.sneak_by else "Fight" if cfg.auto_combat else "Run (combat off)"
+        return f"combat: {mode} (@sneakby on / off)"
 
     def summon_asked(self, sender, msg) -> bool:
         """We telepathed someone @summon and their MudPilot asks where we are: answer with our room."""

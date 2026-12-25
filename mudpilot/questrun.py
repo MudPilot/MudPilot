@@ -96,6 +96,9 @@ class QuestRun:
             q = s_["req"]
             if q.get("classes") and my_cls is not None and my_cls not in q["classes"]:
                 continue
+            my_race = (w.char or {}).get("race") if getattr(w, "char", None) else None
+            if q.get("races") and my_race and my_race not in q["races"]:
+                continue
             frm = 0
             for a, v in (q.get("abil_eq") or []) + (q.get("abil") or []):
                 if int(a) == int(ab):
@@ -141,7 +144,7 @@ class QuestRun:
         if getattr(s.settings, "hands_off", False):
             return "Hands off is on"
         if not self.steps(ab):
-            return "MME has no steps for that quest flag for your class"
+            return "MME has no steps for that quest flag for your class and race"
         party = bool(party and self.members())
         self.run = {"ab": int(ab), "party": party, "phase": "check", "t": time.time(), "tries": {}, "step": None,
                     "who": [], "asked": 0.0, "before": None, "stop_before": tuple(stop_before) if stop_before else None}
@@ -153,7 +156,11 @@ class QuestRun:
         return ""
 
     def qname(self, ab):
-        return self.s.state.abil_names.get(int(ab)) or f"quest flag {ab}"
+        from .questnames import title
+        try:
+            return title(self.s.world, ab, self.s.state.abil_names.get(int(ab)) or "")
+        except Exception:
+            return self.s.state.abil_names.get(int(ab)) or f"quest flag {ab}"
 
     def cancel(self, why="Stopped"):
         if not self.run:
@@ -212,7 +219,30 @@ class QuestRun:
                 pass
 
     # ------------------------------------------------------------ per tick
+    def _tell_party(self):
+        """The party's MudPilots show this run in their tracker panel: '@mpsync quest <flag> <from> <to>' when the
+        step changes, 'quest off' when the run's over."""
+        r = self.run
+        st_ = (r or {}).get("step") or {}
+        key = (r["ab"], st_.get("from"), st_.get("to")) if r and r.get("party") and "from" in st_ else None
+        if key == getattr(self, "_told", None):
+            return
+        old, self._told = getattr(self, "_told", None), key
+        if key is None and old is None:
+            return
+        msg = f"@mpsync quest {key[0]} {key[1]} {key[2]}" if key else "@mpsync quest off"
+        for n in (self.members() if key else getattr(self, "_told_to", [])):
+            try:
+                self.s.send(f"/{n} {msg}", from_bot=True)
+            except Exception:
+                pass
+        self._told_to = self.members() if key else []
+
     def tick(self):
+        try:
+            self._tell_party()
+        except Exception:
+            pass
         r = self.run
         if not r:
             return
@@ -223,7 +253,7 @@ class QuestRun:
         ab = r["ab"]
         ph = r["phase"]
         if ph in ("check", "verify"):
-            if now - r["asked"] < (4.0 if ph == "check" else CHECK_SECS) and not self._moved(r):
+            if self._still_waiting(r, now):
                 return
             if ph == "verify":
                 key = (r["step"]["from"], r["step"]["to"]) if r.get("step") else None
@@ -370,6 +400,14 @@ class QuestRun:
                 return
             r["idle"] = r.get("idle") or now
             if now - r["idle"] > STALL_SECS:
+                if r.get("back") == "items" and not b.errands.active:
+                    # (12-24, Dan: the head farm was stopped by a hand move and a bank trip; the run took "not walking"
+                    #  for "errand done" and walked to the sergeant with no heads) — check the items again
+                    r.pop("back", None)
+                    r.update(phase="items", t=now, fetched=False, fetched_for=None, have_asked=0.0, idle=None,
+                             have={k: v for k, v in (r.get("have") or {}).items() if v})
+                    s.log("Quest run: the errand for the step's items stopped — checking the items again")
+                    return
                 if r.get("target") and st.room and tuple(st.room) != r["target"]:
                     r.update(phase="go", t=now)       # (an errand finished somewhere else: on to the step's room)
                     r["idle"] = None
@@ -619,6 +657,29 @@ class QuestRun:
             return (m.get("name") or "").lower()
         mm = re.match(r"^kill the (.+)$", step.get("how") or "")
         return mm.group(1).lower() if mm else ""
+
+    PARTY_CHECK_SECS = 40.0   # a party run: members' MudPilots tell us their new flag up to this long after the ask
+
+    def _still_waiting(self, r, now) -> bool:
+        """Wait for the flags to come back before choosing the next step. 12-24 (sunstone run): one member's 1 → 2
+        landed 27 s after their ask — the run had moved on at 14 s, re-did the step for them, handed them a second
+        saracen head and went off to farm another. A party run waits for every member it did the step for (or 40 s);
+        the first check waits for every member's flags to be known (or 10 s)."""
+        age = now - r["asked"]
+        if r["phase"] == "check":
+            if age < 4.0:
+                return True
+            unknown = [n for n, v in self.flags(r["ab"]).items() if v is None] if r.get("party") else []
+            return bool(unknown) and age < 10.0
+        if not r.get("party"):
+            return age < CHECK_SECS and not self._moved(r)
+        before, now_ = r.get("before") or {}, self.flags(r["ab"])
+        who = {n.lower() for n in (r.get("who") or before.keys())}
+        left = [n for n, v in before.items() if n.lower() in who and not ((now_.get(n) or 0) > (v or 0))]
+        if not left:
+            return False
+        # (members' MudPilots only report a flag that changed — no answer can mean "slow", so the whole 40 s)
+        return age < self.PARTY_CHECK_SECS
 
     def _moved(self, r) -> bool:
         before = r.get("before") or {}

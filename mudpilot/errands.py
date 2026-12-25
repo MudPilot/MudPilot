@@ -157,6 +157,20 @@ class Errands:
             # serpent key's dark monks have no spawn room in MME, only lairs — it walked to one, killed the one monk
             # there and stood waiting up to 20 min for that lair to fill, Idle. Go round all of them instead
             lairs = [r for k_, r, wh_, _x in cands if k_ == "monster" and wh_ == best[3]]
+            try:
+                from .board_fixes import farm_rooms
+                fixed = farm_rooms(w, w.item_name(num))
+            except Exception:
+                fixed = None
+            if fixed and set(fixed) & set(lairs):
+                fixed = [r for r in fixed if r in lairs] or fixed
+                near_ = w.dist_map(here, max_dist=400) if here and hasattr(w, "dist_map") else {}
+                i0 = min(range(len(fixed)), key=lambda i: (near_ or {}).get(fixed[i], 10 ** 6))
+                tour = fixed[i0:] + fixed[:i0]
+                mon = w.monster_names.get(re.sub(r"^drop:\s*|\s+[\d.]+%|\s*\(its lair\)$", "", best[3]).strip().lower())
+                return {"num": num, "kind": "farm", "key": None, "room": tour[0], "rooms": tour, "dist": best[5],
+                        "what": f"hunt {(mon or {}).get('name') or 'its dropper'} round its {len(tour)} set rooms "
+                                f"for the {w.item_name(num)}", "mon": mon, "drop": best[3]}
             if len(lairs) > 1:
                 tour, left = [best[2]], [r for r in lairs if r != best[2]]
                 while left:
@@ -1214,6 +1228,16 @@ class Errands:
             return False      # (Dan 12-13: everyone needs their own for this walk — gave Tommy a levitation potion,
                               #  then asked him to hand one back 6 s later and he went without) — buy our own
         members = [m for m in members if now - self.given_to.get((m.lower(), cur["num"]), 0) >= GIVEN_HAVE_SECS]
+        try:
+            qr = self.s.questrun
+            run = qr.run
+            if run and run.get("party") and cur["num"] in set(((run.get("step") or {}).get("req") or {}).get("items") or ()):
+                # (12-24, sunstone run: the Go to the guard sergeant took Tank's saracen head for the leader — Tank then
+                #  had none for his own ask) — a member the quest step is for keeps the one they carry
+                need = {n.lower() for n in (run.get("who") or [])}
+                members = [m for m in members if m.lower() not in need]
+        except Exception:
+            pass
         if not members:
             return False
         name = w.item_name(cur["num"])

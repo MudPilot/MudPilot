@@ -2,6 +2,46 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.314
+**Quests (Run it)**
+- The Quest guide lists quests by name ("Sunstone wristband quest (flag 134)", "Feather quest", "Good quest") instead
+  of "quest flag 134". The good, neutral and evil quests show only for your own alignment; class and race quests only
+  for those classes and races.
+- When the leader runs a quest for the party, the tracker panel shows it on every member's MudPilot too.
+- After a step, a party run waits for every member's new flag (up to 40 s) before deciding the step didn't work —
+  a slow answer no longer has it re-do the step, hand over a second item and go farming another.
+- A Go to on a quest step no longer takes an item from a member who needs it for that same step.
+- If the errand for a step's items is stopped, the run goes back for the items instead of walking on without them.
+- Clicking Run it while a run is going says so, instead of doing nothing.
+- Farming saracen heads goes round the three Living Quarters lairs only, away from the Entrance Hall.
+
+**Scorching Desert**
+- Waterskins work again: each character drinks one walking into the desert and when the heat gets them, and a party
+  walking the desert gets a waterskin for every member first.
+
+**Party**
+- A member's quest flag change reaches the Go to straight away — a flag-gated exit no longer stays shut for 30
+  minutes on an old answer.
+- The regroup after someone drops out of the party no longer overrides an errand that's already walking on (a farm
+  on the way to a Go to).
+- New remote command: @sneakby on / off, and "@summon sneak" — summon a member who sneaks to you.
+
+**Stealth**
+- Dropping a raft or skiff reads your stealth again (it reads 0 while you carry a boat), so sneaking starts again.
+
+**Boss hunts**
+- A hunt no longer parks at a lair after a skipped rest, and skips a lair behind a key nobody carries instead of
+  farming the key.
+- Fixed: an update could restart MudPilot the moment the first of several monsters died, with the rest still in the
+  room and swinging. It now waits for the look after a fight before deciding the room is clear.
+
+**Walking**
+- Fixed: Search each room looked with the search instead of after it, so the look came back before the search's
+  answer and the walk moved on without picking up the gold it turned up. The walk now waits for the search's answer
+  (3 s at most), then looks, and loot takes what it found.
+- Fixed: pressing Back several times could turn round after a few rooms and walk the way you'd just come (rooms that
+  look alike, like Slum Street). Back now keeps leading the way you came.
+
 ## 0.8.313
 **New: Lure** (Settings → Combat → "Lure when mobs >", 0 = off)
 - With more monsters in a room than that number, MudPilot waits for a round to go off, attacks one with your plain

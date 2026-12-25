@@ -2130,7 +2130,8 @@ class App:
         """(Dan, 12-10: "the combat button on those with no stealth should just toggle off combat") a character whose
         'st' has never shown Stealth above 0 can't sneak: no Sneak by on the button. Not known yet: it can."""
         st, cfg = self.s.state, self.s.settings
-        if getattr(st, "stealth_read", False):
+        if getattr(st, "stealth_read", False) and not (getattr(st, "stealth_boat", False) and (st.stealth or 0) <= 0
+                                                       and getattr(st, "stealth_max", -999) == -999):
             best = getattr(st, "stealth_max", st.stealth or 0)
             if best != cfg.known_stealth and (best > cfg.known_stealth or cfg.known_stealth <= 0):
                 cfg.known_stealth = best

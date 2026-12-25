@@ -29,7 +29,9 @@ g.view = RoomView("Elder Darkwood Grove", {"N", "S"}, [], [], [], time.time())
 # leading / solo: first search straight away, as before
 g.candidates = [plain[0]]
 sent.clear()
-check(f"solo: searches at once ({sent})", b.misc_tick() and sent == ["search", ""])
+check(f"solo: searches at once", b.misc_tick() and sent == ["search"])
+b._search_line("Your search revealed nothing.")
+sent.clear(); b.misc_tick()
 
 # the game says we're too fast: the next room's search waits 4 s
 b.note_line("Why don't you slow down for a few seconds?")
@@ -38,7 +40,9 @@ sent.clear()
 check(f"'slow down' → no search yet, the walk waits ({sent})", b.misc_tick() and "search" not in sent)
 b._too_fast_at = time.time() - 4.1
 sent.clear()
-check(f"…4 s later the search goes ({sent})", b.misc_tick() and sent == ["search", ""])
+check(f"…4 s later the search goes", b.misc_tick() and sent == ["search"])
+b._search_line("Your search revealed nothing.")
+sent.clear(); b.misc_tick()
 b.note_line("You are typing too quickly - command ignored")
 check("'typing too quickly' also holds it", time.time() - b._too_fast_at < 1)
 b._too_fast_at = 0
@@ -52,7 +56,10 @@ sent.clear()
 check(f"following: just in → no search yet, the tick goes on ({sent})", not b.misc_tick() and "search" not in sent)
 b._room_at = (g.room, time.time() - 1.3)
 sent.clear()
-check(f"following: 1.2 s later it searches ({sent})", b.misc_tick() and sent == ["search", ""])
+check(f"following: 1.2 s later it searches", b.misc_tick() and sent == ["search"])
+b._search_line("Your search revealed nothing.")
+sent.clear()
+check(f"following: …then a look ({sent})", b.misc_tick() and sent == [""])
 sent.clear()
 check(f"following: still once a room ({sent})", not b.misc_tick() and "search" not in sent)
 

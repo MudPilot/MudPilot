@@ -898,7 +898,7 @@ class Session:
             self.bot._unlock_cmd = (norm_dir(mu.group(1)), time.time())
         self.chat.note_sent(cmd, from_bot)
         self.stats.note_command(cmd)
-        ms = re.match(r"^\s*/([A-Za-z][\w'-]*)\s+@(summon|comeback)\s*$", cmd or "", re.I)
+        ms = re.match(r"^\s*/([A-Za-z][\w'-]*)\s+@(summon|comeback)(?:\s+sneak)?\s*$", cmd or "", re.I)
         if ms:
             # summoning (or calling back) another MudPilot: tell them where we are, so they don't have to ask
             # (Dan, 2026-11-02: '@comeback' alone got "needs map and room")

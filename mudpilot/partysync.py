@@ -218,6 +218,7 @@ class PartySync:
         return " ".join(b for b in bits if b)
 
     sneakby_from = None                    # the leader that told us it's sneaking by (follower side)
+    quest_from = None                      # the leader's quest run, for the tracker panel (follower side)
     _told_sb: dict = {}
 
     def _loop_line(self) -> str | None:
@@ -528,6 +529,16 @@ class PartySync:
                 self.s.log(f"Party sync: {sender} is sneaking by — not attacking unless a sneak breaks or they fight"
                            if on else f"Party sync: {sender} stopped sneaking by — fighting as usual")
             return None
+        if a.startswith("quest"):
+            # the leader's quest run (Dan, 12-24: the tracker panel on every MudPilot in the party) —
+            # 'quest 134 9 10' = flag 134, on the step 9 → 10; 'quest off' = over
+            m = re.match(r"quest\s+(\d+)\s+(\d+)\s+(\d+)", a)
+            if m:
+                self.quest_from = {"by": sender, "ab": int(m.group(1)), "from": int(m.group(2)),
+                                   "to": int(m.group(3)), "t": time.time()}
+            elif (self.quest_from or {}).get("by", "").lower() == sender.lower():
+                self.quest_from = None
+            return None
         if a.startswith("path "):
             return self.s.pathshare.receive(sender, a[5:])     # a path / loop sent to us (pathshare.py)
         if a.startswith("me "):
@@ -702,6 +713,15 @@ class PartySync:
                 changes.append(f"{b.flag_name(a)} = {v} (new)")
             q[a] = v
         p["q"] = q
+        try:
+            # the router's per-member flags (partyflags.known) too — a member's '@have'-time answer said 1 and this
+            # 1 → 2 came 7 s later; the east exit of the Small Pyramid stayed shut for 30 min (sunstone run, 12-24)
+            pf = self.s.bot.partyflags
+            kn = pf.known.setdefault(sender.lower(), {})
+            for a, v in q.items():
+                kn[int(a)] = (int(v), time.time())
+        except Exception:
+            pass
         if changes:
             msg = f"{sender}'s quest flag: " + ", ".join(changes)
             self.s.log("Party sync: " + msg)

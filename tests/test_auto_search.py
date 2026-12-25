@@ -24,7 +24,7 @@ st.auto_search = True
 g.candidates = [plain]
 g.view = RoomView("Trail", {"N"}, [], [], [], time.time())
 b.misc_tick()
-check(f"a room with no hidden exit is searched too ({sent})", sent[:2] == ["search", ""])
+check(f"a room with no hidden exit is searched too ({sent})", sent[:1] == ["search"])
 sent.clear(); b._cool.pop("search", None); b.misc_tick()
 check(f"…once ({sent})", "search" not in sent)
 st.auto_search = False

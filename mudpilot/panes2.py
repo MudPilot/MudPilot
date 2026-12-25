@@ -217,6 +217,9 @@ def quest_guide(world, state, cfg, ab) -> list:
         q = s_["req"]
         if q.get("classes") and my_cls is not None and my_cls not in q["classes"]:
             continue
+        my_race = (world.char or {}).get("race") if getattr(world, "char", None) else None
+        if q.get("races") and my_race and my_race not in q["races"]:
+            continue                       # (12-24: flag 57 is Gaunt Ones only — Run it walked into 'no route')
         frm = 0
         for a, v in (q.get("abil_eq") or []) + (q.get("abil") or []):
             if int(a) == int(ab):
@@ -284,7 +287,7 @@ class QuestGuidePane(ttk.Frame):
         self.txt.tag_bind("link", "<Enter>", lambda e: self.txt.configure(cursor="hand2"))
         self.txt.tag_bind("link", "<Leave>", lambda e: self.txt.configure(cursor=""))
         self.qt.bind("<<TreeviewSelect>>", lambda e: self.show())
-        ttk.Label(self, text="Steps for your class only. Yellow = your next step, orange = needs a higher level. "
+        ttk.Label(self, text="Steps for your class and race only. Yellow = your next step, orange = needs a higher level. "
                              "Click a room to walk there. ▶ Run it does the steps by itself — click 'stop here' on a "
                              "step you'd rather do yourself and the run stops before it.", style="Muted.TLabel",
                   wraplength=900, justify="left").pack(anchor="w")
@@ -300,8 +303,23 @@ class QuestGuidePane(ttk.Frame):
         if ab is None:
             self.run_lbl.configure(text="pick a quest first")
             return
-        why = self.s.questrun.start(ab, party=self.run_party.get(), stop_before=self.stop_at.get(ab))
+        qr = self.s.questrun
+        if qr.run:
+            # (12-24: clicked 4 times in 20 s with no sign a run was already going — the clicks did nothing)
+            msg = (f"Already running: {qr.qname(qr.run['ab'])} — {qr.status_text() or 'working'}. "
+                   f"■ Stop first to start it over.")
+            self.s.log(f"Quest run: {msg}")
+            self.run_lbl.configure(text=msg)
+            try:
+                from tkinter import messagebox
+                messagebox.showinfo("Quest run", msg, parent=self)
+            except Exception:
+                pass
+            return
+        why = qr.start(ab, party=self.run_party.get(), stop_before=self.stop_at.get(ab))
         self.run_lbl.configure(text=why or "running…")
+        if why:
+            return
         if ab in self.stop_at:
             self.s.log(f"Quest run: will stop before step {self.stop_at[ab][0]} → {self.stop_at[ab][1]}")
 
@@ -333,7 +351,11 @@ class QuestGuidePane(ttk.Frame):
             self.after(4000, self.fill)
 
     def _qname(self, ab):
-        return self.s.state.abil_names.get(int(ab)) or f"quest flag {ab}"
+        from .questnames import title
+        try:
+            return title(self.s.world, ab, self.s.state.abil_names.get(int(ab)) or "")
+        except Exception:
+            return self.s.state.abil_names.get(int(ab)) or f"quest flag {ab}"
 
     def fill(self):
         sel = self.qt.selection()
@@ -347,6 +369,12 @@ class QuestGuidePane(ttk.Frame):
             g = quest_guide(w, st, cfg, ab)
             if not g:
                 continue
+            try:
+                from .questnames import for_alignment
+                if not for_alignment(w, ab, getattr(st, "alignment", "")):
+                    continue                       # (Dan, 12-24: the good quest for good characters, and so on)
+            except Exception:
+                pass
             done = sum(1 for x in g if x["state"] == "done")
             if self.hide_done.get() and done == len(g):
                 continue
@@ -372,7 +400,7 @@ class QuestGuidePane(ttk.Frame):
         self.txt.delete("1.0", "end")
         sel = self.qt.selection()
         if not sel:
-            self.txt.insert("end", "No quest steps found in MME for your class.")
+            self.txt.insert("end", "No quest steps found in MME for your class and race.")
             return
         ab = int(sel[0])
         w = self.s.world

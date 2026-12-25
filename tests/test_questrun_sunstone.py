@@ -68,13 +68,20 @@ qr.start(AB, party=True)
 tick(); tick()
 check(f"step 1 → 2 is the guard sergeant ({qr.run and qr.run['step']['how']})",
       qr.run and qr.run["step"]["from"] == 1 and "sergeant" in qr.run["step"]["how"])
+tick()
+check(f"the party's MudPilots told the run's step ({[x for x in sent if 'mpsync quest' in x]})",
+      all(f"/{n} @mpsync quest 134 1 2" in sent for n in MEM))
 say_no(1152)
 tick(); tick()
 check(f"four saracen heads farmed in one go ({plans[-1:]})", plans and plans[-1][0] == [1152]
       and plans[-1][1].get("counts") == {1152: 4})
 
 # heavy box: each asks Tolgard
-qr.cancel("test"); plans.clear(); goes.clear(); sent.clear()
+qr.cancel("test"); sent.clear()
+qr.tick()
+check(f"run over: 'quest off' to them ({[x for x in sent if 'mpsync quest' in x]})",
+      all(f"/{n} @mpsync quest off" in sent for n in MEM))
+plans.clear(); goes.clear(); sent.clear()
 flags(2)
 held["v"] = set()
 at((12, 1176))
@@ -118,5 +125,31 @@ say_no(1161)
 tick(2)
 check(f"an ale for each, bought at the one shop ({plans[-1:]})", plans and plans[-1][0] == [1161]
       and sorted(plans[-1][1].get("for_members", {}).get(1161, [])) == sorted(MEM))
+# a member's new flag is slow to come back (12-24: Tank's 1 -> 2 landed 27 s after his ask)
+qr.cancel("test")
+flags(1)
+qr.start(AB, party=True)
+qr.run.update(phase="verify", step={"from": 1, "to": 2, "how": "talk to guard sergeant about 'saracen'"},
+              who=["Leader"] + MEM, before={"Leader": 1, **{n: 1 for n in MEM}}, asked=time.time() - 20)
+g.abil_rows[("granted", AB)] = (2, time.time())
+for n in ["Tommy", "Dimebag"]:
+    s.partysync.peers[n]["q"] = {str(AB): 2}
+check("20 s on, one member's flag not back yet: still waiting", qr._still_waiting(qr.run, time.time()))
+s.partysync.peers["Tank"]["q"] = {str(AB): 2}
+check("everyone's back: on to the next step", not qr._still_waiting(qr.run, time.time()))
+s.partysync.peers["Tank"]["q"] = {str(AB): 1}
+qr.run["asked"] = time.time() - 41
+check("40 s and still nothing from them: retry", not qr._still_waiting(qr.run, time.time()))
+# the Go to's own key check doesn't take a head from a member the step is for (12-24: took Tank's)
+sent.clear()
+qr.run["step"]["req"] = {"items": [1152]}
+cur = {"num": 1152, "kind": "farm", "room": (12, 2090)}
+asked = b.errands._from_party(cur, time.time())
+check(f"no '@have saracen head' to members who need their own ({[x for x in sent if '@have' in x]})",
+      not asked and not any("@have" in x for x in sent))
+qr.cancel("test"); sent.clear()
+cur = {"num": 1152, "kind": "farm", "room": (12, 2090)}
+check("no quest run: asks the party as before", b.errands._from_party(cur, time.time())
+      and any("@have saracen head" in x for x in sent))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

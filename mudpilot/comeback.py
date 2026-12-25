@@ -1496,8 +1496,13 @@ class Comeback:
                 return
             back = f.get("back")
             if back and back[0] == "goto" and not self.s.state.dead:
-                if not self.s.bot.walking or (self.s.bot.path and self.s.bot.path.title.startswith("Go to ")
-                                              and getattr(self.s.bot, "_goto_target", None) != back[1]):
+                er = getattr(self.s.bot, "errands", None)
+                if er is not None and getattr(er, "active", None) and self.s.bot.walking:
+                    # (12-24, sunstone run: the saracen-head farm had already walked on — "carrying on" to the Go to's
+                    #  end overrode it and the party walked to the sergeant with no heads; the errand ends there anyway)
+                    self.s.log(f"Comeback: the errand on the way to {back[1][0]}/{back[1][1]} carries on")
+                elif not self.s.bot.walking or (self.s.bot.path and self.s.bot.path.title.startswith("Go to ")
+                                                and getattr(self.s.bot, "_goto_target", None) != back[1]):
                     self.s.log(f"Comeback: carrying on to {back[1][0]}/{back[1][1]}")
                     self.s.bot.goto_bg(back[1], then=back[2] if len(back) > 2 else None)
             elif back and not self.s.bot.walking and not self.s.state.dead:

@@ -3,6 +3,7 @@ there while a sweep (a boss with several lairs) or a quest run is going; drag it
 small button. Width and folded/open are kept in Settings (side_panel_width / side_panel_open)."""
 from __future__ import annotations
 
+import time
 import tkinter as tk
 
 BG = "#10141a"
@@ -158,6 +159,11 @@ class SidePanel:
                     out.append((f"✓ {nm}\n", "done"))
         qr = getattr(self.s, "questrun", None)
         r = getattr(qr, "run", None) if qr else None
+        qf = getattr(getattr(self.s, "partysync", None), "quest_from", None)
+        if not r and qf and time.time() - qf.get("t", 0) < 4 * 3600 and qr:
+            # a member: the leader's run, as its party sync tells us (Dan, 12-24: the panel on every MudPilot)
+            r = {"ab": qf["ab"], "party": True, "phase": f"{qf['by']}'s run", "who": [],
+                 "step": {"from": qf["from"], "to": qf["to"]}, "low": qf["from"]}
         if r:
             ab = r["ab"]
             try:
@@ -165,7 +171,7 @@ class SidePanel:
             except Exception:
                 fl = {}
             vals = [v for v in fl.values() if v is not None]
-            low = min(vals) if vals else 0
+            low = r["low"] if "low" in r else (min(vals) if vals else 0)
             steps, seen = [], set()
             for x in qr.steps(ab):
                 if (x["from"], x["to"]) in seen:

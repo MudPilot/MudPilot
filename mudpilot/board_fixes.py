@@ -94,6 +94,26 @@ PARTY_SPLIT_ITEMS = ("amber talisman",)
 # times as long (+20 rooms). Only on a board where both rooms carry these names.
 # Dan, 2026-10-28: Dark-Elf City through the Fungus Tunnel (7/1405) — the planner's Dragon's Teeth Hills way
 # was ~10 rooms shorter, but he wants this one.
+# Farm rounds for an item, by its name (Dan 12-24: "when farming saracen heads, just the 3 spawns — the entrance hall is
+# a nasty room for people doing saracen quest"): only these rooms, each checked by its room name
+FARM_ROOMS = {"saracen head": [((12, 2090), "Living Quarters"), ((12, 2091), "Living Quarters"),
+                               ((12, 2092), "Living Quarters")]}
+
+
+def farm_rooms(world, item_name):
+    """The fixed farm round for an item, or None (a board whose rooms don't match)."""
+    want = FARM_ROOMS.get((item_name or "").lower())
+    if not want:
+        return None
+    out = []
+    for key, nm in want:
+        r = world.room(key)
+        if not r or (r.name or "") != nm:
+            return None
+        out.append(key)
+    return out
+
+
 VIA = [{"name": "Dark-Elf City via the Fungus Tunnel", "via": (7, 1405), "via_name": "fungus tunnel",
         "into": (8, 44), "into_name": "black cave", "slack": 1.25}]
 

@@ -2725,6 +2725,17 @@ class Automation:
         anywhere"): Stealth at 0 or below on 'st' (Miserable with a log raft: -17), or 'sn' failed SNEAK_FAIL_TRIES
         times in a row — walk on without sneaking ("don't move unless sneaking" too); try again SNEAK_REST_SECS on."""
         st = self.st
+        if getattr(st, "stealth_read", False) and (st.stealth or 0) <= 0 and getattr(st, "stealth_boat", False) \
+                and not self.BOAT_RE.search(st.carrying or "") \
+                and not ((self.held_items() or set()) & self.stash.boats()):
+            # that Stealth was read with a boat in the pack, and the boat's gone (dropped, stashed, handed over): it
+            # says nothing about you now — read 'st' again and sneak meanwhile (Dan, 12-24: dropped the skiff, never
+            # sneaked; with perfect stealth you sneak with one anyway, which 'st' shows)
+            st.stealth_read = False
+            st.stealth_boat = False
+            if self.ready("stealth_reread", 20):
+                self.log(f"The boat's gone — Stealth {st.stealth} was with it; reading 'st' again")
+                self.send("st")
         if getattr(st, "stealth_read", False):
             if (st.stealth or 0) <= 0:
                 if self.ready("sneak_hopeless_say", 600):
@@ -5469,8 +5480,16 @@ class Automation:
                 self.log(f"{self.cfg.pre_attack_spell} fizzled {self.PRE_TRIES} times — fighting without it")
         elif low.startswith("you cast ") or low.startswith("you attempt to cast ") or self._pre_name_in(low) or \
                 low.strip() in ("your command had no effect.", "you don't have enough mana to cast that spell!") or \
-                "no effect in this room" in low:
+                "no effect in this room" in low or self._own_cast_line(low):
             self._pre_sent = 0.0
+
+    @staticmethod
+    def _own_cast_line(low: str) -> bool:
+        """Our own cast gesture ("You make a sweeping gesture!" — Paradigm's black wind, then "A cool wind blows
+        throughout the room!": neither says 'you cast' nor the spell's name). Player report 12-25: the attack waited
+        out the ~2 s fallback, the monsters' round came first and the opening round went by with no swing."""
+        from .spelltune import ACTOR_ME_RE
+        return bool(ACTOR_ME_RE.match(low)) and low.rstrip().endswith("!")
 
     def spell_ok(self, sp, n_mobs: int | None = None) -> bool:
         """This attack spell may go out: single-target ones need Cast, area ones Nuke (and enough monsters)."""
@@ -8228,7 +8247,8 @@ class Automation:
         st, cfg = self.st, self.cfg
         if not (cfg.auto_search and st.room) or st.in_combat:
             return False
-        if st.room == self._searched_room and not getattr(self, "_search_left", 0):
+        if st.room == self._searched_room and not getattr(self, "_search_left", 0) \
+                and not getattr(self, "_search_look", 0):
             return False
         try:
             return not self.x.in_any_stash(st.room) and not self._search_blockers()
@@ -8272,6 +8292,7 @@ class Automation:
             if st.room != self._searched_room:
                 self._searched_room, self._search_left = st.room, max(int(cfg.search_count or 1), 1)
                 self._search_answered = True          # a new room's first search never waits on the last room's
+                self._search_look = 0
             if getattr(self, "_search_left", 0):
                 # (12-23 report, a follower: searching the moment it walked in behind the leader, with the game saying
                 #  'Why don't you slow down' — the search queued ahead of its attack and the fight was over before
@@ -8292,7 +8313,16 @@ class Automation:
                 self._search_left -= 1
                 self.send("search")
                 if not self._search_left:
-                    self.send("")                 # look again: whatever it turned up shows, and the Get button takes it
+                    self._search_look = time.time()   # look once it's answered (below)
+                return True
+            # (12-25 report: the look went out with the last search, came back before the search's 'You notice 63
+            #  silver nobles… here' and the walk moved on without picking it up. Now the walk waits for the last
+            #  search's answer (3 s at most), then looks: what it turned up shows, and loot / the Get button take it)
+            lk = getattr(self, "_search_look", 0)
+            if lk:
+                if getattr(self, "_search_answered", True) or time.time() - lk > 3:
+                    self._search_look = 0
+                    self.send("")
                 return True
         return False
 
@@ -14860,7 +14890,7 @@ class Automation:
 
     def _search_line(self, text):
         t = text.strip()
-        if getattr(self, "_search_left", 0) and (self.SEARCH_FOUND_RE.search(t) or
+        if (getattr(self, "_search_left", 0) or getattr(self, "_search_look", 0)) and (self.SEARCH_FOUND_RE.search(t) or
                                                  re.match(r"^you notice (?!nothing)", t, re.I)):
             # auto Search turned something up: the next search can go now. Every one of the N searches is done —
             # a 2nd can turn up more (Dan, 2026-12-05, Grimor: the Crypt's coins stopped it at 1 every room); the
@@ -15483,13 +15513,19 @@ class Automation:
         if bk and bk["expect"] == tuple(here) and time.time() - bk["t"] < 300:
             trail, pos = bk["trail"], bk["pos"]
         else:
+            # (12-25 report, 'back button going in circles after a few rooms': when the room after a Back wasn't the
+            #  one expected — look-alike Slum Street rooms — the trail was rebuilt from a history holding the Back
+            #  moves, so the next Back went to the room just left and on down that way. Now a step that returns to
+            #  the room before cancels the step out (a breadcrumb trail): rebuilt, it still leads the way you came)
             trail = []
-            for h in hist:
+            for h in list(hist) + [here]:
                 h = tuple(h)
-                if not trail or trail[-1] != h:
+                if trail and trail[-1] == h:
+                    continue
+                if len(trail) >= 2 and trail[-2] == h:
+                    trail.pop()
+                else:
                     trail.append(h)
-            if trail[-1] != tuple(here):
-                trail.append(tuple(here))
             pos = len(trail) - 1
         if pos < 1:
             self.log("Back: that's as far back as I know")

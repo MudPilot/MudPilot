@@ -930,7 +930,11 @@ class GameState:
                 setattr(self, k, int(m.group(1)))
                 if k == "stealth":
                     self.stealth_read = True
-                    self.stealth_max = max(int(m.group(1)), getattr(self, "stealth_max", -999))
+                    # (Dan, 12-24: Miserable read Stealth 0 with a skiff in the pack, dropped it, and never sneaked
+                    #  again — a boat's stealth is the boat's, not yours: kept apart, and not your best)
+                    self.stealth_boat = bool(re.search(r"\b(?:raft|skiff|canoe|punt)s?\b", self.carrying or "", re.I))
+                    if not self.stealth_boat or int(m.group(1)) > 0:
+                        self.stealth_max = max(int(m.group(1)), getattr(self, "stealth_max", -999))
         # the game's spell list ("spells" command)
         if SPELLS_HEAD_RE.match(text):
             self._spell_reading, self._spell_buf = True, []
@@ -1273,6 +1277,7 @@ class GameState:
         if COMBAT_OFF_RE.search(text):
             self.in_combat = False
             self.need_refresh = True
+            self.combat_off_at = time.time()   # (control.py: no restart before the look that follows it)
             ours = time.time() - (getattr(self, "gear_at", 0) or 0) < self.GEAR_OFF_SECS
             if self.view is not None and self.view.name not in ("(dark)", "(blind)") and not ours:
                 self.view.monsters = []        # what we saw is stale (it just died) — look again before acting

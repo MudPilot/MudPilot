@@ -100,6 +100,7 @@ g.last_prompt = time.time()
 g.max_hp, g.hp = 100, 100
 check(f"search due → abil waits ({b._quiet_for_abil(time.time())!r})", b._quiet_for_abil(time.time()) == "searching first")
 b.misc_tick(); b._search_answered = True; b._cool.pop("search", None); b.misc_tick()
+b._search_answered = True; b.misc_tick()
 check(f"…both searches sent ({sent})", sent.count("search") == 2)
 g.last_prompt = time.time()
 check(f"…then abil may go ({b._quiet_for_abil(time.time())!r})", b._quiet_for_abil(time.time()) != "searching first")

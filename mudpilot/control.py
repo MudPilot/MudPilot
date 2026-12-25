@@ -25,6 +25,7 @@ from . import config
 
 CONTROL_DIR = os.path.join(config.DATA_DIR, "control")
 RESTART_EXIT = 3                    # exit code that tells the launcher "reopen me"
+POST_FIGHT_LOOK_SECS = 10          # after *Combat Off*, wait this long for the look that shows who's still here
 SAFE_WAIT_MAX = 120                 # never wait longer than this for a fight to end
 RESUME_MAX_AGE = 30 * 60
 STATUS_SECS = 10                    # status.json this often (0.8.201: was 30; the All characters window reads it)
@@ -330,6 +331,12 @@ class ControlBox:
             self.s.log("Control folder: restart asked for — stopping at a safe moment")
         st, bot = self.s.state, self.s.bot
         busy = st.in_combat or (getattr(bot, "in_deadly", None) and bot.in_deadly())
+        if not busy and getattr(st, "need_refresh", False) and \
+                now - (getattr(st, "combat_off_at", 0) or 0) < POST_FIGHT_LOOK_SECS:
+            # (report 12-25, 0.8.312: an update closed the moment the first of three dark-elf soldiers died. *Combat
+            #  Off* empties the room's monster list until the next look, so _hostile_here saw nobody and the relog came
+            #  back in with two soldiers swinging.) Just out of a fight and not looked again yet: wait for the look
+            busy = True
         if not busy and getattr(bot, "_planning", False) and now - self._asked_at < SAFE_WAIT_MAX:
             # (threads hunt 12-20) a Go to still being worked out on the planner's thread (Rego, back to the loop, a
             # comeback): nothing's walking yet, so resume.json would say 'not walking' and the next start stands there

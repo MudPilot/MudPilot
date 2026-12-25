@@ -48,5 +48,14 @@ check(f"done steps and the current one ({txt.splitlines()[1:3]})", ("✓ " + st_
 s.questrun.run = None
 sp.refresh(); root.update()
 check("run over: panel gone", not sp.shown)
+# a member: the leader's run comes over party sync
+s.partysync.command("Miserable", "quest 134 2 3")
+sp.refresh(); root.update()
+txt = sp.text.get("1.0", "end")
+check(f"member: the leader's run shown ({txt.splitlines()[:1]})", sp.shown and "QUEST" in txt and "Miserable's run" in txt
+      and ("› " + st_[3]["cmd"]) in txt)
+s.partysync.command("Miserable", "quest off")
+sp.refresh(); root.update()
+check("leader's run over: gone here too", not sp.shown)
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)
