@@ -1915,6 +1915,33 @@ class WorldDB:
             return all(lo <= pv <= hi for pv in (pf(aid) if pf else ()))
         return None
 
+    def effect_spell(self, sp):
+        """The spell whose effect a cast really gives: a bless that lasts a round or two and casts another spell
+        through its textblock (Paradigm's 'dfrm', form of the dragon: 1 round itself, its textblock casts #858 — 300
+        rounds). The cast-on one with the longest duration; else the spell itself. (Revolution 12-26: dfrm recast
+        every 9 s, its 3-second MME length taken as the bless's.)"""
+        if not isinstance(sp, dict) or int(sp.get("Dur") or 0) > 2:
+            return sp
+        c = getattr(self, "_effect_cache", None)
+        if c is None:
+            c = self._effect_cache = {}
+        num = sp.get("Number")
+        if num in c:
+            return self.spells.get(c[num], sp) if c[num] is not None else sp
+        best = None
+        ab = {int(a[0]): a[1] for a in sp.get("abils") or [] if len(a) >= 2 and a[0] is not None}
+        tbn = int(ab.get(148) or 0) or (int(sp.get("MinBase") or 0) if 148 in ab else 0)
+        tb = (getattr(self, "textblocks", {}) or {}).get(tbn)
+        nums = {int(n) for n in re.findall(r"(?:^|:)\s*cast\s+(\d+)", tb[0] if tb else "", re.M)}
+        if int(ab.get(151) or 0):
+            nums.add(int(ab[151]))
+        for n in nums:
+            o = self.spells.get(n)
+            if o and o is not sp and int(o.get("Dur") or 0) > int((self.spells.get(best) or sp).get("Dur") or 0):
+                best = n
+        c[num] = best
+        return self.spells.get(best, sp) if best is not None else sp
+
     def _load_textblocks(self, con):
         """Everything the room commands do, read through the whole textblock chain (mmetext): commands
         that take you somewhere ('dive sinkhole' → 12/2224) become exits you type; commands that open a

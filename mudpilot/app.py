@@ -4781,15 +4781,21 @@ Good to know
         names = self._bless_choices()
         self._bless_combos = {}
 
-        def grid(parent, title, rows, prio):
+        # (Dan 12-26: "for paradigm only let's add a more button below blesses to add extras. Paradigm doesn't have a
+        #  10 bless limit like majormud does") — 10 slots like MegaMUD; on Paradigm 'More' adds 5 at a time. Saved
+        #  rows past 10 always get a slot (the save rebuilds from the slots, so a hidden 11th would be dropped).
+        paradigm = bool(getattr(self.s.world, "paradigm", False))
+
+        def grid(parent, title, rows, prio, save):
             box = ttk.LabelFrame(parent, text=title, padding=8)
             hdr = (("Priority", 0), ("Bless spells", 2), ("Secs", 3), ("Min MA %", 5)) if prio else \
                 (("Bless spells", 2), ("Secs", 3), ("Min MA %", 5))
             for t, c in hdr:
                 ttk.Label(box, text=t, style="Muted.TLabel").grid(row=0, column=c, sticky="w", padx=(4, 0))
             out, mout = [], []
-            for i in range(10):
-                d = rows[i] if i < len(rows) else {}
+
+            def add_row(d, traced):
+                i = len(out)
                 pv = tk.BooleanVar(value=bool(d.get("in_combat") or d.get("priority")))
                 cv = tk.StringVar(value=d.get("cast", ""))
                 sv = tk.StringVar(value=str(d.get("every", d.get("secs", 0)) or 0))
@@ -4811,34 +4817,44 @@ Good to know
                 ttk.Entry(box, textvariable=mv, width=4).grid(row=i + 1, column=5, padx=(4, 0))
                 out.append((pv, cv, sv))
                 mout.append(mv)
+                if traced:
+                    for v in ((pv, cv, sv, mv) if prio else (cv, sv, mv)):
+                        v.trace_add("write", lambda *a: save())
+
+            for d in list(rows) + [{}] * max(0, 10 - len(rows)):
+                add_row(d, True)
             box._mvars = mout
+
+            def more():
+                for _ in range(5):
+                    add_row({}, True)
+                self.s.log(f"You: More bless slots ({title}) → {len(out)}")
+            box._more = more
             return box, out
 
         simple = [bf for bf in (cfg.buffs or []) if not self._buff_advanced(bf)]
-        sbox, self.sb_vars = grid(f, "Bless spells", simple, True)
+        sbox, self.sb_vars = grid(f, "Bless spells", simple, True, self._sb_save)
         self.sb_mvars = sbox._mvars
         sbox.grid(row=1, column=0, sticky="nw", pady=(8, 0))
-        pbox, self.pb_vars = grid(f, "Party bless spells (in a party)", list(cfg.party_blesses or []), False)
+        pbox, self.pb_vars = grid(f, "Party bless spells (in a party)", list(cfg.party_blesses or []), False,
+                                  self._pb_save)
         self.pb_mvars = pbox._mvars
-        for mv in self.sb_mvars:
-            mv.trace_add("write", lambda *a: self._sb_save())
-        for mv in self.pb_mvars:
-            mv.trace_add("write", lambda *a: self._pb_save())
         pbox.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(12, 0))
-        for pv, cv, sv in self.sb_vars:
-            for v in (pv, cv, sv):
-                v.trace_add("write", lambda *a: self._sb_save())
-        for _pv, cv, sv in self.pb_vars:
-            for v in (cv, sv):
-                v.trace_add("write", lambda *a: self._pb_save())
         bb = ttk.Frame(sbox)
-        bb.grid(row=11, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        bb.grid(row=999, column=0, columnspan=6, sticky="w", pady=(6, 0))
         ttk.Button(bb, text="Reset", command=lambda: [cv.set("") or sv.set("0") or pv.set(False) or mv.set("")
                                                       for (pv, cv, sv), mv in zip(self.sb_vars, self.sb_mvars)]
                    ).pack(side="left")
+        if paradigm:
+            ttk.Button(bb, text="More", command=sbox._more).pack(side="left", padx=(6, 0))
+            ttk.Label(bb, text="Paradigm: no 10-bless limit", style="Muted.TLabel").pack(side="left", padx=(6, 0))
         ttk.Label(mtop, text="   (a slot's Min MA % wins)", style="Muted.TLabel").pack(side="left")
-        ttk.Label(pbox, text="'gpro' casts once; 'prot {name}' blesses each member.", style="Muted.TLabel",
-                  wraplength=220).grid(row=11, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        pb2 = ttk.Frame(pbox)
+        pb2.grid(row=999, column=0, columnspan=6, sticky="w", pady=(6, 0))
+        if paradigm:
+            ttk.Button(pb2, text="More", command=pbox._more).pack(anchor="w")
+        ttk.Label(pb2, text="'gpro' casts once; 'prot {name}' blesses each member.", style="Muted.TLabel",
+                  wraplength=220).pack(anchor="w")
         self.sb_status = []
         stf = ttk.Frame(f)
         stf.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))

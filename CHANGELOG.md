@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.321
+**New**
+- Settings → Bless (Paradigm): a More button under Bless spells and Party bless spells adds five more slots at a
+  time. Paradigm has no 10-bless limit. On every board, blesses saved past the tenth now get a slot, so saving the
+  tab can't drop them.
+
+**Fixes**
+- Blesses: form of the dragon (and any bless that works through a second spell) goes by its real 15-minute length,
+  and recasting it while it's up no longer reads as it wearing off. It was being recast every few seconds.
+- Backstab: leaving the room you hid in ends the hide; coming back in without sneaking no longer opens with a
+  backstab.
+- Doors (stock boards): a failed pick ("Your skill fails you this time.") is read as one, so the next try goes
+  straight away instead of sneaking in between.
+
 ## 0.8.320
 **New**
 - Phone page: a Hunt button. It shows the boss list with timers; tap a boss to tick Hunt on or off, or Now to go

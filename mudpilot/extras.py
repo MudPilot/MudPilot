@@ -618,7 +618,7 @@ class Extras:
                 continue
             key = b.get("cast", "")
             cast_at = self.b._buff_cast.get(key, 0)
-            sp = self.b.spell_for_cast(key) if key else None
+            sp = self.b.bless_spell(key) if key else None
             dur = spell_duration(sp, self.b.bless_level()) or 0
             if cast_at and dur and now - cast_at >= dur * 0.5:
                 cands.append(b)
@@ -802,12 +802,12 @@ class Extras:
             if every:
                 last = now - every + max(0, left - margin)
             else:
-                sp = self.b.spell_for_cast(key)
+                sp = self.b.bless_spell(key)
                 dur = self.b.learned_duration(b) or spell_duration(sp, self.b.bless_level())
                 last = now - (dur - left) if dur else now - 300 + max(0, left - margin)
             self.b._buff_cast[key] = last
             self.b._buff_off.pop(key, None)
-            self._bless_active[key] = now - max(0, (spell_duration(self.b.spell_for_cast(key),
+            self._bless_active[key] = now - max(0, (spell_duration(self.b.bless_spell(key),
                                                                     self.b.bless_level()) or left) - left)
 
     def note_cast_buff(self, key):
@@ -823,7 +823,7 @@ class Extras:
         since = self._bless_active.get(key) or self.b._buff_cast.get(key, 0)
         if not since:
             return ""
-        sp = self.b.spell_for_cast(key) if key else None
+        sp = self.b.bless_spell(key) if key else None
         dur = self.b.learned_duration(b) or spell_duration(sp, self.b.bless_level())
         if not dur:
             return "active" if key in self._bless_active else ""
@@ -1053,7 +1053,7 @@ class Extras:
                 continue
             secs = int(pb.get("secs") or 0)
             if not secs:
-                sp = self.b.spell_for_cast(cast)
+                sp = self.b.bless_spell(cast)
                 secs = (default_recast(sp, self.b.bless_level(), cfg.bless_margin_secs) or 300)
             if "{name}" not in cast and not cast.lower().startswith(("use ", "#", "@", "/", ".")):
                 # a spell cast on 'you or a player' with no target only ever blessed yourself — Grimor's party

@@ -1917,6 +1917,10 @@ class GameState:
             self._event("combat", False)
 
     def _locate(self, entry, name, shown):
+        if entry and entry[0] == "move" and norm_dir(str(entry[1] or "")):
+            # (report 12-26, a ninja: 'hide' in the worm's room, 'e' out, a sneak that failed silently, 'w' back in
+            #  without "Sneaking..." — and 'bs cave worm', as if still hidden. Leaving the room ends the hide)
+            self.hidden_room = None
         if entry and entry[0] == "move" and getattr(self, "_sneak_move", False):
             self._sneak_move = False
             if self.sneaking and not getattr(self, "_sneak_banner", True) and norm_dir(str(entry[1] or "")):

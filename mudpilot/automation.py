@@ -9207,6 +9207,13 @@ class Automation:
                 return sp
         return None
 
+    def bless_spell(self, cast: str):
+        """The spell whose length a bless goes by: the cast one, or what it casts through its textblock (dfrm →
+        form of the dragon #858, 15 min — worlddb.effect_spell)."""
+        sp = self.spell_for_cast(cast)
+        fx = getattr(self.s.world, "effect_spell", None)
+        return fx(sp) if fx and sp else sp
+
     ST_TIMER_RE = re.compile(r"^(.+?[!.])\s+\((\d+)s\)$")
 
     def learned_duration(self, b) -> int | None:
@@ -9282,7 +9289,7 @@ class Automation:
             cast_at = self._buff_cast.get(b.get("cast", ""), 0)
             if not cast_at or not 0 <= now - cast_at < 30 or self._st_stale(b.get("cast", "")):
                 continue
-            dur = spell_duration(self.spell_for_cast(b.get("cast") or ""), lvl)
+            dur = spell_duration(self.bless_spell(b.get("cast") or ""), lvl)
             if dur and abs(secs + (now - cast_at) - dur) <= max(10, dur * 0.1):
                 cands.append(b)
         if len(cands) == 1:
@@ -9388,14 +9395,14 @@ class Automation:
     def auto_recast(self, b) -> int | None:
         """Default recast time for a timer bless: the spell's duration (MME) minus the margin."""
         from .spells import default_recast
-        sp = self.spell_for_cast(b.get("cast") or "")
+        sp = self.bless_spell(b.get("cast") or "")
         return default_recast(sp, self.bless_level(), self.bless_margin(b))
 
     def bless_margin(self, b) -> int:
         """How long before a bless runs out to recast it: the margin setting — and for one that gives AC or DR,
         at least 5% of its duration (Dan: an AC bless lapsing is a big difference in the damage you take)."""
         base = int(self.cfg.bless_margin_secs or 15)
-        sp = self.spell_for_cast(b.get("cast") or "")
+        sp = self.bless_spell(b.get("cast") or "")
         ids = {int(a[0]) for a in ((sp or {}).get("abils") or []) if len(a) >= 2 and a[0] is not None}
         if not ids & {2, 7}:                       # MME ability 2 = AC, 7 = DR
             return base
@@ -10892,7 +10899,9 @@ class Automation:
             self._opened_at = time.time()
             self._door_open_dir = self._opening_dir
         elif self._opening_dir and re.search(r"attempts? to (?:bash|pick).* fail|you fail(?:ed)? to (?:pick|bash)|"
-                                             r"your (?:attempts?|efforts?) .*fail", low):
+                                             r"your (?:attempts?|efforts?) .*fail|^your skill fails you", low):
+            # ("Your skill fails you this time." — stock's failed pick, report 12-26: not read as a failed try, the
+            #  step went on with a sneak first — 'pick' ends a sneak — then the door again: sn, pick, sn, pick…)
             self._door_wait_until = 0
             self._locked_dir = self._opening_dir          # still shut: next try (pick / bash)
         if low.strip() == "*combat off*":
@@ -10943,6 +10952,11 @@ class Automation:
         for b in self.cfg.buffs or []:
             msg = (b.get("off_msg") or "").strip().lower()
             if msg and msg in low:
+                if time.time() - self._buff_cast.get(b.get("cast", ""), 0) < 3:
+                    # (Revolution 12-26: 'dfrm' while in dragon form prints "The spirit of the dragon has left your
+                    #  body!" then "…inhabits your body!" — the old one making way for ours, not ours wearing off: read
+                    #  as worn off, it was recast every 5 s)
+                    continue
                 self._buff_off[b.get("cast", "")] = True
                 sc = getattr(self.s, "spellclock", None)
                 if sc is not None:
