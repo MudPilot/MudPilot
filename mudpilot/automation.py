@@ -8046,6 +8046,13 @@ class Automation:
         nm_ = (rec.get("name") or "").lower()
         ab_ = rec.get("abils") or {}
         if rec.get("undead") or 109 in ab_ or "109" in ab_ or nm_ in getattr(self, "_drain_immune", set()):
+            said = self.__dict__.setdefault("_drain_said", set())
+            if nm_ and nm_ not in said and st.hp * 100 / st.max_hp < int(cfg.rest_below_hp or 0) + 20:
+                # (player report 12-25, "dtch not casting to heal as configured" — a loop of skeletal warriors and
+                #  moaning spirits: right not to, but nothing said why)
+                said.add(nm_)
+                self.log(f"Drain heal: not on the {rec.get('name')} — "
+                         f"{'undead' if rec.get('undead') else 'not alive'}, nothing to drain")
             return False                             # undead / NonLiving (elementals): nothing to drain — PVE died
             # dtch'ing a surf elemental, "Your spell has no effect", HP 537 → dead (2026-10-29)
         dr = getattr(self, "_drain_track", None)
@@ -10431,8 +10438,15 @@ class Automation:
                 self._bs_count(None, landed=True)
             self._bs_wait = None                          # the backstab landed
             self._bs_landed_at = time.time()
+            # (player report 12-25, "randomly didn't BS when sneaking": a one-hit backstab kill was over before a tick
+            #  saw the fight, so the 'just tried a backstab on this one' memory (meant for one that failed) stayed —
+            #  the next tunnel horror 15 s later got a plain 'a')
+            self._bs_try = None
         elif "*combat off*" in low:
             self._bs_wait = None                          # (a fight that's over: nothing left to land)
+            bt_ = getattr(self, "_bs_try", None)
+            if bt_ and time.time() - getattr(self, "_bs_landed_at", 0) < 10:
+                self._bs_try = None
             self._bs_rearm = time.time()                  # (tick: blade back on once the room's clear)
         # (12-12, Dan: "it should keep the bs weapon equipped after a fight ends (room cleared), assuming that it will
         #  probably bs next" — the blade no longer comes off on *Combat Off*. fight() puts the usual weapon back when

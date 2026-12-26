@@ -69,6 +69,11 @@ cl.on_exp(500)                                   # it died
 note = cl.round_note(time.time() + 0.6)
 check(f"the killing round still shows its total, as dead ({note})", " · 294 total to " in (note or "") and "dead" in note)
 cl._close_round()
+# (player report 12-25) a fresh one of the same name, first round all misses: no total carried over from the dead one
+cl.feed_line(f"You swing at the {nm.lower()}, but miss!")
+note = cl.round_note(time.time() + 0.6)
+check(f"a fresh one, all misses: the dead one's total isn't shown ({note})", "294" not in (note or "") and "total" not in (note or ""))
+cl._close_round()
 cl.feed_line(f"You slash the {nm.lower()} for 30 damage!")
 note = cl.round_note(time.time() + 0.6)
 check(f"a fresh one starts again ({note})", f" · 30 / {hp:,}" in note and "yours" not in note)

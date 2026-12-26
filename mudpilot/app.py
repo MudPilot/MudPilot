@@ -2407,10 +2407,26 @@ class App:
             self._logon_more_note()
         self.s.settings.logon_steps = cur
 
+    def _logon_pack(self):
+        """Fill emptied boxes with the steps that were past them (the refresh lays the saved list out from the top)."""
+        self._logon_pack_after = None
+        try:
+            foc = self.root.focus_get()
+        except Exception:
+            foc = None
+        try:
+            if foc is not None and foc.winfo_class() in ("TEntry", "Entry") and not foc.get().strip():
+                self._logon_pack_after = self.root.after(1500, self._logon_pack)   # (still typing into an empty one)
+                return
+        except Exception:
+            pass
+        self._logon_refresh()
+
     def _logon_more_note(self):
         n = len(getattr(self, "_logon_extra", None) or [])
         try:
-            self.logon_more.configure(text=f"+ {n} more step(s) after these (kept; not shown here)" if n else "")
+            self.logon_more.configure(text=f"+ {n} more step(s) after these — clear a box above and the next one moves up"
+                                      if n else "")
         except (AttributeError, tk.TclError):
             pass
 
@@ -2520,6 +2536,15 @@ class App:
                 rows.append({"match": mv.get().strip(), "send": sv.get().strip(), "every": bool(ev.get())})
         rows += [dict(x) for x in (getattr(self, "_logon_extra", None) or [])]   # (the steps past the 6 boxes stay)
         self.s.settings.logon_steps = rows
+        # (player report 12-25: "I've deleted these, but I can't get the '4 more steps' to show up or edit them") —
+        # steps past the boxes move up into ones you've emptied, a moment after you stop typing
+        if getattr(self, "_logon_extra", None) and len(rows) - len(self._logon_extra) < len(self.logon_vars):
+            if getattr(self, "_logon_pack_after", None):
+                try:
+                    self.root.after_cancel(self._logon_pack_after)
+                except Exception:
+                    pass
+            self._logon_pack_after = self.root.after(1500, self._logon_pack)
         if self._save_after:
             self.root.after_cancel(self._save_after)
         self._save_after = self.root.after(600, self.s.settings.save)

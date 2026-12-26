@@ -135,6 +135,13 @@ try:
     check(f"...clearing a box then another edit: 7 and 8 still there, once ({got})",
           got.count(("Prompt 7:", "7")) == 1 and got.count(("Prompt 8:", "8")) == 1 and len(got) == 7)
     check(f"...the note says so ({app.logon_more.cget('text')!r})", "2 more" in str(app.logon_more.cget("text")))
+    # (player report 12-25: cleared the six boxes, couldn't reach the rest) — they move up into the emptied boxes
+    root.focus_set()
+    app._logon_pack()
+    root.update()
+    shown = [m.get() for m, _s, _e in app.logon_vars]
+    check(f"...after the pause the hidden ones move up into the boxes ({shown})",
+          "Prompt 7:" in shown and "1 more" in str(app.logon_more.cget("text")))
     st.logon_steps = [dict(x) for x in steps[:2]]
     app._logon_refresh()
     app.logon_vars[0][1].set("uno")

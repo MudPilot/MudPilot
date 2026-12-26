@@ -2,6 +2,20 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.318
+**Fixes**
+- Settings → BBS: logon steps past the six boxes move up when you clear a box, so you can see, edit and delete them
+  all.
+- The round damage line no longer shows the last kill's total on the next monster of the same name.
+- A backstab that kills in one hit no longer makes the next fight with the same kind of monster open with a plain
+  attack.
+
+### Good to know
+- **"Drain heal isn't casting."** Draining spells do nothing to undead and non-living monsters (skeletons, spirits…),
+  so drain heal skips them on purpose. MudPilot now says so in the log when it would otherwise have drained.
+- **Logon steps you didn't type:** with "Learn the BBS menus" ticked (Settings → BBS), answers you type before entering
+  the realm are saved as logon steps. Untick it to stop that.
+
 ## 0.8.317
 **Quests**
 - On the 3rd neutral quest, everyone in the party gets a gnomish fish-helm from the inventor and puts it on before the

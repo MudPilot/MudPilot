@@ -187,6 +187,9 @@ class CombatLog:
         if not mon:
             return ""
         k = self._key(mon)
+        if k in getattr(self, "_dead_snap", ()) and not (r is not None and r.get("killed") == k):
+            self._tot_snap.pop(k, None)             # (the dead one's total — this is a fresh one, not hit yet)
+            self._dead_snap.discard(k)
         mine, party = self._tot_snap.get(k, (0, 0))
         tot = mine + party
         if tot <= 0:
@@ -285,6 +288,7 @@ class CombatLog:
 
     def _snap(self, k):
         self._tot_snap[k] = (self.fight_dmg.get(k, 0), self.fight_party.get(k, 0))
+        self.__dict__.setdefault("_dead_snap", set()).discard(k)
 
     PARTY_HIT_RE = re.compile(r"^([A-Z][a-z]+)(?:'s)? (.+) for (\d+) damage!$")
 
@@ -336,6 +340,9 @@ class CombatLog:
             return
         self.fight_dmg.clear()          # it died: the next one starts at full HP
         self.fight_party.clear()
+        # (player report 12-25: "shows 138 damage to mob that hasn't been hit yet, carried over from previous dead mob"
+        #  — the snapshot is kept for the kill's own round line only; marked so the next one of that name starts at 0)
+        self.__dict__.setdefault("_dead_snap", set()).update(self._tot_snap.keys())
         st = self.s.state
         name = getattr(st, "last_kill_name", None) or (self._round or {}).get("mon")
         if not name and st.view and st.view.monsters:
