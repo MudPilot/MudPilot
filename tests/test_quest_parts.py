@@ -24,7 +24,7 @@ started = []
 s.telnet = SimpleNamespace(connected=True)
 s.log = lambda m, *a, **k: None
 s.questrun = SimpleNamespace(status_text=lambda: "", run=None, qname=lambda ab: "q",
-                             start=lambda ab, party=True, stop_before=None: (started.append((ab, stop_before)), "")[1])
+                             start=lambda ab, party=True, stop_before=None, only=None: (started.append((ab, stop_before)), "")[1])
 pane = panes2.QuestGuidePane(root, SimpleNamespace(s=s))
 pane.fill()
 rows = {i: pane.qt.item(i, "values") for i in pane.qt.get_children()}
@@ -62,5 +62,12 @@ cfg.known_abils = {}
 s.partysync = SimpleNamespace(quest_flags=lambda: {})
 pane.fill()
 check("nothing started: by alignment (Good → good quest)", "126" in pane.qt.get_children() and "127" not in pane.qt.get_children())
+# (Dan 12-25) For: ▾ — tick who the run is for
+pane._for_fill()
+names = pane._for_names()
+pane.for_vars[names[0]].set(True); pane._for_label()
+check(f"For: picker ticks and labels ({pane.for_btn.cget('text')})", pane._for_picked() == [names[0]] and names[0] in pane.for_btn.cget("text"))
+pane._for_clear()
+check("For: cleared = whoever needs it", pane._for_picked() == [] and "whoever" in pane.for_btn.cget("text"))
 root.destroy()
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

@@ -100,5 +100,26 @@ bd._line([("You are now following Miserable.", Style())])
 bd._recent_sent = [(time.time(), "secure passage to terra fuego")]
 bd._line([('Jorgan growls angrily, "Learn to count and don\'t waste my time!"', Style())])
 check(f"fare refused: the follower asks for that fare ({bdsent})", "/Miserable @mpsync toll 2000000" in bdsent)
+# (Dan 12-25: "toll money should go both ways — if your party has cash and you need cash you take from the party")
+tk, tksent = make("Tank")
+tk.state.party = {"Tank": {}, "Dimebag": {}, "Tommy": {}}
+tk.partysync.members = lambda: ["Dimebag", "Tommy"]
+tk.partysync.peers = {"Dimebag": {"me": {"cash": 1601300}}, "Tommy": {"me": {"cash": 0}}}
+tk.state.view = type("V", (), {"players": ["Dimebag", "Tommy"], "monsters": [], "items": [], "exits": set()})()
+tk.state.wealth = 0
+tk._line([("You do not have enough to cover the toll of 5 gold crowns.", Style())])
+check(f"leading and broke: the richest member is asked ({tksent})", "/Dimebag @mpsync toll 500 lead" in tksent)
+db, dbsent = make("Dimebag")
+db.state.party = {"Tank": {}, "Dimebag": {}}
+db.partysync.members = lambda: ["Tank"]
+db.partysync.peers = {"Tank": {"me": {"cash": 0}}}
+db.state.view = type("V", (), {"players": ["Tank"], "monsters": [], "items": [], "exits": set()})()
+db.state.wealth = 1601300
+db.state.coins = {}
+behind = []
+db.comeback.left_behind = lambda *a, **k: behind.append(a)
+db.partysync.command("Tank", "toll 500 lead")
+check(f"the member gives the leader gold ({[c for c in dbsent if c.startswith('give')]})", any(c.startswith("give") and "Tank" in c for c in dbsent))
+check("…and doesn't take the leader for a left-behind follower", not behind)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

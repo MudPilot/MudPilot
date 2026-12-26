@@ -1197,6 +1197,15 @@ class Automation:
                 # a follower short of the tolls gets gold first (0.8.227.6, Dan: PVE Evolution had none)
                 self.s.partysync.pay_tolls(toll)
                 cash = self.st.wealth
+            if toll and cash is not None and cash < toll and self.st.party and \
+                    self.s.partysync.ask_for_cash(toll - cash, "tolls"):
+                # (Dan 12-25: "toll money should go both ways — if your party has cash and you need cash you take from
+                #  the party". Tank led broke and stopped at the Silvermere toll.) A member's MudPilot gives it; the walk
+                #  starts once it's in (or after 20 s, as before: bank / not walking)
+                self._cash_wait = (mp, loop, toll, time.time() + 20)
+                self.walking = False
+                self.status = f"Getting gold for the tolls from the party ({toll - cash:,} copper short)"
+                return
             if toll and cash is not None and cash < toll:
                 nrm_ = self.no_route_msg
                 if self.s.trips.withdraw_for(mp, loop, toll - cash):
@@ -4757,6 +4766,14 @@ class Automation:
             self._rest_skip_fight = True       # a ⏩ under the rest lines lasts until this fight's over (should_rest)
         if not self.s.telnet.connected or self.paused:
             return
+        cw = getattr(self, "_cash_wait", None)
+        if cw is not None and not self.walking:
+            # (the party's giving us toll money: walk once it's in, or after 20 s the usual way — bank / not walking)
+            if (st.wealth or 0) >= cw[2] or time.time() > cw[3]:
+                self._cash_wait = None
+                self.s.partysync._cash_asked = time.time() if (st.wealth or 0) < cw[2] else 0
+                self.start_path(cw[0], cw[1])
+                return
         if not getattr(self, "_myst_hint_said", False):
             try:
                 self.mystic_melee_hint()   # (12-17) costs a flag read once it has been said
@@ -5631,17 +5648,17 @@ class Automation:
                                              (getattr(cfg, "banks_safe", True) and st.room in self._bank_rooms())):
             # a safe room (town, quest NPCs): only fight back what's already on you
             return [(sh, self._npc_twin(rec) or rec) for sh, rec in st.view.monsters
-                    if self._attacked_me(sh) and not self._quest_npc(rec)]
+                    if (self._attacked_me(sh) and not self._quest_npc(rec)) or self._is_hunted(rec)]
         bp_ = getattr(self, "_boss_passing", None)
         passing_ = {b_.get("num") for b_ in (bp_[1] or [])} \
             if bp_ and self.walking and time.time() - bp_[2] < 60 else set()
         for shown, rec in st.view.monsters:
             rec = self._npc_twin(rec) or rec     # the NPC alone that's swinging at us is its hostile twin
+            if self._is_hunted(rec):
+                out.append((shown, rec))   # (before the quest-NPC skip: a quest that needs it dead — 12-25 Kai Master)
+                continue
             if self._quest_npc(rec):
                 continue          # the friendly Enigma Lord: one hit and he's gone (board_fixes.QUEST_NPCS)
-            if self._is_hunted(rec):
-                out.append((shown, rec))
-                continue
             if rec and passing_ and rec.get("num") in passing_ and not self._attacked_me(shown):
                 continue          # a boss we're timing our way past (livewalk_A 11-29): leave it be unless it starts it
             base = (rec["name"] if rec else shown).lower()
@@ -6417,6 +6434,8 @@ class Automation:
         lu = getattr(self, "_lure", None)
         if lu is None:
             n = int(getattr(cfg, "lure_above", 0) or 0)
+            if st.party and len(st.party) > 1:
+                n = int(getattr(cfg, "lure_above_party", 0) or 0)     # (its own number in a party — Dan 12-25)
             if n <= 0 or len(mobs) <= n or not cfg.auto_combat or not self.walking or not self.path:
                 return False
             if st.party and len(st.party) > 1 and not self.x.leading():
@@ -6837,6 +6856,8 @@ class Automation:
         mob = mobs[0]
         tgt = self.target_word(mob)
         rec = mob[1]
+        if self._req_hit_fight(mob, rec, tgt):
+            return                                  # (only a certain weapon hurts it: melee with that — Dan 12-25)
         # dangerous fight: curse first (e.g. mystic mist), then the hardest-hitting spells
         risky = self.fight_is_dangerous(mobs)
         sb_ = self.s.spellbook
@@ -9623,6 +9644,73 @@ class Automation:
         g = self._gear_named(name)
         return int((g.get("abils") or {}).get(28, 0) or 0) if g else None
 
+    # ── monsters only a certain weapon hurts (MME 'ReqToHit', abil 158 — Dan 12-25: "dao lord needs melee with a red iron
+    #    weapon … spectral knight, must attack it with enchanted dagger, tommy can't kick or punch it … gulgulthra,
+    #    regular melee whether its priest or mystic or warrior. This should be default across the board") ──
+    MA_ATTACK_RE = re.compile(r"^\s*(?:pu|pun|punc|punch|ki|kic|kick|ju|jum|jump|jumpk\w*|jk|fist)\b", re.I)
+
+    @staticmethod
+    def _req_hit(rec) -> int:
+        n = int((((rec or {}).get("abils") or {}).get(158, 0)) or 0)
+        return n if 0 < n < 999 else 0          # (999: portals / the Spacelord — nothing hits them)
+
+    def _req_hit_weapon(self, n):
+        """A carried weapon with the same ReqToHit (red iron = 1, the Spirit Dagger of Goijar = 2, the enchanted
+        dagger = 3)."""
+        from .itemspells import _carried
+        for it in _carried(self.st.carrying or ""):
+            g = self._gear_named(it)
+            if g and int(g.get("ItemType") or -1) == 1 and int(((g.get("abils") or {}).get(158, 0)) or 0) == n:
+                return re.sub(r"\s*\([^)]*\)\s*$", "", it).strip()
+        return None
+
+    def _req_hit_fight(self, mob, rec, tgt) -> bool:
+        """The monster first in line needs a ReqToHit weapon: no spells at it — wield the matching weapon if carried
+        and swing it with a plain attack (not a kick or a punch); none carried = your regular melee. True = handled."""
+        n = self._req_hit(rec)
+        if not n or getattr(self.s.world, "paradigm", False):
+            return False                        # (stock boards — Dan: "on a stock board (not paradigm)")
+        st, cfg = self.st, self.cfg
+        nm = (rec.get("name") or mob[0])
+        wpn = self._req_hit_weapon(n)
+        cur = self._wielded_now()
+        if wpn and (cur or "").lower() != wpn.lower():
+            if self.ready("reqhit_eq", 5):
+                if not getattr(self, "_wpn_swap_back", None) and cur:
+                    self._wpn_swap_back = cfg.main_weapon or cur
+                self.log(f"Only a weapon like the {wpn} hurts the {nm} — wielding it")
+                self.send(f"eq {wpn}")
+                self.send("i")
+                self._melee_on = False
+                self._attack_sent_at = 0
+            self.status = f"Wielding {wpn} for the {nm}"
+            return True
+        if self.ready(f"reqhit_note_{n}", 120):
+            self.log(f"{nm}: melee only" + (f" with the {wpn}" if wpn else
+                                            " (no weapon for it carried — regular melee)") + ", no spells")
+        # (Dan 12-25: "backstab is ok, it just needs to be struck with the weapon. So spells and punch/kick/jumpkick
+        #  dont work. bash a or smash are all acceptable") — your attack, unless it's a martial-arts one
+        atk = cfg.attack_cmd.format(target=tgt)
+        if wpn and not st.in_combat and not cfg.backstab_weapon:
+            atk = self._opening_attack(atk, tgt, 1)     # (a backstab opener's fine — not with a separate bs blade)
+        if wpn and self.MA_ATTACK_RE.match(atk):
+            atk = f"a {tgt}"
+        mt = (getattr(self, "_melee_target", None) or "").lower()
+        if st.in_combat and self._melee_on and mt == nm.lower():
+            self.status = f"Fighting {mob[0]}"
+            return True
+        if not st.in_combat and time.time() - getattr(self, "_attack_sent_at", 0) < 3.5:
+            return True                             # (waiting for *Combat Engaged*)
+        if self.ready("attack", 2.0):
+            self.status = f"Attacking {mob[0]}" + (f" with the {wpn}" if wpn else "")
+            self._attack_sent_at = time.time()
+            self._melee_target = nm
+            self.send(atk)
+            self._attack_cmd = (atk, time.time())
+            self._al_answered = {}
+            self._melee_on = True
+        return True
+
     def _needs_better_weapon(self, rec) -> bool:
         """MME says the monster needs a weapon more magical than the one in hand (hit-magic, abil 28)."""
         if not getattr(self.cfg, "auto_weapon_swap", True) or not rec:
@@ -9771,6 +9859,9 @@ class Automation:
             nm = ((rec or {}).get("name") or sh).lower()
             if (nm, back.lower()) in failed or int((((rec or {}).get("abils") or {}).get(28, 0)) or 0) > bm:
                 return                                  # still one here only the swapped weapon can hurt
+            rh_ = self._req_hit(rec)
+            if rh_ and int((((self._gear_named(back) or {}).get("abils") or {}).get(158, 0)) or 0) != rh_:
+                return                                  # (a ReqToHit monster still here: keep its weapon)
         self._wpn_swap_back = None
         self.log(f"Fight over — back to {back}")
         self.send(f"eq {back}")

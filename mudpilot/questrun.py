@@ -34,7 +34,10 @@ SKILL_TRIES = 50       # a step that rolls a stat ('peruse red book' vs intellec
 TRIES = 3              # a step that doesn't move anyone's flag this many times: stop
 CHECK_SECS = 14.0      # after a step: this long for the flags to come back
 SETTLE_SECS = 2.5      # out of combat this long after arriving before the step
-KILL_WAIT = 600.0      # a kill step whose monster isn't here: wait this long for it
+KILL_WAIT = 600.0      # (unused since 12-25: a monster that isn't home is waited for with no time limit)
+AWAY_GRACE = 8.0       # at a kill-for monster's room and it isn't there: this long, then on to the other kills
+LOOP_STAY = 60.0       # the last one left that isn't home: wait in its room this long…
+LOOP_OUT = 10.0        # …then step next door this long and back, until it's home (Dan 12-25: no time limit)
 LOOK_EVERY = 30.0      # …looking this often
 STALL_SECS = 60.0      # not walking, not planning, not there: the Go to failed
 START_GRACE = 12.0
@@ -72,7 +75,33 @@ class QuestRun:
         r = self.run
         party = (r.get("party") if r else True) if party is None else party
         me = self.s.settings.my_name or "me"
+        only_ = r.get("only") if r else None
+        if only_ is not None:
+            # (Quest guide → For: — Dan 12-25: "ideally I just select which members in the party we're questing for")
+            # the names you picked, as you picked them — no alignment guessing
+            out = {me: self._mine(ab)} if me.lower() in only_ else {}
+            try:
+                q = {k.lower(): v for k, v in self.s.partysync.quest_flags().items()}
+            except Exception:
+                q = {}
+            for n in self.members() if party else []:
+                if n.lower() in only_:
+                    v = (q.get(n.lower()) or {}).get(str(ab))
+                    out[n] = int(v) if v is not None else None
+            return out
         out = {me: self._mine(ab)}
+        if party and self.members() and self._other_align(ab, {str(k): v for k, v in self._my_align_flags().items()}):
+            out = {}                                # (on another alignment quest: you can only do one — Dan 12-25)
+        if party and self.members():
+            # (Dan 12-25: "it needs to work no matter who needs it" — a leader on another side (neutral leading the good
+            #  quest) leads without being counted: its own flag isn't "needs every step from the start")
+            try:
+                from .questnames import for_alignment
+                al = getattr(self.s.state, "alignment", "") or ""
+                if al and not for_alignment(self.s.world, ab, al):
+                    out = {}
+            except Exception:
+                pass
         if party:
             try:
                 q = {k.lower(): v for k, v in self.s.partysync.quest_flags().items()}
@@ -87,8 +116,41 @@ class QuestRun:
                         continue                    # (an evil member can't do the neutral quest — they just come along)
                 except Exception:
                     pass
+                if self._other_align(ab, q.get(n.lower()) or {}):
+                    continue                        # (Dan 12-25: Miserable reads Good but he's on the neutral quest —
+                    #                                  you can only do one alignment quest: he just comes along)
                 v = (q.get(n.lower()) or {}).get(str(ab))
                 out[n] = int(v) if v is not None else None
+        return out
+
+    @staticmethod
+    def _align_flags() -> dict:
+        """{flag: side} for the good / neutral / evil quests."""
+        from .questnames import KNOWN, ALIGN_QUEST
+        return {int(ab): ALIGN_QUEST[nm] for ab, (nm, _t) in KNOWN.items() if nm in ALIGN_QUEST}
+
+    def _other_align(self, ab, fl: dict) -> bool:
+        """fl ({'127': 9, …}) has started another alignment quest than ab and not ab itself."""
+        af = self._align_flags()
+        if int(ab) not in af:
+            return False
+        def val(k):
+            try:
+                return int(fl.get(str(k)) or 0)
+            except (TypeError, ValueError):
+                return 0
+        if val(ab) > 0:
+            return False
+        return any(val(k) > 0 for k, sd in af.items() if k != int(ab) and sd != af[int(ab)])
+
+    def _my_align_flags(self) -> dict:
+        st, cfg = self.s.state, self.s.settings
+        out = {}
+        for ab in self._align_flags():
+            cur = st.abil_rows.get(("granted", ab)) or st.abil_rows.get(("total", ab))
+            v = cur[0] if cur else (getattr(cfg, "known_abils", None) or {}).get(str(ab))
+            if v is not None:
+                out[ab] = v
         return out
 
     # ------------------------------------------------------------ steps
@@ -141,8 +203,10 @@ class QuestRun:
         return st_, who
 
     # ------------------------------------------------------------ start / stop
-    def start(self, ab, party=True, stop_before=None) -> str:
-        """stop_before: (from, to) of a step not to do — the run stops when that's the next one."""
+    def start(self, ab, party=True, stop_before=None, only=None) -> str:
+        """stop_before: (from, to) of a step not to do — the run stops when that's the next one. only: the names the
+        run is for (Quest guide → For: — Dan 12-25 "ideally I just select which members in the party we're questing
+        for"); everyone else in the party comes along as support. None = whoever needs it."""
         s = self.s
         if self.run:
             return "a quest run is already going"
@@ -161,12 +225,23 @@ class QuestRun:
                 s.log(f"Quest run: {aw.lstrip('⚠ ')} — the party members it fits still get their steps")
         except Exception:
             pass
+        me = s.settings.my_name or "me"
+        only_ = {n.lower() for n in only} if only else None
+        if only_ is not None:
+            party = bool(only_ - {me.lower()}) and bool(self.members())
         party = bool(party and self.members())
         self.run = {"ab": int(ab), "party": party, "phase": "check", "t": time.time(), "tries": {}, "step": None,
-                    "who": [], "asked": 0.0, "before": None, "stop_before": tuple(stop_before) if stop_before else None}
+                    "who": [], "asked": 0.0, "before": None, "stop_before": tuple(stop_before) if stop_before else None,
+                    "only": only_}
         name = self.qname(ab)
-        s.log(f"Quest run: {name}" + (f" for the party ({', '.join([s.settings.my_name or 'me'] + self.members())})"
-                                      if party else " (just you)"))
+        if only_ is not None:
+            fr = [n for n in [me] + self.members() if n.lower() in only_]
+            sup = [n for n in self.members() if n.lower() not in only_] if party or self.members() else []
+            s.log(f"Quest run: {name} for {', '.join(fr) or 'nobody'}"
+                  + (f" — {', '.join(sup)} along as support" if sup else ""))
+        else:
+            s.log(f"Quest run: {name}" + (f" for the party ({', '.join([me] + self.members())})"
+                                          if party else " (just you)"))
         self._read_flags()
         self._changed()
         return ""
@@ -209,7 +284,8 @@ class QuestRun:
         st_ = r.get("step")
         what = {"check": "checking flags", "items": "getting what the step needs", "go": "going to the step",
                 "walking": "walking to the step", "settle": "at the step", "do": "doing the step",
-                "kill": "waiting for the kill", "verify": "checking it worked"}.get(r["phase"], r["phase"])
+                "kill": "waiting for the kill", "verify": "checking it worked",
+                "killfor": "at the monster for the step's item", "killout": "next door, waiting for the monster to be home"}.get(r["phase"], r["phase"])
         return f"Quest run {self.qname(r['ab'])}: {what}" + (f" — {st_['how']}" if st_ else "")
 
     def _changed(self):
@@ -235,6 +311,32 @@ class QuestRun:
                 pass
 
     # ------------------------------------------------------------ per tick
+    def _hunt_sync(self):
+        """A monster the quest needs dead (the Kai Master for the Storm Spirit): fought whatever MME says — not hostile,
+        0 exp, never attacks — by us and by every MudPilot in the party ('@mpsync qkill <num>' / 'qkill off'), so it
+        isn't left standing there (Dan, 12-25: "everybody should attack it if its a quest flag")."""
+        r, b, w = self.run, self.s.bot, self.s.world
+        want = None
+        if r and r.get("kill_for") and (r.get("phase") in ("killfor", "killout") or
+                                        (r.get("phase") == "walking" and r.get("back") in ("killfor", "killout"))):
+            want = (w.monsters or {}).get(self._death().get(r["kill_for"]))
+        cur = getattr(self, "_hunting", None)
+        if want is not None:
+            if b.hunt_target is None or b.hunt_target is cur:
+                b.hunt_target = want
+            if cur is not want:
+                self._hunting = want
+                for n in self.members() if r.get("party") else []:
+                    self.s.send(f"/{n} @mpsync qkill {want.get('num')}", from_bot=True)
+                self._hunt_told = self.members() if r.get("party") else []
+        elif cur is not None:
+            if b.hunt_target is cur:
+                b.hunt_target = None
+            self._hunting = None
+            for n in getattr(self, "_hunt_told", None) or []:
+                self.s.send(f"/{n} @mpsync qkill off", from_bot=True)
+            self._hunt_told = []
+
     def _tell_party(self):
         """The party's MudPilots show this run in their tracker panel: '@mpsync quest <flag> <from> <to>' when the
         step changes, 'quest off' when the run's over."""
@@ -260,6 +362,10 @@ class QuestRun:
     def tick(self):
         try:
             self._tell_party()
+        except Exception:
+            pass
+        try:
+            self._hunt_sync()
         except Exception:
             pass
         r = self.run
@@ -316,7 +422,7 @@ class QuestRun:
             if "gap" in step:
                 return self._fail(f"MME has no step for {self.qname(ab)} at {step['gap']} ({', '.join(who)}) — "
                                   f"do this part by hand, then Run it again")
-            r.update(step=step, who=who, phase="items", t=now, have={}, have_asked=0.0)
+            r.update(step=step, who=who, phase="items", t=now, have={}, have_asked=0.0, fetch_n=0, fetched=False)
             s.log(f"Quest run: next step {step['from']} → {step['to']}: {step['how']}"
                   + (f" (for {', '.join(who)})" if r["party"] else ""))
             self._changed()
@@ -339,7 +445,8 @@ class QuestRun:
                 if todo:
                     num, member = todo
                     if num in self._death():
-                        return self._kill_for(r, step, num, now)   # (everyone in the room gets one as it dies)
+                        ks = [num] + [i for i in items if i in self._death() and i not in have and i != num]
+                        return self._kill_for(r, step, self._pick_kill(r, ks), now)   # (everyone in the room gets one)
                     if num in have:
                         return
                     # nobody spare: one for everyone short, in one go (12-24, Dan's sunstone wristband run with four:
@@ -352,16 +459,26 @@ class QuestRun:
             missing = [i for i in items if i not in have]
             kill_ = [i for i in missing if i in self._death()]
             if kill_:
-                return self._kill_for(r, step, kill_[0], now)
+                return self._kill_for(r, step, self._pick_kill(r, kill_), now)
             npc_ = [i for i in missing if (getattr(s.world, "npc_gives", None) or {}).get(i)]
             if npc_ and not r.get("fetched"):
                 r["fetched"] = True                 # (Tolgard's heavy box: you ask for it yourself)
                 return self._fetch_for_all(r, step, npc_[0], now)
+            if missing and r.get("fetched") and r.get("fetch_n", 0) < 3 and \
+                    now - r.get("fetched_t", 0) > 20 and not b.errands.active:
+                # (Dan 12-25: Tank stopped at a toll on the way to the gleaming shard; Rego went on to the forge and the
+                #  item detour was gone — at the forge without it. Still missing after the fetch walk: fetch again)
+                s.log(f"Quest run: still no {', '.join(s.world.item_name(i) for i in missing)} — getting it again")
+                r["fetched"] = False
             if missing and not r.get("fetched"):
                 from types import SimpleNamespace
+                r["fetch_n"] = r.get("fetch_n", 0) + 1
+                r["fetched_t"] = now
                 where = step["where"]
                 mp = SimpleNamespace(title=f"Go to {where[0]}/{where[1]}", steps=[])
                 b._goto_target = where
+                # (members' own copies are sorted out above by _members_items — '@have', hand over, or one each;
+                #  this is only the leader's own: Dan 12-25, Tommy already had his gleaming shard)
                 ok, why = b.errands.plan(mp, False, missing)
                 r["fetched"] = True
                 if not ok:
@@ -414,7 +531,10 @@ class QuestRun:
                     r.update(phase="brbinvite", t=now, inv_t=0.0, inv_n=0, told=False)
                     return
                 if back_ == "killfor":
-                    r.update(phase="killfor", t=now, looked=now, fought=False)
+                    r.update(phase="killfor", t=now, looked=now, fought=False, seen=False)
+                    return
+                if back_ == "killout":
+                    r.update(phase="killout", t=now)
                     return
                 if back_ == "npcask":
                     r.update(phase="npcask", t=now, npc_i=-1, npc_t=0.0)
@@ -496,6 +616,12 @@ class QuestRun:
             return self._brb_invite_tick(r, now)
         if ph == "killfor":
             return self._killfor_tick(r, now)
+        if ph == "killout":
+            if now - r["t"] >= LOOP_OUT and not b.walking and not st.in_combat:
+                at = r.get("kill_at")
+                r.update(phase="walking", t=now, target=at, idle=None, back="killfor")
+                b.goto_bg(at)
+            return
         if ph == "kill":
             name = self._kill_name(step)
             here = [m for m, _r in (st.view.monsters if st.view else [])] if st.view else []
@@ -627,10 +753,36 @@ class QuestRun:
             return (0 if nm in KILL_FIRST else 1, 0)
         return sorted(items, key=key)
 
+    def _pick_kill(self, r, kills):
+        """Which kill-for monster next: the first that isn't known to be away; all away → the one checked longest ago
+        (Dan 12-25: "if efreeti isn't home it goes and gets the rest of them then just loops efreeti's room")."""
+        away = r.get("away") or {}
+        ready = [i for i in kills if i not in away]
+        return ready[0] if ready else min(kills, key=lambda i: away.get(i, 0))
+
+    def _kills_left(self, r, but=None) -> list:
+        step = r.get("step") or {}
+        have = self.s.bot.held_items() or set()
+        return [i for i in (step.get("req") or {}).get("items") or []
+                if i in self._death() and i not in have and i != but]
+
     def _kill_for(self, r, step, num, now):
         """An item handed out as a monster dies (Kai Master → Storm Spirit): go to where it stands and kill it — the
-        whole party in the room, so each gets one."""
+        whole party there; one per kill, so again for anyone still short."""
         s, b, w = self.s, self.s.bot, self.s.world
+        st = s.state
+        # (Dan 12-25: killed by hand, the Kai Master *hands* you the Storm Spirit — no "You picked up" line, so the
+        #  inventory from before the kill said it wasn't there and the run walked all the way back to kill it again.
+        #  Before any trip to kill for an item: a fresh 'i', read after the last kill)
+        if r.get("inv_for") != num:
+            r.update(inv_for=num, inv_for_t=now)
+            s.send("i", from_bot=True)
+            return
+        if (getattr(st, "inv_at", 0) or 0) < r.get("inv_for_t", 0) and now - r.get("inv_for_t", 0) < 8:
+            return                                      # (waiting for the answer)
+        if num in (b.held_items() or set()) and not r.get("party"):
+            r.pop("inv_for", None)
+            return                                      # (it was there after all — the items phase carries on)
         m = (w.monsters or {}).get(self._death()[num]) or {}
         rooms = list(m.get("spawn_rooms") or [])
         if not rooms:
@@ -643,15 +795,18 @@ class QuestRun:
             return self._fail(f"'{step['how']}' needs the {name} ({m.get('name') or 'a monster'} drops it as it "
                               f"dies) — MME doesn't say where it stands")
         tries = r.setdefault("kill_tries", {})
-        tries[num] = tries.get(num, 0) + 1
-        if tries[num] > TRIES:
-            return self._fail(f"killed the {m.get('name')} {TRIES} times and still no {name}")
+        # (Dan 12-25: "the shard will need to be multiple kills unless there's already some been accumulated" — one
+        #  per kill: after each, everyone's asked again ('@have') and it's killed again for whoever's still short)
+        cap = TRIES + len(r.get("who") or [])
+        if tries.get(num, 0) >= cap:
+            return self._fail(f"killed the {m.get('name')} {cap} times and still no {name} for everyone")
         at = tuple(rooms[0])
-        r.update(kill_for=num, kill_mon=(m.get("name") or "").lower())
+        r.update(kill_for=num, kill_mon=(m.get("name") or "").lower(), kill_at=at)
         s.log(f"Quest run: the {name} comes from the {m.get('name')} as it dies — going to kill it at "
-              f"{at[0]}/{at[1]}" + (" (the whole party in the room, so each gets one)" if r["party"] else ""))
+              f"{at[0]}/{at[1]}" + (f" (one per kill — again until {', '.join(r.get('who') or [])} each have one)"
+                 if r["party"] and len(r.get("who") or []) > 1 else ""))
         if s.state.room and tuple(s.state.room) == at:
-            r.update(phase="killfor", t=now, looked=now, fought=False)
+            r.update(phase="killfor", t=now, looked=now, fought=False, seen=False)
             return
         r.update(phase="walking", t=now, target=at, idle=None, back="killfor")
         b.goto_bg(at, done=lambda ok, r=r: ok or self.run is not r
@@ -663,9 +818,14 @@ class QuestRun:
         name, num = r.get("kill_mon") or "", r.get("kill_for")
         here = [m for m, _r in (st.view.monsters if st.view else [])] if st.view else []
         there = name and any(name in (m or "").lower() for m in here)
-        if st.in_combat or there:
+        if there:
+            r["seen"] = True
+        # (Dan 12-25: a salamander picked a fight in the empty efreeti room — that fight was taken for the efreeti's,
+        #  "the efreeti is dead", round and round. A fight counts only once the monster's been seen here)
+        if there or (st.in_combat and r.get("seen")):
             r["fought"] = True
             r["t"] = now
+            (r.get("away") or {}).pop(num, None)
             return                                  # (the bot's fight starts on its own)
         if r.get("fought"):
             if now - r["t"] < 3:
@@ -676,13 +836,34 @@ class QuestRun:
                 r["t"] = now
                 return
             r.pop("packed", None)
+            r.pop("inv_for", None)
+            kt = r.setdefault("kill_tries", {})
+            kt[num] = kt.get(num, 0) + 1
             s.log(f"Quest run: the {name} is dead — checking for the {s.world.item_name(num)}")
             r.update(phase="items", t=now, fetched=False, fetched_for=None, have_asked=0.0,
                      have={k: v for k, v in (r.get("have") or {}).items() if v and k[1] != num})
             return
-        if now - r["t"] > KILL_WAIT:
-            return self._fail(f"waited {int(KILL_WAIT // 60)} min and no {name or 'monster'} came")
-        b.status = f"Quest run: waiting for the {name} (for the {s.world.item_name(num)})"
+        # not home (Dan 12-25): the other kills first, then back; the last one left is waited for — in its room, a step
+        # next door and back — with no time limit (whoever's questing stops it if that's a problem)
+        others = self._kills_left(r, but=num)
+        if others and now - r["t"] > AWAY_GRACE:
+            r.setdefault("away", {})[num] = now
+            nxt = self._pick_kill(r, others)
+            nm2 = (((s.world.monsters or {}).get(self._death().get(nxt)) or {}).get("name") or "the next one")
+            s.log(f"Quest run: the {name} isn't home — getting the {s.world.item_name(nxt)} ({nm2}) first, "
+                  f"back for the {s.world.item_name(num)} after")
+            r.update(phase="items", t=now, fetched=False, fetched_for=None)
+            return
+        if not others and now - r["t"] > LOOP_STAY:
+            at = r.get("kill_at")
+            out = b.outside_of(at) if at else None
+            if out:
+                r.setdefault("away", {})[num] = now
+                r.update(phase="walking", t=now, target=tuple(out), idle=None, back="killout")
+                b.goto_bg(tuple(out))
+                return
+            r["t"] = now
+        b.status = f"Quest run: waiting for the {name} to be home (for the {s.world.item_name(num)}) — no time limit"
         if now - r.get("looked", 0) > LOOK_EVERY:
             r["looked"] = now
             s.send("l", from_bot=True)

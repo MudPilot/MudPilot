@@ -1349,6 +1349,9 @@ class App:
                   tip="More monsters here than this: MudPilot attacks one just after a round goes off and steps back "
                       "the way it came before the next round, fights whatever follows, then goes back in. It uses "
                       "your plain attack, not a backstab, so sneaking is broken and they follow."); r += 1
+        self._row(f, r, "…in a party, when mobs >", "lure_above_party", to=20, hint="0 = no luring in a party",
+                  tip="The same as above, while you're leading a party — its own number, so you can lure solo and "
+                      "not with the party (or the other way round)."); r += 1
         self._check(f, "defend_out_of_range", "Fight back if attacked outside that range").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1
         self._check(f, "danger_check", "Danger check: before a lair, rest up if what spawns there could hurt too much "

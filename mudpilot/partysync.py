@@ -330,11 +330,35 @@ class PartySync:
         party = {n.lower() for n in self.members()}
         return {n: p["me"] for n, p in self.peers.items() if p.get("me") and n.lower() in party}
 
+    def ask_for_cash(self, copper: int, why: str = "tolls") -> bool:
+        """I need money (tolls, a training fee…) and party members' MudPilots have it: ask the richest one here to give
+        it (Dan 12-25: "toll money should go both ways… this goes for training, for whatever"). True = asked."""
+        s = self.s
+        if not getattr(s.settings, "party_sync", True) or copper <= 0:
+            return False
+        if time.time() - getattr(self, "_cash_asked", 0) < 60:
+            return False                                 # (asked a minute ago and it didn't come: not again yet)
+        here = {n.lower() for n in (getattr(getattr(s.state, "view", None), "players", None) or [])}
+        party = {n.lower() for n in self.members()}
+        rich = sorted(((int((p.get("me") or {}).get("cash") or 0), n) for n, p in self.peers.items()
+                       if n.lower() in party and (not here or n.lower() in here)), reverse=True)
+        if not rich or rich[0][0] < copper + self.POCKET // 5:
+            return False
+        n = rich[0][1]
+        self._cash_asked = time.time()
+        s.log(f"Party sync: {copper:,} copper short for {why} — asking {n} for gold")
+        s.send(f"/{n} @mpsync toll {int(copper)} {'fee' if 'train' in why else 'lead'}", from_bot=True)
+        return True
+
     def tell_toll(self, copper: int):
         """I couldn't pay a toll following the leader: tell their MudPilot (once a minute at most)."""
         x = getattr(self.s.bot, "x", None)
         leader = getattr(x, "_following", None) or getattr(x, "_followed", None)
-        if not leader or leader.lower() not in {n.lower() for n in self.peers}:
+        if not leader:
+            # leading (or on my own in a party): the richest member gives it — Dan 12-25, "both ways"
+            self.ask_for_cash(copper, "a toll")
+            return
+        if leader.lower() not in {n.lower() for n in self.peers}:
             return
         if not self.s.bot.ready("mpsync_toll", 60):
             return
@@ -562,9 +586,10 @@ class PartySync:
             p["toll_need"], p["toll_t"] = int(m.group(0)) if m else 0, time.time()
             p.setdefault("me", {})["cash"] = 0
             self.s.log(f"Party sync: {sender} is short of their training fee — giving them gold" if " fee" in a else
+                       f"Party sync: {sender} is leading and short of toll money — giving them gold" if " lead" in a else
                        f"Party sync: {sender} can't pay a toll — giving them gold when we're together")
             self.pay_tolls()
-            if " fee" not in a:
+            if " fee" not in a and " lead" not in a:
                 try:
                     self.s.comeback.left_behind(sender, "couldn't pay a toll and didn't come through", in_party=True)
                 except Exception:
@@ -661,6 +686,22 @@ class PartySync:
             # release, and 'Not now' on the pop-up stops it
             if sender.lower() in {m.lower() for m in self.members()}:
                 self.s.updatesync.offer(a[6:].strip().split()[0] if a[6:].strip() else "", sender, "party")
+            return None
+        if a.startswith("qkill"):
+            # the leader's quest run needs this monster dead (the Kai Master on 3rd neutral): fight it whatever MME says
+            # about it — not hostile, 0 exp — until 'qkill off' (Dan, 12-25: "everybody should attack it")
+            b, w = self.s.bot, self.s.world
+            m = re.match(r"qkill\s+(\d+)", a)
+            mine = getattr(self, "_qkill", None)
+            if m and sender.lower() in {x.lower() for x in self.members()}:
+                rec = (w.monsters or {}).get(int(m.group(1)))
+                if rec and (b.hunt_target is None or b.hunt_target is mine):
+                    b.hunt_target = self._qkill = rec
+                    self.s.log(f"Party sync: {sender}'s quest needs the {rec.get('name')} dead — attacking it too")
+            elif mine is not None:
+                if b.hunt_target is mine:
+                    b.hunt_target = None
+                self._qkill = None
             return None
         if a.startswith("qwatch"):
             m = re.search(r"\d+", a)

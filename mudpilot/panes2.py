@@ -313,6 +313,13 @@ class QuestGuidePane(ttk.Frame):
         self.run_party = tk.BooleanVar(value=True)
         ttk.Button(top, text="▶ Run it", command=self._run).pack(side="left", padx=(10, 2))
         ttk.Checkbutton(top, text="Whole party", variable=self.run_party).pack(side="left", padx=4)
+        # (Dan 12-25: "ideally I just select which members in the party we're questing for") For: ▾ — tick who the run
+        # is for; everyone else in the party comes along as support. Nothing ticked = whoever needs it
+        self.for_vars: dict = {}
+        self.for_btn = ttk.Menubutton(top, text="For: whoever needs it ▾")
+        self.for_menu = tk.Menu(self.for_btn, tearoff=0, postcommand=self._for_fill)
+        self.for_btn["menu"] = self.for_menu
+        self.for_btn.pack(side="left", padx=4)
         ttk.Button(top, text="■ Stop", command=self._stop_run).pack(side="left", padx=2)
         self.run_lbl = ttk.Label(top, text="", style="Muted.TLabel")
         self.run_lbl.pack(side="left", padx=8)
@@ -337,6 +344,40 @@ class QuestGuidePane(ttk.Frame):
                   wraplength=900, justify="left").pack(anchor="w")
         self.fill()
         self._run_status()
+
+    def _for_names(self) -> list:
+        me = getattr(self.s.settings, "my_name", None) or "me"
+        try:
+            mem = list(self.s.questrun.members())
+        except Exception:
+            mem = []
+        return [me] + [n for n in mem if n.lower() != me.lower()]
+
+    def _for_fill(self):
+        m = self.for_menu
+        m.delete(0, "end")
+        names = self._for_names()
+        for n in list(self.for_vars):
+            if n not in names:
+                del self.for_vars[n]
+        m.add_command(label="Whoever needs it (clear the ticks)", command=self._for_clear)
+        m.add_separator()
+        for n in names:
+            v = self.for_vars.setdefault(n, tk.BooleanVar(value=False))
+            m.add_checkbutton(label=n, variable=v, command=self._for_label)
+
+    def _for_clear(self):
+        for v in self.for_vars.values():
+            v.set(False)
+        self._for_label()
+
+    def _for_picked(self) -> list:
+        names = self._for_names()
+        return [n for n in names if self.for_vars.get(n) is not None and self.for_vars[n].get()]
+
+    def _for_label(self):
+        p = self._for_picked()
+        self.for_btn.configure(text=("For: " + ", ".join(p) if p else "For: whoever needs it") + " ▾")
 
     def _sel_ab(self):
         sel = self.qt.selection()
@@ -395,7 +436,8 @@ class QuestGuidePane(ttk.Frame):
             ps = self._part_stop(ab, part)
             if ps and (not stop or ps[1] < stop[1]):
                 stop = ps                          # (the end of the part picked, unless you marked a stop before it)
-        why = qr.start(ab, party=self.run_party.get(), stop_before=stop)
+        picked = self._for_picked()
+        why = qr.start(ab, party=self.run_party.get() or bool(picked), stop_before=stop, only=picked or None)
         self.run_lbl.configure(text=why or "running…")
         if why:
             return

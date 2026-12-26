@@ -427,6 +427,7 @@ class Settings:
     # 12-24 (Dan): more than this many here → lure: engage one just after a round goes off and step back out before
     # the next, fight what follows in the room behind, go back in. 0 = off
     lure_above: int = 0
+    lure_above_party: int = 0           # (12-25, Dan) the same, in a party — its own number; 0 = no luring in a party
     # the tracker panel right of the game text (12-24, Dan): boss hunt lairs + quest steps. Collapsed = a small button
     side_panel_open: bool = True
     side_panel_width: int = 260

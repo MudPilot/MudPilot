@@ -56,6 +56,17 @@ for i in range(2):
     s.state.candidates = [B]
     b._lure_tick(three, False)
 check("nothing followed twice: that room fought as usual", b._lure_tick(three, False) is False and b._lure is None)
+# (Dan 12-25) its own number in a party: 2 solo, 6 in a party
+b._lure_off = {}; b._lure = None; b._lure_none = 0
+s.state.candidates, s.state.history = [B], [A, B]; b._room_at = (B, time.time())
+s.state.party = {"Tester": {}, "Tommy": {}}
+b.x.leading = lambda: True
+st.lure_above, st.lure_above_party = 2, 6
+check("party, three here (party number 6): no lure", b._lure_tick(three, False) is False and b._lure is None)
+check("party, seven here: lures", b._lure_tick(three * 3, False) is True and b._lure is not None)
+b._lure = None; st.lure_above_party = 0
+check("party number 0: no luring in a party", b._lure_tick(three * 3, False) is False and b._lure is None)
+s.state.party = {}
 st.lure_above = 0
 b._lure_off = {}
 check("lure off: nothing", b._lure_tick(three, False) is False)

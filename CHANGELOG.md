@@ -2,6 +2,29 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.319
+**New**
+- Quest guide: "For: ▾" next to ▶ Run it. Tick who the run is for; everyone else in the party comes along to help.
+- Settings → Combat: luring has its own number for when you're in a party ("…in a party, when mobs >"; 0 = no luring
+  in a party).
+- Party: a leader short of toll money (or a training fee) gets it from a party member's MudPilot, as followers already
+  did.
+- Fights (stock boards): monsters only a certain weapon can hurt (Dao Lord, spectral knight, Gulgulthra…) get melee
+  only, with that weapon wielded if you carry it. Your usual attack, never a spell, punch or kick; bash, smash and
+  backstab are fine.
+
+**Fixes**
+- Quests: a monster the quest needs dead (like the Kai Master) is attacked by you and every MudPilot in the party, even
+  when it's peaceful and worth no exp.
+- Quests: a party run works for whoever in the party needs the quest. Members on another alignment quest or already
+  done just come along; the one furthest behind goes first, then everyone together.
+- Quests: a boss that isn't home is skipped while the run gets the other pieces, then waited for (its room and the
+  room next door, back and forth) until it's back, with no time limit. Stop ends it.
+- Quests: an item a monster drops one per kill is killed for again until everyone the run is for has one.
+- Quests: the run checks your inventory before going to kill for an item, so one you already got isn't fetched again;
+  an item that didn't come back with you (a stop on the way) is fetched again.
+- Quests: another monster's fight in a boss's room is no longer taken for the boss dying.
+
 ## 0.8.318
 **Fixes**
 - Settings → BBS: logon steps past the six boxes move up when you clear a box, so you can see, edit and delete them
