@@ -3609,6 +3609,8 @@ class App:
                   hint="gold (never more; dearer ones are only mentioned)")
         self._check(rt, "hazard_wear", "Put one you carry on just for those rooms (swamp boots in the swamp), and what "
                     "you had on back after").grid(row=47, column=0, columnspan=3, sticky="w")
+        self._check(rt, "hazard_party", "Leading a party: get one for everyone who hasn't got one (swamp boots before "
+                    "the swamp) — same price cap").grid(row=48, column=0, columnspan=3, sticky="w")
         self._row(rt, 25, "My alignment", "char_alignment", kind="entry", width=10,
                   hint="for 'Alignment: Saint to Seedy' exits — blank = from the who list")
         ttk.Label(rt, text="Class, race and ability gates use your stat screen; when you lead, a class gate has to let "

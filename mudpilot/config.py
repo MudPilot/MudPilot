@@ -515,6 +515,7 @@ class Settings:
     route_token_min_save: int = 40       # …only when it saves at least this many rooms of walking
     route_token_dest: dict = field(default_factory=dict)  # token name (lower) → "map/room" where it lands (beats MME's)
     hazard_counters: bool = False        # 0.8.201: buy a cheap item that stops a route's room damage (cold, magma…)
+    hazard_party: bool = True            # (Dan 12-25) leading a party: swamp boots (etc.) for everyone short of one
     hazard_counter_cap: int = 300        # …never one costing more than this many gold
     gear_modes_on: bool = False          # swap gear by itself (Loot tab → Gear modes)
     gear_modes: dict = field(default_factory=dict)       # mode → {slot: item}

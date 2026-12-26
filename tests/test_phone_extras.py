@@ -119,5 +119,18 @@ check("kept on disk across a restart", [x[1] for x in notify.Notifier._load_hist
 s.notify.history[0][0] = time.time() - 30 * 3600
 check("older than 24 h: not shown", [x[1] for x in w.snapshot()["alerts"]] == ["death"])
 
+
+# ---- Hunt button (Dan 12-25: "hit a hunt button and see the hunt list or modify it")
+check("the page has a Hunt button", 'id="bhunt"' in webpage.HTML)
+mon = s.world.monster_names.get("lady of the dark") or next(iter(s.world.monsters.values()))
+s.bosses.track(mon)
+bl = w.boss_list()
+check(f"the hunt list has the tracked boss ({[x['n'] for x in bl][:3]})", any(x["num"] == mon["num"] for x in bl))
+r = act("hunt", str(mon["num"]))
+check(f"tap: Hunt on ({r})", r["ok"] and s.bosses.data[str(mon["num"])].get("hunt"))
+r = act("hunt", str(mon["num"]))
+check(f"tap again: off ({r})", r["ok"] and not s.bosses.data[str(mon["num"])].get("hunt"))
+check("a search lists monsters to add", any(x["n"].lower().startswith("lady of the dark") for x in w.boss_list("lady of")))
+check("unknown monster refused", not act("hunt", "abc")["ok"])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

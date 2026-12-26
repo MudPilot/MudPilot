@@ -746,6 +746,48 @@ class WebRemote:
             bot.start_path(p, loop=True)
         return f"looping {p.title or p.start_label}"
 
+    def _boss(self, v):
+        try:
+            return self.s.world.monsters.get(int(v))
+        except (TypeError, ValueError):
+            return None
+
+    def _a_hunt(self, v):
+        """Tick / untick Hunt on a boss (the Bosses tab's Hunt box)."""
+        mon = self._boss(v)
+        if not mon:
+            return False, "no such monster"
+        r = self.s.bosses.rec(mon)
+        r["hunt"] = not r.get("hunt")
+        self.s.bosses.save()
+        self._say(f"Hunt {mon['name']} {'on' if r['hunt'] else 'off'}")
+        try:
+            if self.app:
+                self.app.refresh_bosses()
+        except Exception:
+            pass
+        return f"{mon['name']}: hunt {'on' if r['hunt'] else 'off'}"
+
+    def _a_huntnow(self, v):
+        """Go after it now (the Bosses tab's Hunt now), its route planned off the window's thread."""
+        mon = self._boss(v)
+        if not mon:
+            return False, "no such monster"
+        s = self.s
+        if s.bosshunt.active:
+            return False, f"already hunting {s.bosshunt.active['name']}"
+        self._say(f"Hunt now: {mon['name']}")
+        if getattr(s.settings, "hands_off", False):
+            if self.app:
+                self.app._var("hands_off").set(False)
+            s.hands_on("Hunt now from the phone")
+        s.bot.user_walk()
+        from . import bgplan
+        bgplan.plan(s, lambda _a: s.bosshunt.hunt_now(mon),
+                    lambda res, err: s.log("Boss hunt: " + (res if err is None else f"couldn't plan it ({err})")),
+                    after=getattr(s, "tk_after", None))
+        return f"hunting {mon['name']} — working out the route"
+
     def _a_combat(self, v):
         v = (v or "").lower()
         if v not in ("fight", "sneak", "run"):
@@ -928,7 +970,29 @@ class WebRemote:
                        key=str.lower)
         if q:
             loops = [l for l in loops if q in l.lower()]
-        return {"rooms": rooms[:150], "loops": loops[:150]}
+        return {"rooms": rooms[:150], "loops": loops[:150], "bosses": self.boss_list(q)}
+
+    def boss_list(self, q: str = "") -> list:
+        """The Bosses tab for the phone (Dan 12-25: "hit a hunt button and see the hunt list or modify it"): the
+        tracked bosses (Hunt ones first) with their timers; a search also lists monsters to add."""
+        b = self.s.bosses
+        q = (q or "").strip().lower()
+        out, seen = [], set()
+        mons = [m for m in b.tracked() if not q or q in m["name"].lower()]
+        mons.sort(key=lambda m: (not (b.data.get(str(m["num"])) or {}).get("hunt"), m["name"].lower()))
+        if q and len(q) >= 3:
+            mons += [m for m in b.search(q, limit=20)]
+        for m in mons:
+            if m["num"] in seen:
+                continue
+            seen.add(m["num"])
+            r = b.data.get(str(m["num"])) or {}
+            try:
+                txt = b.status(m["num"])[0]
+            except Exception:
+                txt = ""
+            out.append({"num": m["num"], "n": m["name"], "st": txt, "hunt": bool(r.get("hunt"))})
+        return out[:60]
 
     def on_main(self, fn, timeout=MAIN_WAIT):
         """Run fn on the window's thread (Session.poll drains _bg) and wait for its answer."""
@@ -1176,7 +1240,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, self.remote.chat(since if since == since else 0.0))
         if u.path == "/api/places":
             if not self.remote.control_on():
-                return self._json(200, {"rooms": [], "loops": [], "error": self.remote.control_why()})
+                return self._json(200, {"rooms": [], "loops": [], "bosses": [], "error": self.remote.control_why()})
             q = (parse_qs(u.query).get("q") or [""])[0][:60]
             return self._json(200, self.remote.on_main(lambda: self.remote.places(q)) or {})
         return self._json(404, {"error": "no such thing"})

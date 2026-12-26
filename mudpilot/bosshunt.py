@@ -588,6 +588,24 @@ class BossHunt:
             return
         b.start_path(mp, loop=loop, checked=True)
 
+    def user_cancel(self, why):
+        """You picked a loop or path while a hunt was on (Dan, 12-25, Omni: Hunt now giant two-headed troll from its own
+        room, Loop 8 s later — the loop's walking read as 'still on the way there' and the hunt never ended: 'already
+        hunting' 90 min on). The hunt stands down; a boss with no clock yet gets its next look booked a respawn on,
+        so it's still looked for."""
+        a, self.active = self.active, None
+        if not a:
+            return
+        s = self.s
+        s.bot._boss_ok = None
+        s.log(f"Boss hunt: {a['name']} — cancelled ({why})")
+        self.note(a["num"], f"cancelled ({why})", a["t"])
+        rec = s.bosses.data.get(str(a["num"]))
+        mon = s.world.monsters.get(int(a["num"]))
+        if rec is not None and mon and rec.get("hunt") and not rec.get("dead_since") and \
+                (rec.get("check_at") or 0) <= time.time():
+            self._book_check(mon, rec)
+
     def note(self, num, result, started=None):
         """What the last hunt for this boss did, for the Bosses tab's Last hunt column (Dan, 2026-12-07: "if I
         didn't click it I would never know that it went" — the guardian golem hunt that found nothing)."""

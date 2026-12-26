@@ -222,7 +222,10 @@ class BossTracker:
         here = list(state.candidates) if state.candidates else []
         present = {b["num"] for b in self.bosses_in_view()}
         changed = False
-        for mon in self.bosses_in_view():
+        # (12-25: in the dark the list is a guess — the boss of a dark lair room is put on it so everyone attacks it
+        #  at once; that's no sighting, and must not wipe its dead clock)
+        dark_ = getattr(getattr(state, "view", None), "name", None) in ("(dark)", "(blind)")
+        for mon in ([] if dark_ else self.bosses_in_view()):
             if not self.killable(mon):
                 continue
             r = self.rec(mon)

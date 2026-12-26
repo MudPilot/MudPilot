@@ -43,7 +43,7 @@ HTML = r'''<!doctype html>
     <div class="btns" id="mainrow">
       <button id="bstop" class="big stop">Stop</button>
       <button id="bgoto">Go to</button><button id="brun">Run</button><button id="bsneak">Sneak</button>
-      <button id="bloop">Loop</button><button id="btrain">Train</button>
+      <button id="bloop">Loop</button><button id="bhunt">Hunt</button><button id="btrain">Train</button>
     </div>
     <div class="seg" id="combat"><span class="mut small">Combat</span>
       <button data-m="fight">Fight</button><button data-m="sneak">Sneak by</button><button data-m="run">Run</button></div>
@@ -627,7 +627,7 @@ $("typeform").addEventListener("submit", async (ev) => {
 });
 
 let pickMode = "goto", pickT = 0;
-const PICK_TITLES = { goto: "Go to", run: "Run to", sneak: "Sneak to", loop: "Start a loop" };
+const PICK_TITLES = { goto: "Go to", run: "Run to", sneak: "Sneak to", loop: "Start a loop", hunt: "Boss hunts" };
 function openPick(m) {
   pickMode = m;
   $("ptitle").textContent = PICK_TITLES[m];
@@ -647,6 +647,22 @@ function renderPick(r) {
   const box = $("plist");
   box.replaceChildren();
   $("pmsg").textContent = r.error || "";
+  if (pickMode === "hunt") {
+    // tap a boss: Hunt on / off; "Now": go after it now (the Bosses tab, on the phone — Dan 12-25)
+    for (const x of r.bosses || []) {
+      const it = el("div", "item");
+      const top = el("div", "", (x.hunt ? "\u2611 " : "\u2610 ") + x.n);
+      const now = el("button", "small", "Now");
+      now.addEventListener("click", async (ev) => { ev.stopPropagation(); if (await act("huntnow", String(x.num))) show("char"); });
+      top.appendChild(now);
+      it.appendChild(top);
+      it.appendChild(el("div", "sub", x.st || ""));
+      it.addEventListener("click", async () => { if (await act("hunt", String(x.num))) loadPick(); });
+      box.appendChild(it);
+    }
+    if (!(r.bosses || []).length && !r.error) $("pmsg").textContent = "No bosses on the list — search a name to add one.";
+    return;
+  }
   if (pickMode === "loop") {
     for (const l of r.loops || []) {
       const it = el("div", "item", l);
@@ -671,6 +687,7 @@ $("bgoto").addEventListener("click", () => openPick("goto"));
 $("brun").addEventListener("click", () => openPick("run"));
 $("bsneak").addEventListener("click", () => openPick("sneak"));
 $("bloop").addEventListener("click", () => openPick("loop"));
+$("bhunt").addEventListener("click", () => openPick("hunt"));
 
 // ---------------------------------------------------------------- chat box
 let chatSince = 0, chatT = 0, chatOpen = false, unread = 0, chatFirst = true;

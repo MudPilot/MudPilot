@@ -59,6 +59,18 @@ check(f"…but an errand for a quest run you started may sys goto ({b._goto_auto
 b.s.questrun.run = None
 b.stop()
 
+# 12-25 (Dan): a player's @summon / @goto is asked for on purpose — may sys goto; @comeback still may not
+b._goto_yours = None
+s.remote._mark_asked(nb)
+b._goto_by_next = "remote.<lambda>"
+b.goto(nb)
+check(f"@summon / @goto: sys goto allowed ({b._goto_auto})", b._goto_auto is None)
+b.stop(); b._goto_yours = None
+b._goto_by_next = "remote.<lambda>"
+b.goto(nb)
+check(f"@comeback (not marked): still no sys goto ({b._goto_auto})", b._goto_auto == tuple(nb))
+b.stop(); b._goto_yours = None
+
 # 2. after you stop going after Tommy, his @comeback is ignored
 b._cb_stopped = {"tommy": time.time()}
 r = s.remote.c_comeback("Tommy", "1 2189")

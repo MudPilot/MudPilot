@@ -1576,6 +1576,13 @@ class WorldDB:
         words = word.split()
         cands = [m for m in self.monsters.values()
                  if all(re.search(rf"\b{re.escape(x)}\b", (m.get("name") or "").lower()) for x in words)]
+        if not cands:
+            # (Dan 12-25, 3rd good: MME spells it 'gulguthra death' — the monster is Gulgulthra. Step 14 → 15 was
+            #  missing and the run stopped with "MME has no step") a near miss on the whole name, a monster with a lair
+            import difflib
+            byname = {(m.get("name") or "").lower(): m for m in self.monsters.values() if m.get("spawn_rooms")}
+            close = difflib.get_close_matches(word, list(byname), n=1, cutoff=0.88)
+            cands = [byname[close[0]]] if close else []
         # (…then a name that starts with it: 'smuggler boss' (the tutorial's), not the 'dark smuggler' far away)
         return max(cands, key=lambda m: (bool(m.get("spawn_rooms")), (m.get("name") or "").lower() == word,
                                          (m.get("name") or "").lower().startswith(word),
@@ -2012,8 +2019,16 @@ class WorldDB:
         # doesn't say which monster casts it, the name does (Dan, 2026-11-04: the next step said Orfeo, who wants 11)
         # 12-12 (Dan, the phoenix feather quest): MME also names them '<monster> text' ('dread mystic text' → 133=2,
         # 'smuggler text' → 3) — those kill steps were missing from the quest guide
+        # a death spell that casts another ('gulguthra death' → 'gulguthra portal', which moves GoodQuest 14 → 15):
+        # the one it casts belongs to the same monster (abil 151)
+        chain = {}
         for sn, sp in self.spells.items():
-            m = self._spell_monster(sn)
+            if self._spell_monster(sn):
+                for a, v in (sp.get("abils") or []):
+                    if int(a) == 151 and int(v or 0):
+                        chain.setdefault(int(v), sn)
+        for sn, sp in self.spells.items():
+            m = self._spell_monster(sn) or (self._spell_monster(chain[sn]) if sn in chain else None)
             if not m:
                 continue
             for req, _ch, _to, _op in mmetext.run(self.textblocks, self.spells, [f"cast {sn}"], 0):

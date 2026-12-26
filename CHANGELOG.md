@@ -2,6 +2,27 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.320
+**New**
+- Phone page: a Hunt button. It shows the boss list with timers; tap a boss to tick Hunt on or off, or Now to go
+  after it.
+- Party: leading through rooms that hurt (the swamp's poison), MudPilot buys a cheap item that stops it (swamp boots)
+  for you and every member without one, within the hazard price cap (Settings → Routing).
+
+**Fixes**
+- Fights: walking into a pitch-black boss room, everyone in the party attacks the boss at once instead of waiting for
+  it to swing first.
+- Walking: after a text exit that moves you (ask an NPC, touch something) MudPilot looks once after 2 s instead of
+  waiting out the step timeout.
+- Boss hunts: picking a loop while a hunt is on cancels the hunt. It used to stay "already hunting" for good and
+  block every other hunt. A boss with no kill time yet still gets its next look booked.
+- Quests: a step MME ties to a monster's death under a misspelled name (Gulgulthra on the good quest) is found; the
+  run no longer stops with "MME has no step".
+- Remote: a Go to a player asks for with @summon or @goto may use 'sys goto' like your own (realms that have it);
+  @comeback still walks.
+- Log: "Danger ahead" for a lair judged from fights you've had there said "0/round each". It now says the damage
+  figure comes from fights seen there.
+
 ## 0.8.319
 **New**
 - Quest guide: "For: ▾" next to ▶ Run it. Tick who the run is for; everyone else in the party comes along to help.

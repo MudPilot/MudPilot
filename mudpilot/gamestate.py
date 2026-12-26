@@ -1653,6 +1653,7 @@ class GameState:
             if e and e[0] == "move":
                 self.candidates = []                 # moved somewhere we can't predict: don't keep the old room
             self.view = RoomView(label, None, t=time.time())
+            self._instant_spawns(self.view)          # (a follower walked in by its leader: the boss is here too)
             self.view_seq += 1
 
     def _instant_spawns(self, v):
@@ -1676,7 +1677,26 @@ class GameState:
             except Exception:
                 mons = []
             cache[key] = mons
-        for rec in cache[key]:
+        # (Dan 12-25, the lady of the dark: "Soon as you walk into a boss's room if you can't see you should try to
+        #  engage it, not wait a round for it to engage you … I would like everybody to engage it, not just the
+        #  leader") — a boss whose own room this is, unless its timer says it's still dead
+        bk = self.__dict__.setdefault("_boss_room_cache", {})
+        if key not in bk:
+            try:
+                bk[key] = [rec for rec, _how in w.room_spawns(key) if rec.get("boss") and rec.get("name")
+                           and key in [tuple(x) for x in (rec.get("spawn_rooms") or [])] and rec.get("align") != 1]
+            except Exception:
+                bk[key] = []
+        dead_fn = getattr(self, "boss_dead", None)
+        bosses_ = []
+        for rec in bk[key]:
+            try:
+                if dead_fn is not None and dead_fn(rec.get("num")):
+                    continue
+            except Exception:
+                pass
+            bosses_.append(rec)
+        for rec in list(cache[key]) + bosses_:
             if not any(sh.lower() == rec["name"].lower() for sh, _r in v.monsters):
                 v.monsters = list(v.monsters) + [(rec["name"], rec)]
                 self._event("unseen_monster", rec["name"])

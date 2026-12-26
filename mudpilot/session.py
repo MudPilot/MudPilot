@@ -88,6 +88,8 @@ class Session:
         from .chat import ChatLog
         self.remote = RemoteControl(self)
         self.bosses = BossTracker(self)
+        # (gamestate: a boss known to be dead isn't put on a dark room's list as if it were there)
+        self.state.boss_dead = lambda num: bool(num) and ((self.bosses.status(num)[1] or 0) > 0)
         from .bosshunt import BossHunt
         self.bosshunt = BossHunt(self)
         from .multigoto import MultiGoto

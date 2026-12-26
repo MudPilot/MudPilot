@@ -118,5 +118,19 @@ check("…once per booked look", not bh.due())
 # caught: its own clock takes over
 s.bosses.record_kill(mon)
 check("killed: no more blind looks", "check_at" not in rec)
+# Dan, 12-25: Hunt now the troll from its own room, Loop 8 s later — 'already hunting' 90 min on
+bh.active = None
+b.walking = False
+troll = bh.named("giant two-headed troll")
+s.bosses.data.pop(str(troll["num"]), None)
+s.state.candidates = [(6, 539)]
+bh.hunt_now(troll)
+check("troll: hunting", bh.active and bh.active["num"] == troll["num"])
+b.user_walk()                                        # you picked a loop
+trec = s.bosses.data[str(troll["num"])]
+check("your loop: the hunt stands down", bh.active is None)
+left = trec.get("check_at", 0) - time.time()
+check(f"…no clock yet: next look booked a respawn on ({left / 3600:.1f} h)", 2.9 * 3600 < left < 3.1 * 3600)
+check(f"Hunt now works again ({bh.hunt_now(troll)})", bh.active and bh.active["num"] == troll["num"])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

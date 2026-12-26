@@ -1240,6 +1240,12 @@ class Automation:
                 # 0.8.201 (Dan): a cheap item that stops the rooms that hurt on the way (hazards.py; capped, off by default)
                 from .hazards import extra_buys
                 hard += [n for n in extra_buys(self, mp) if n not in hard]
+            hz_members = {}
+            if not ea and self.st.party:
+                # (Dan 12-25: swamp boots for the whole party before the Misty Swamp — hazards.party_buys)
+                from .hazards import party_buys
+                hz_buy, hz_members = party_buys(self, mp)
+                hard += [n for n in hz_buy if n not in hard]
             cb_ = getattr(self, "_counter_buy", None)
             if cb_ and not ea and time.time() - cb_["t"] < 3 * 3600 and mp.title.startswith("Go to ") and \
                     tuple(getattr(self, "_goto_target", None) or ()) == cb_["target"] and \
@@ -1277,7 +1283,7 @@ class Automation:
                     if not ea and self._party_cant_buy(mp, loop, hard):
                         self.walking = False         # (the party's idol first, then your errand — party3 #4)
                         return
-                    ok, why = self.errands.plan(mp, loop, hard)
+                    ok, why = self.errands.plan(mp, loop, hard, for_members=hz_members or None)
                     if ok:
                         if self.walking and self.path is not mp and self.errands.active is None and                                 (getattr(self.s.trips, "trip", None) or {}).get("kind") == "withdraw":
                             return                   # off to the bank first and already walking there (live_1201:
@@ -4364,6 +4370,9 @@ class Automation:
         self.resume = None
         if getattr(self, "errands", None) is not None and self.errands.active:
             self.errands.cancel("Errand dropped — your loop takes over")
+        bh = getattr(self.s, "bosshunt", None)
+        if bh is not None and bh.active:
+            bh.user_cancel("your loop/path took over")
 
     def parked(self) -> bool:
         """A Go to waiting to go on (an answer to 'i', 'abil' or 'who', the room, or the planner's thread)."""
@@ -13317,6 +13326,16 @@ class Automation:
             st.pending.clear()                       # only looks left over (their rooms already came in): go on
         if st.pending or self._awaiting_move(now):
             # waiting for the result of the last move
+            if getattr(self, "_step_text", False) and now - self._step_sent_at > 2.0 and \
+                    not getattr(self, "_step_text_looked", False):
+                # (Dan 12-25: after 'ask Dhelvanen ready' teleported the party he "sat there for 5-6 seconds rather
+                #  than just l" — a text exit's answer is the NPC/room text, not the room you land in: look after 2 s)
+                self._step_text_looked = True
+                self.log("Text exit answered — looking where it put us")
+                st.pending.clear()                   # (as the step timeout does: the room that comes is where we are)
+                self._expect_seq = None
+                self.send("")
+                return
             if now - self._step_sent_at > cfg.step_timeout:
                 self.log("Step timed out — refreshing")
                 self._step_timeouts = getattr(self, "_step_timeouts", 0) + 1   # (pilot._likeliest: not that one)
@@ -13956,6 +13975,8 @@ class Automation:
             self._hurry.update(up_from=here, up_at=now, up_seq=st.view_seq)   # up a level = out of the timed part
         self.send(move.lower() if move in DIR_WORDS else move)     # n / se / u, or a text exit as written
         self._step_sent_at = now
+        self._step_text_looked = False
+        self._step_text = move not in DIR_WORDS     # ('ask dhelvanen ready': its answer shows no room — look soon)
         self._last_progress = now
         self.idx += 1
 
@@ -16420,7 +16441,11 @@ class Automation:
             self._danger_hp = need
             if said.get(("rest",) + key[:1]) != lap:
                 said[("rest",) + key[:1]] = lap
-                self.log(f"Danger ahead: up to {a['count']}× {a['mob']} ({a['dpr']}/round each, ~{a['dmg']} damage) — "
+                # (Baba report 12-26: "(0/round each, ~72 damage)" — a lair judged from fights seen there has no
+                #  per-round figure; say where the number comes from instead of a 0)
+                how = (f"{a['dpr']}/round each, ~{a['dmg']} damage" if a.get("dpr")
+                       else f"~{a['dmg']} damage, from fights seen there")
+                self.log(f"Danger ahead: up to {a['count']}× {a['mob']} ({how}) — "
                          f"resting to {need:.0f}% HP first")
             return True
         return False

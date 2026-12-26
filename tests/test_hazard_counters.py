@@ -113,5 +113,27 @@ b.start_path(mp)
 check("start_path with the setting off: no errand, walks", b.errands.active is None and b.path is mp)
 b.walking, b.path = False, None
 
+
+# ---- (Dan 12-25) leading a party: "misty swamp rooms that do swamp damage should get swamp boots" — for everyone
+from mudpilot.hazards import party_buys
+check("party boots on by default", config.Settings().hazard_party is True)
+setup(on=False)
+g.party = {"Tester": {}, "Tank": {}, "Tommy": {}, "Bob": {}}
+s.comeback.leading = lambda: True
+s.comeback.offline = lambda n: False
+s.partysync.info = lambda: {"Tank": {"kit": []}, "Tommy": {"kit": [boots]}}     # (Bob: no MudPilot — no kit)
+b.__dict__.pop("_hazard_party_tried", None)
+buy, fm = party_buys(b, mp)
+check(f"leader with none, Tank short, Tommy has his, Bob unknown: boots for me + Tank ({buy}, {fm})",
+      buy == [boots] and fm == {boots: ["Tank"]})
+setup(on=False, carry="swamp boots")
+g.party = {"Tester": {}, "Tank": {}, "Tommy": {}}
+s.partysync.info = lambda: {"Tank": {"kit": [boots]}, "Tommy": {"kit": [boots]}}
+b.__dict__.pop("_hazard_party_tried", None)
+check("everyone has a pair: nothing", party_buys(b, mp) == ([], {}))
+st.hazard_party = False
+s.partysync.info = lambda: {"Tank": {"kit": []}, "Tommy": {"kit": []}}
+check("setting off: nothing", party_buys(b, mp) == ([], {}))
+st.hazard_party = True
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

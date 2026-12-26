@@ -1878,6 +1878,7 @@ class RemoteControl:
                 return f"room {key[0]}/{key[1]} isn't on the map"
             if self.s.state.room == key:
                 return f"already at {r.name} ({key[0]}/{key[1]})"
+            self._mark_asked(key)
             return self._goto_bg(s, key, f"{r.name} ({key[0]}/{key[1]})")
         # the Goto list's names first — your Rooms.md places, path ends, MME's shops and NPCs ('@goto bank of godfrey',
         # '@goto tree house (aldreth)'): the names are what people remember, not the numbers (Dan, 2026-11-01)
@@ -1942,7 +1943,13 @@ class RemoteControl:
         r = hits[0]
         if self.s.state.room == r.key:
             return f"already at {r.name} ({r.key[0]}/{r.key[1]})"
+        self._mark_asked(r.key)
         return self._goto_bg(s, r.key, f"{r.name} ({r.key[0]}/{r.key[1]})")
+
+    def _mark_asked(self, key):
+        """A player's @summon / @goto is asked for on purpose: it may 'sys goto' like your own Go to (Dan 12-25: 160
+        steps to the Bank of Khazarad where "sys goto kha e e e n" does it). Not @comeback (12-17: never by itself)."""
+        self.s.bot._goto_yours = (tuple(key), time.time())
 
     def _goto_bg(self, sender, key, where):
         """Plan the Go to on a worker thread (bgplan) so the window doesn't freeze; answer when it's worked out.
@@ -2064,6 +2071,7 @@ class RemoteControl:
         self._go_on(f"@summon from {s}")
         if b.walking:
             b.stop(f"Summoned by {s}")            # Rego (or @rego) goes back to the loop afterwards
+        self._mark_asked(key)
         if not b.goto(key):
             return f"no route from here to {r.name} ({key[0]}/{key[1]})"
         b.set_mode("auto")

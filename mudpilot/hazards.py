@@ -75,14 +75,15 @@ def shop_price(bot, num) -> int | None:
     return None
 
 
-def advise(bot, mp) -> dict:
-    """What to do about the rooms that hurt on `mp`: {"buy": [num], "notes": [str]}."""
+def advise(bot, mp, force=False, have=None) -> dict:
+    """What to do about the rooms that hurt on `mp`: {"buy": [num], "notes": [str]}. force: whatever the setting (the
+    party's — party_buys); have: whose items count (default yours)."""
     out = {"buy": [], "notes": []}
     cfg, st = bot.cfg, bot.st
-    if not getattr(cfg, "hazard_counters", False) or not mp or not mp.steps:
+    if not (force or getattr(cfg, "hazard_counters", False)) or not mp or not mp.steps:
         return out
     w = bot.s.world
-    have = bot.held_items()
+    have = bot.held_items() if have is None else have
     if have is None:
         return out
     here = (mp.steps[0].room if mp.steps[0].room else None) or st.room
@@ -168,6 +169,68 @@ def advise(bot, mp) -> dict:
             left.pop(sp, None)
         cand.pop(c, None)
     return out
+
+
+def party_buys(bot, mp) -> tuple:
+    """Leading a party across rooms that hurt (Dan 12-25: "misty swamp rooms that do swamp damage should get swamp
+    boots" — for everyone): ([items to buy], {item: [members short of one]}). The same rules as your own (worth it,
+    under the cap, a shop near the way); members are judged by their MudPilot's party sync 'kit=' (it lists what they
+    carry that stops a room spell) — one with no kit (not a MudPilot, not synced yet) isn't bought for. Each counter
+    tried at most twice in SAID_SECS, like extra_buys."""
+    cfg = bot.cfg
+    if not getattr(cfg, "hazard_party", True) or not mp or not mp.steps or not getattr(cfg, "auto_get_items", True):
+        return [], {}
+    s = bot.s
+    me = (s.settings.my_name or "").lower()
+    try:
+        cb = s.comeback
+        members = [n for n in (s.state.party or {}) if n.lower() != me and not cb.offline(n)]
+        if not members or not cb.leading():
+            return [], {}
+        info = {k.lower(): v for k, v in s.partysync.info().items()}
+    except Exception:
+        return [], {}
+    w = s.world
+    # what would be bought if nobody carried anything: the counters worth it on this path
+    try:
+        adv = advise(bot, mp, force=True, have=set())
+    except Exception as ex:
+        bot.log(f"Hazard counters (party): couldn't work it out ({ex})")
+        return [], {}
+    if not adv["buy"]:
+        return [], {}
+    mine = bot.held_items() or set()
+    stops = {}                                       # counter → every item that stops the same spells
+    for sp in set((getattr(w, "room_spells", {}) or {}).values()):
+        cs = counters(w, sp)
+        for c in adv["buy"]:
+            if c in cs:
+                stops.setdefault(c, set()).update(cs)
+    tried = bot.__dict__.setdefault("_hazard_party_tried", {})
+    now = time.time()
+    buy, fm = [], {}
+    for c in adv["buy"]:
+        ok = stops.get(c, {c})
+        short = []
+        for m in members:
+            kit = (info.get(m.lower()) or {}).get("kit")
+            if isinstance(kit, (list, tuple, set, frozenset)) and not (set(kit) & ok):
+                short.append(m)
+        if not short and (ok & set(mine)):
+            continue
+        n, t0 = tried.get(c, (0, 0))
+        if now - t0 > SAID_SECS:
+            n, t0 = 0, now
+        if n >= 2:
+            continue
+        tried[c] = (n + 1, t0)
+        buy.append(c)
+        if short:
+            fm[c] = short
+        nm = w.item_name(c) if hasattr(w, "item_name") else str(c)
+        bot.log(f"Rooms that hurt ahead: getting {nm} for " + ", ".join((["me"] if not (ok & set(mine)) else []) + short)
+                + " on the way")
+    return buy, fm
 
 
 def extra_buys(bot, mp) -> list:
