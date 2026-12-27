@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.322
+**Fixes**
+- Boss hunts: a boss killed in a dark room (lady of the dark) is counted as killed. Its timer starts, and MudPilot
+  tries to pick up its drops by name, since the floor can't be seen. It used to say "wasn't there", leave the drops
+  behind, and never start the boss's timer.
+
 ## 0.8.321
 **New**
 - Settings → Bless (Paradigm): a More button under Bless spells and Party bless spells adds five more slots at a

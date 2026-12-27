@@ -465,6 +465,8 @@ class BossHunt:
         s = self.s
         mon = s.world.monsters.get(int(num))
         v = s.state.view
+        if mon and v is not None and not v.items and getattr(v, "name", None) in ("(dark)", "(blind)"):
+            return self._grab_blind(mon)
         if not mon or not v or not v.items:
             return []
         ms = getattr(s.state, "move_sent_at", 0)
@@ -493,6 +495,33 @@ class BossHunt:
                 got.append(nm)
         if got:
             s.log(f"Boss hunt: picking up what {mon['name']} dropped — {', '.join(got)}")
+        return got
+
+    def _grab_blind(self, mon) -> list:
+        """(Dan 12-26: "Are the guys trying to pickup the robes she drops every time she dies? That's the whole reason
+        we do this") Lady of the dark's room is magically dark — no light shows the floor — so 'what's on the floor'
+        was always empty and her black diamond and robes were left there. In a dark room, 'get' each thing on its drop
+        list by name; what isn't there just gets "You don't see …"."""
+        s = self.s
+        try:
+            names = [n for n, _p in s.combatlog.mme_drops(mon)]
+            names += [n for n in (s.combatlog.seen_drops(mon["name"])[1] or {}) if n.lower() not in
+                      {x.lower() for x in names}]
+        except Exception:
+            names = []
+        from .gamestate import coin_kind
+        got = []
+        for name in names:
+            nm = name.lower().strip()
+            if not nm or "chest" in nm or "portal" in nm or coin_kind(nm) or nm in got:
+                continue
+            rule = s.bot.item_rule(name)
+            if (rule.get("never") or (rule.get("drop") and not rule.get("get"))) and nm not in s.bot.errands.wanted():
+                continue
+            s.send(f"get {name}", from_bot=True)
+            got.append(nm)
+        if got:
+            s.log(f"Boss hunt: too dark to see the floor — trying for what {mon['name']} drops: {', '.join(got)}")
         return got
 
     def _book_check(self, mon, rec):

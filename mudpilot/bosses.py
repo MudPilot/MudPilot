@@ -261,8 +261,46 @@ class BossTracker:
         want = float(mon.get("exp") or 0)
         return not n or n <= 0 or want <= 0 or n * 10 >= want
 
+    # a boss's own death line: "The lady of the dark lets out a unearthly wail before vanishing!", "The crimson mist
+    # suddenly solidifies and vanishes in a shower of blood!", or any plain one (collapses, dies…)
+    BOSS_DEATH_TAIL_RE = re.compile(r"^(?:collapses|dies|falls to the ground|falls dead|breathes its last|turns to dust|"
+                                    r"crumbles|disintegrates|is destroyed|[^\"]*?\bvanish(?:es|ing)\b)", re.I)
+
+    def _death_line_kill(self, n) -> bool:
+        """(Dan 12-26, phone Boss hunts: lady of the dark "should be up (due 3d 14h ago)" — 'we killed it today'.) Her
+        room 15/290 is magically dark: the room list there is a guess that keeps her on it, so 'gone after the exp'
+        never came, and her death line isn't one the room tracker knows. Killed three times that day (100,000 exp
+        each), each hunt ended "wasn't there (someone got it first?)" and no clock was started. A boss's own death
+        line in the lines just before exp worth it is the kill, whatever the room list says."""
+        st, w = self.s.state, self.s.world
+        mons = [m for m in (w.monsters.get(int(k)) for k in self.data if str(k).isdigit()) if m and m.get("name")]
+        mons.sort(key=lambda m: -len(m["name"]))                # 'lady of the dark' before a shorter name
+        rec_ = list((getattr(st, "_recent", None) or [])[-9:])     # (this exp line may not be in yet)
+        if rec_ and rec_[-1][0].lower().startswith("you gain"):
+            rec_ = rec_[:-1]
+        for line, _used in reversed(rec_):
+            low = line.strip().lower()
+            if low.startswith("you gain"):
+                break                                       # an earlier kill's exp: its death line isn't this one
+            if not low.startswith("the ") or '"' in low:
+                continue
+            mon = next((m for m in mons if low.startswith("the " + m["name"].lower() + " ")
+                        and self.BOSS_DEATH_TAIL_RE.match(low[len(m["name"]) + 5:])), None)
+            if not mon or not self.killable(mon) or not self._exp_fits(mon, n) or not self._tracked(mon):
+                continue
+            self._pending.pop(mon["num"], None)
+            self.record_kill(mon, by="you")
+            try:
+                self.s.bosshunt.after_kill(mon["num"])
+            except AttributeError:
+                pass
+            return True
+        return False
+
     def on_exp(self, n):
         now = time.time()
+        if n and n > 0 and self._death_line_kill(n):
+            return
         for mon in self.bosses_in_view():
             if self.killable(mon) and self._exp_fits(mon, n):
                 self._pending[mon["num"]] = (now, self.s.state.room)
