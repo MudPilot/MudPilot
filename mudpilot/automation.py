@@ -13005,6 +13005,8 @@ class Automation:
             return None
         here = st.room
         n = len(mp.steps)
+        if n and self._stationary_here(mp, mp.steps[start % n]):
+            return start % n                      # a path that never moves: on it in any room that looks like its own
         # nearest step first (a step or two either side), not the first match round the loop: a loop
         # through look-alike rooms (Rotting Glade, Trail…) shouldn't jump 20 steps back on a hiccup
         order = [start % n]
@@ -13696,6 +13698,11 @@ class Automation:
         if self.stop_after_lap == "clear" and self.loop and self._lap_stop_here():
             return
         step = mp.steps[self.idx]
+        if not step.move and step.room and self._stationary_here(mp, step):
+            # (report 12-27: a one-command 'pull book' loop in the Paradigm library — 212 rooms with the same hash; the
+            #  match pinned it to 17/1793, and once the tracker put us in a twin it walked off to "get back" and
+            #  stopped. A path that never moves is done wherever you stand, in any room that looks like its own)
+            return self._stay_step(step, now)
         if not step.move and (not step.room or st.room == step.room or
                               (not st.room and (not st.candidates or step.room in st.candidates))):
             # in its room: do the commands. Anywhere else (dig dropped you in a Dark Pit) the walker below gets
@@ -13993,6 +14000,33 @@ class Automation:
         self._step_text = move not in DIR_WORDS     # ('ask dhelvanen ready': its answer shows no room — look soon)
         self._last_progress = now
         self.idx += 1
+
+    def _stationary_here(self, mp, step) -> bool:
+        """A path with no moves at all (every step done where you stand), and the room we're in — or, unsure, any room
+        we might be in — has the step's own hash: it's 'here'. Never true for a path that walks anywhere."""
+        if any(s.move for s in mp.steps):
+            return False
+        w = self.s.world
+        h = (step.hash or "").upper()
+        if not h or h == "FFFFFFFF":
+            return True                               # MegaMUD's 'any room' step
+        rooms = [self.st.room] if self.st.room else list(self.st.candidates or [])
+        if not rooms:
+            return True                               # don't know where we are: nothing to walk to anyway
+        own = w.room(step.room) if step.room else None
+        own_name = (getattr(own, "name", "") or "").lower()
+        for r in rooms:
+            rr = w.room(r)
+            if not rr:
+                continue
+            if (getattr(rr, "mega_hash", "") or "").upper() == h:
+                return True
+            # (Dan 12-27: "there's more than 1 room this works in" — the Hidden Study's ten bookshelves come in two
+            #  hashes, west-door and east-door: the same name part, the same room command. Same name = here too)
+            if own_name and (rr.name or "").lower() == own_name and \
+                    (getattr(rr, "mega_hash", "") or "")[:3].upper() == h[:3]:
+                return True
+        return False
 
     def _stay_step(self, step, now):
         """A step that doesn't move — only commands (Path builder, Dan 2026-10-28: dig for treasure in 13/211

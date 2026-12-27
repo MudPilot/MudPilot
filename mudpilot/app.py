@@ -4792,31 +4792,38 @@ Good to know
                 (("Bless spells", 2), ("Secs", 3), ("Min MA %", 5))
             for t, c in hdr:
                 ttk.Label(box, text=t, style="Muted.TLabel").grid(row=0, column=c, sticky="w", padx=(4, 0))
-            out, mout = [], []
+            out, mout, wout = [], [], []
 
             def add_row(d, traced):
                 i = len(out)
+                ws = []                              # this slot's widgets ('Fewer' takes blank ones away again)
                 pv = tk.BooleanVar(value=bool(d.get("in_combat") or d.get("priority")))
                 cv = tk.StringVar(value=d.get("cast", ""))
                 sv = tk.StringVar(value=str(d.get("every", d.get("secs", 0)) or 0))
                 if prio:
-                    ttk.Checkbutton(box, variable=pv).grid(row=i + 1, column=0)
-                ttk.Label(box, text=f"{i + 1}").grid(row=i + 1, column=1, padx=(2, 4))
+                    ws.append(ttk.Checkbutton(box, variable=pv))
+                    ws[-1].grid(row=i + 1, column=0)
+                ws.append(ttk.Label(box, text=f"{i + 1}"))
+                ws[-1].grid(row=i + 1, column=1, padx=(2, 4))
                 cb = ttk.Combobox(box, textvariable=cv, values=names, width=10)
+                ws.append(cb)
                 cb.grid(row=i + 1, column=2, pady=1)
                 cb.bind("<FocusOut>", self._bless_flush, add="+")
                 self.__dict__.setdefault("_bless_combos", {})[cb] = names
-                ttk.Entry(box, textvariable=sv, width=5).grid(row=i + 1, column=3, padx=(4, 0))
+                ws.append(ttk.Entry(box, textvariable=sv, width=5))
+                ws[-1].grid(row=i + 1, column=3, padx=(4, 0))
                 if prio:
-                    ttk.Button(box, text="⚙", width=2, command=lambda cv=cv: self._bless_more(cv.get())).grid(
-                        row=i + 1, column=4, padx=(4, 0))
+                    ws.append(ttk.Button(box, text="⚙", width=2, command=lambda cv=cv: self._bless_more(cv.get())))
+                    ws[-1].grid(row=i + 1, column=4, padx=(4, 0))
                 # (Dan, 12-15: "a slot for a bless spell to cast only if above a certain % of mana") — blank = the
                 # 'Don't bless below MA %' line below
                 mp = d.get("min_mana_pct")
                 mv = tk.StringVar(value="" if mp is None else str(mp))
-                ttk.Entry(box, textvariable=mv, width=4).grid(row=i + 1, column=5, padx=(4, 0))
+                ws.append(ttk.Entry(box, textvariable=mv, width=4))
+                ws[-1].grid(row=i + 1, column=5, padx=(4, 0))
                 out.append((pv, cv, sv))
                 mout.append(mv)
+                wout.append(ws)
                 if traced:
                     for v in ((pv, cv, sv, mv) if prio else (cv, sv, mv)):
                         v.trace_add("write", lambda *a: save())
@@ -4829,7 +4836,26 @@ Good to know
                 for _ in range(5):
                     add_row({}, True)
                 self.s.log(f"You: More bless slots ({title}) → {len(out)}")
-            box._more = more
+
+            def fewer():
+                # (report 12-27: pressed More a few times — "now there's a huge blank list I don't know how to shrink
+                #  back down"). Blank slots past 10 go; filled ones are kept, and later blesses move up into the gaps
+                keep = [k for k in range(len(out)) if out[k][1].get().strip()]
+                n = max(10, len(keep))
+                if len(out) <= n:
+                    return
+                vals = [(out[k][0].get(), out[k][1].get(), out[k][2].get(), mout[k].get()) for k in keep]
+                vals += [(False, "", "0", "")] * (n - len(vals))
+                while len(out) > n:
+                    for w_ in wout.pop():
+                        w_.destroy()
+                    out.pop()
+                    mout.pop()
+                for (pv, cv, sv), mv, (p_, c_, s_, m_) in zip(out, mout, vals):
+                    pv.set(p_), cv.set(c_), sv.set(s_), mv.set(m_)
+                save()
+                self.s.log(f"You: Fewer bless slots ({title}) → {len(out)}")
+            box._more, box._fewer = more, fewer
             return box, out
 
         simple = [bf for bf in (cfg.buffs or []) if not self._buff_advanced(bf)]
@@ -4847,12 +4873,16 @@ Good to know
                    ).pack(side="left")
         if paradigm:
             ttk.Button(bb, text="More", command=sbox._more).pack(side="left", padx=(6, 0))
+            ttk.Button(bb, text="Fewer", command=sbox._fewer).pack(side="left", padx=(4, 0))
             ttk.Label(bb, text="Paradigm: no 10-bless limit", style="Muted.TLabel").pack(side="left", padx=(6, 0))
         ttk.Label(mtop, text="   (a slot's Min MA % wins)", style="Muted.TLabel").pack(side="left")
         pb2 = ttk.Frame(pbox)
         pb2.grid(row=999, column=0, columnspan=6, sticky="w", pady=(6, 0))
         if paradigm:
-            ttk.Button(pb2, text="More", command=pbox._more).pack(anchor="w")
+            pm_ = ttk.Frame(pb2)
+            pm_.pack(anchor="w")
+            ttk.Button(pm_, text="More", command=pbox._more).pack(side="left")
+            ttk.Button(pm_, text="Fewer", command=pbox._fewer).pack(side="left", padx=(4, 0))
         ttk.Label(pb2, text="'gpro' casts once; 'prot {name}' blesses each member.", style="Muted.TLabel",
                   wraplength=220).pack(anchor="w")
         self.sb_status = []

@@ -2,6 +2,18 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.323
+**New**
+- Paradigm: a ready-made loop, **Pull books (Hidden Study)**. It pulls a book on a Hidden Study bookshelf over and over
+  (books and scrolls, and now and then a monster to fight). It works on any of the ten shelves. It's added to your
+  paths once; if you delete it, it stays deleted, and a path of your own with the same file name is never replaced.
+- Paradigm, Blesses tab: a **Fewer** button next to More takes the blank extra slots away again. Filled ones are kept.
+
+**Fixes**
+- A loop that never moves (one command done where you stand, like pulling books) no longer walks off to "get back"
+  to the room it was matched to when it's in a look-alike room. It used to pull a book or three, then stop because
+  its move "isn't getting anywhere".
+
 ## 0.8.322
 **Fixes**
 - Boss hunts: a boss killed in a dark room (lady of the dark) is counted as killed. Its timer starts, and MudPilot

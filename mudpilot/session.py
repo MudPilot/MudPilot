@@ -2655,11 +2655,59 @@ class Session:
                                                             "note": mp.resolve_note, "rooms": rooms,
                                                             "stays": stays}
 
+    BUNDLED_MARK = ".mudpilot-bundled.json"
+
+    def _install_bundled_paths(self):
+        """Paths that come with MudPilot (mudpilot/bundled/paths/<kind>/, Dan 12-27: "ship the books loop pre-installed
+        for paradigm"). Each is copied into the board's paths folder once; the mark file remembers it, so a path you
+        deleted or renamed isn't put back, and one of yours with the same file name is never overwritten."""
+        import json
+        kind = "paradigm" if getattr(self.world, "paradigm", False) else None
+        if not kind or not getattr(self.world, "loaded", False):
+            return
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bundled", "paths", kind)
+        if not os.path.isdir(src):
+            return
+        mark = os.path.join(self.paths_dir, self.BUNDLED_MARK)
+        try:
+            with open(mark, encoding="utf-8") as f:
+                done = set(json.load(f))
+        except (OSError, ValueError, TypeError):
+            done = set()
+        have = {os.path.basename(p).lower() for p in find_mp_files(self.paths_dir)}
+        new = []
+        for fn in sorted(os.listdir(src)):
+            if not fn.lower().endswith(".mp") or fn.lower() in done:
+                continue
+            try:
+                mp_ = read_mp(os.path.join(src, fn))
+            except (OSError, ValueError):
+                continue
+            if not self.world.by_hash.get(mp_.start_hash):
+                continue                              # this board's map hasn't got the room (Omniverse…): not now
+            done.add(fn.lower())
+            if fn.lower() in have:
+                continue
+            try:
+                shutil.copyfile(os.path.join(src, fn), os.path.join(self.paths_dir, fn))
+                new.append(fn)
+            except OSError:
+                done.discard(fn.lower())
+        if new or not os.path.exists(mark):
+            try:
+                with open(mark, "w", encoding="utf-8") as f:
+                    json.dump(sorted(done), f)
+            except OSError:
+                pass
+        if new:
+            self.log("Added the paths that come with MudPilot: " + ", ".join(new))
+
     def load_saved_paths(self):
         """Read every saved path; reuse cached room matches, match the rest in the background."""
         self.paths = []
         self._paths_loaded = True
         os.makedirs(self.paths_dir, exist_ok=True)
+        self._install_bundled_paths()
         self._match_cache = self._load_cache()
         todo = []
         for f in find_mp_files(self.paths_dir):

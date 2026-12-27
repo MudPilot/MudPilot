@@ -34,6 +34,12 @@ def build(paradigm, buffs, pbs=()):
     return app, cfg, f, logs
 
 
+def in_party(b):
+    while b is not None and b.winfo_class() != "TLabelframe":
+        b = b.master
+    return "Party" in str(b.cget("text"))
+
+
 def buttons(w, text):
     out, stack = [], [w]
     while stack:
@@ -48,7 +54,7 @@ app, cfg, f, logs = build(True, [])
 check(f"Paradigm: 10 slots to start ({len(app.sb_vars)})", len(app.sb_vars) == 10 and len(app.pb_vars) == 10)
 more = buttons(f, "More")
 check(f"Paradigm: two More buttons (bless + party) ({len(more)})", len(more) == 2)
-more.sort(key=lambda b: "Party" in str(b.master.master.cget("text")))
+more.sort(key=in_party)
 more[0].invoke()
 check(f"More: 15 bless slots ({len(app.sb_vars)}, mana boxes {len(app.sb_mvars)})",
       len(app.sb_vars) == 15 and len(app.sb_mvars) == 15)
@@ -66,6 +72,28 @@ for i in range(11):
 app._pb_apply()
 check(f"11 party blesses saved ({len(cfg.party_blesses)})", len(cfg.party_blesses) == 11)
 check(f"More is logged ({logs})", any("More bless slots" in l for l in logs))
+
+# --- Fewer: blank slots past 10 go, filled ones stay (moved up into gaps)
+fewer = buttons(f, "Fewer")
+check(f"Paradigm: two Fewer buttons ({len(fewer)})", len(fewer) == 2)
+fewer.sort(key=in_party)
+more[1].invoke()                                          # party: 20 slots, 11 filled
+app.pb_vars[3][1].set("")                                 # a gap: 10 filled
+fewer[1].invoke()
+app._pb_apply()
+check(f"Fewer: party back to 10 slots ({len(app.pb_vars)}, mana {len(app.pb_mvars)})",
+      len(app.pb_vars) == 10 and len(app.pb_mvars) == 10)
+check(f"…filled ones kept, moved up ({[v[1].get() for v in app.pb_vars]})",
+      [v[1].get() for v in app.pb_vars] == ["p0", "p1", "p2", "p4", "p5", "p6", "p7", "p8", "p9", "p10"])
+check(f"…and saved ({[b['cast'] for b in cfg.party_blesses]})",
+      [b["cast"] for b in cfg.party_blesses] == ["p0", "p1", "p2", "p4", "p5", "p6", "p7", "p8", "p9", "p10"])
+fewer[0].invoke()                                         # bless: 15 slots, 12 filled → 12
+app._sb_apply()
+check(f"Fewer: blesses keep all 12 filled ({len(app.sb_vars)}, saved {len(cfg.buffs)})",
+      len(app.sb_vars) == 12 and len(cfg.buffs) == 12)
+check("the 12th slot's Min MA % survives Fewer",
+      next(b for b in cfg.buffs if b["cast"] == "b11").get("min_mana_pct") == 40)
+check(f"Fewer is logged", any("Fewer bless slots" in l for l in logs))
 
 # --- other boards: no More; a saved 12th still has a slot and survives a save
 saved = [{"cast": "c%d" % n, "every": 0, "name": "c%d" % n} for n in range(12)]
