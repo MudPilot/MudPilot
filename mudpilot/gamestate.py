@@ -252,6 +252,9 @@ SPELL_ROW_RE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$")
 NO_SPELLS_RE = re.compile(r"you have no (?:spells|powers)", re.I)
 # a Kai class (Mystic…) typing 'spells': "You may not list your spells. You are KAI! You must list your powers." (12-13)
 MUST_POW_RE = re.compile(r"you must list your powers|you may not list your spells", re.I)
+# the other way round (report 12-29, a stock-board Ninja: "You may not list your powers. You are not KAI! You must
+# list your spells." after every 'pow' — Ninja is in KAI_CLASSES, but not every board makes it Kai)
+MUST_SPELLS_RE = re.compile(r"you must list your spells|you may not list your powers|you are not kai\b", re.I)
 KAI_CLASSES = {"mystic", "monk", "ninja"}
 LOCATE_RES = [re.compile(r"\blocation\s*:\s*(\d{1,3})\s*[,/]\s*(\d{1,5})", re.I),     # Paradigm 'pro'
               re.compile(r"map\s*#?\s*:?\s*(\d{1,3})\D{1,16}room\s*#?\s*:?\s*(\d{1,5})", re.I),
@@ -955,6 +958,11 @@ class GameState:
             return
         if MUST_POW_RE.search(text):
             self.must_list_powers = True         # a Kai class: 'spells' is refused, 'pow' lists them (automation)
+            self.must_list_spells = False
+            return
+        if MUST_SPELLS_RE.search(text):
+            self.must_list_spells = True         # not Kai here: 'pow' is refused, 'spells' it is (automation)
+            self.must_list_powers = False
             return
         if NO_SPELLS_RE.search(text):
             self._finish_spells([])

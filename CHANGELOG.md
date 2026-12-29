@@ -2,6 +2,25 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.326
+**New**
+- Item editor (Game Data → Items → Add item… / Edit item…, or right-click an item). Add an item the map data
+  doesn't have (a board's newer items) or change any item's details: name, type, slot, armour/weapon type, AC, DR,
+  damage, accuracy, speed, strength needed, weight, price, abilities, class/race limits. Saved for every character
+  on that board and kept through a map re-import; gear picks, the encumbrance check, selling and item rules use
+  your numbers. Type 'edited' in Find to list them; "Put back to the map's details" undoes an edit.
+
+**Fixes**
+- Gates: "You successfully unlocked the gate." and "The gate is now open." are now read like a door's. A one-use
+  key on a gate (the Black Moat gate down) used to end the walk with "the door won't open".
+- Ninjas (and any class a board doesn't make Kai): when the game answers 'pow' with "You are not KAI! You must list
+  your spells.", MudPilot asks with 'spells' from then on instead of sending 'pow' again at every spell read.
+- "You cannot carry that much!" when picking up coins now counts as a no: the pile is left there for 5 minutes and
+  the inventory is read again. It used to ask for the same piles every few seconds, for hours, without walking on.
+- Updates while leading a party: the restart now waits until every member has walked into the room after you. It
+  used to close the moment you stepped into the next room, leaving a member a room back (with monsters) and the
+  party split.
+
 ## 0.8.325
 **New**
 - Settings → Combat → Backstab: "Shield with the normal weapon". After the backstab it goes on with a one-handed

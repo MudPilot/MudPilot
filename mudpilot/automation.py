@@ -8976,6 +8976,8 @@ class Automation:
         from .gamestate import KAI_CLASSES
         st = self.st
         cls = str(getattr(st, "char_class", "") or getattr(self.cfg, "char_class", "") or "").lower()
+        if getattr(st, "must_list_spells", False):
+            return "spells"                          # the game refused 'pow' ("You are not KAI!") — that wins
         if getattr(st, "must_list_powers", False) or getattr(st, "_ma_kind", None) == "KAI" or cls in KAI_CLASSES:
             return "pow"
         return "spells"
@@ -8985,6 +8987,9 @@ class Automation:
         st = self.st
         if getattr(st, "must_list_powers", False) and not getattr(self, "_pow_sent", False):
             self._pow_sent = True                    # 'spells' was refused: ask again the Kai way ('pow'), once
+            self._spells_asked = False
+        if getattr(st, "must_list_spells", False) and not getattr(self, "_spells_resent", False):
+            self._spells_resent = True               # 'pow' was refused: ask again with 'spells', once
             self._spells_asked = False
         if self._spells_asked or not st.last_prompt or st.in_combat or st.pending:
             return False
@@ -10647,6 +10652,22 @@ class Automation:
         if lw and lw[1] > 0 and re.match(r"^(you picked up|you took|you get|you don't see|you can't carry|"
                                         r"you are carrying too much|that is too heavy|you cannot)", low):
             lw[1] -= 1
+            gq = getattr(self, "_get_queue", None) or []
+            got = gq.pop(0) if gq else None
+            if got and re.match(r"^(you cannot carry that much|you can't carry|you are carrying too much|"
+                                r"that is too heavy)", low):
+                # (report 12-29: "You cannot carry that much!" to 'get 88 silver nobles' / 'get 147 copper
+                #  farthings' — the encumbrance from the last 'i' said Medium, so every look asked again for 6 hours
+                #  and the loop never walked on.) Leave that pile here a while and read the inventory again
+                now_ = time.time()
+                if got[1]:
+                    self._no_coin = {k: t for k, t in getattr(self, "_no_coin", {}).items() if now_ - t < 300}
+                    self._no_coin[(got[0], got[1])] = now_
+                else:
+                    self._no_item[(got[0], got[2])] = now_
+                if self.ready("cant_carry_inv", 30):
+                    self.log(f"Can't carry {got[3]} — leaving it here and re-reading the inventory")
+                    self.send("i")
         if re.match(r"^you are surrounded by .*\band vanish|^with a sickening lurch, you fall|^you re-appear\b|"
                     r"^you fall (?:down|through)|^the floor (?:gives way|opens)", low):
             self._flung_at = time.time()             # a trap moved us: whoever isn't here got left, not 'behind a door'
@@ -10947,14 +10968,16 @@ class Automation:
             self._locked_dir = self._opening_dir
             self._door_wait_until = 0
         kb_ = getattr(self, "_key_wear_back", None)
-        if kb_ and (time.time() - kb_[3] > 60 or re.search(r"^you (?:successfully )?unlock(?:ed)? (?:the )?(?:door|lock)",
+        if kb_ and (time.time() - kb_[3] > 60 or re.search(r"^you (?:successfully )?unlock(?:ed)? (?:the )?(?:door|gate|lock)",
                                                            low)):
             self._key_wear_back = None
             # the worn key did its job: what it replaced goes back on — and also when it never did (review 12-20: the
             # door didn't unlock in the minute, the amulet stayed on and the feather stayed in the pack for good)
             for c_ in kb_[0]:
                 self.send(c_)
-        if re.search(r"^you (?:successfully )?(?:unlock(?:ed)?|pick(?:ed)?) (?:the )?(?:door|lock)", low):
+        if re.search(r"^you (?:successfully )?(?:unlock(?:ed)?|pick(?:ed)?) (?:the )?(?:door|gate|lock)", low):
+            # (a gate too — report 12-29, Black Moat: "You successfully unlocked the gate." / "The gate is now open."
+            #  weren't read, the one-use moldy key crumbled, and the walk gave up: "the door down won't open")
             # unlocked is not open — after a key OR a pick the door still has to be opened (Dan); the pyramid key
             # door said "You successfully unlocked the door.", then 'w' got "The door is closed!" and the key was
             # gone. The next try at this door is 'open'. (A bashed door is open.)
@@ -10971,9 +10994,9 @@ class Automation:
                 self.send(f"open {DIR_WORDS.get(d_, d_).lower()}")
                 self._door_wait_until = time.time() + 2.5
         if self._opening_dir and re.search(r"^you (?:open|bashed|bash .* open)|"
-                                           r"(?<!attempt to )bash(?:ed|es)? the door (?:open|to the)|"
-                                           r"the door (?:is|swings|bursts) open|"
-                                           r"the door is now open|(?:is|was) already open|that is not a door|isn't closed",
+                                           r"(?<!attempt to )bash(?:ed|es)? the (?:door|gate) (?:open|to the)|"
+                                           r"the (?:door|gate) (?:is|swings|bursts) open|"
+                                           r"the (?:door|gate) is now open|(?:is|was) already open|that is not a door|isn't closed",
                                            low):
             # the door's open (you, or a partner bashing it): walk through — no 'open' again first. (Live 12-20, stock
             # board: "You see X attempt to bash the door to the south." — a failed bash — counted as open, and the
@@ -11216,6 +11239,12 @@ class Automation:
             self._loot_asked = {"room": st.room, "t": now, "names": asked}
         self.status = "Looting"
         self._loot_wait = [time.time() + 3.0, sum(1 for w in wants if w.lower().startswith("get"))]
+        self._get_queue = []                    # (room, coin kind, item name, what) per 'get', in the order sent
+        for w in wants:
+            mg = re.match(r"^get\s+(?:(\d+)\s+)?(.+?)\s*$", w, re.I)
+            if mg:
+                nm = mg.group(2).strip()
+                self._get_queue.append((st.room, coin_kind(nm), nm.lower(), w[4:].strip()))
         for w in wants:
             self.send(w)
         self.send("")  # re-look so we see what's left

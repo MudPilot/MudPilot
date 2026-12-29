@@ -367,6 +367,14 @@ class ControlBox:
             if self.ready_note():
                 self.s.log("Control folder: restart waits till we're out of this lair room (PvP)")
             return
+        behind = self._members_behind(st, now)
+        if behind and now - self._asked_at < SAFE_WAIT_MAX:
+            # (report 12-29: an update closed the moment the leader stepped into the next room, before its member
+            #  followed — the member was left a room back with hostiles and the party broke up. Leading a party:
+            #  close once everyone's walked in after us)
+            if self.ready_note():
+                self.s.log(f"Control folder: restart waits for {', '.join(behind)} to catch up")
+            return
         ld = self._leader()
         if ld and self.s.telnet.connected and not getattr(self, "_leader_stopped", None):
             # following someone else's party: stop them, or they walk off and leave us behind while we restart
@@ -386,6 +394,33 @@ class ControlBox:
         self.s.log("Control folder: closing for a restart")
         if self.on_restart:
             self.on_restart()
+
+    MEMBER_CATCHUP_SECS = 20       # a sneaking member walks in with no line: don't wait on them longer than this
+
+    def _members_behind(self, st, now) -> list:
+        """Party members who haven't walked into this room since we did (we lead: we follow nobody)."""
+        if self._leader():
+            return []
+        x = getattr(self.s.bot, "x", None)
+        if x is not None and getattr(x, "_following", None):
+            return []
+        me = (getattr(self.s.settings, "my_name", "") or "").split()[0].lower() if \
+            getattr(self.s.settings, "my_name", "") else ""
+        names = [n.split()[0] for n in (st.party or {}) if n and n.split()[0].lower() != me]
+        mv = getattr(st, "moved_at", None)
+        if not names or not mv or now - mv[1] > self.MEMBER_CATCHUP_SECS:
+            return []
+        here = " ".join(p.lower() for p in ((st.view.players if st.view else None) or []))
+        moves = getattr(st, "member_moves", None) or {}
+        out = []
+        for n in names:
+            m = moves.get(n.lower())
+            if m and m[1] == "in" and m[0] >= mv[1]:
+                continue
+            if n.lower() in here and not (m and m[1] == "out" and m[0] >= mv[1]):
+                continue
+            out.append(n)
+        return out
 
     @staticmethod
     def _hostile_here(st, bot) -> bool:

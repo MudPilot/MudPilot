@@ -283,6 +283,7 @@ class Session:
         self._load_learned()
         self._load_room_names()
         self._board_fixes()
+        self._item_edits()
         progress(62, "Laying out your paths and loops…")
         self.load_saved_paths()
         self._world_note()
@@ -1152,6 +1153,11 @@ class Session:
             pass
         if now - getattr(self, "_paths_scan_at", now - 30) >= 60:
             self.pick_up_new_paths()
+        try:                                 # (another character on this board saved an item edit)
+            from . import itemedits
+            itemedits.refresh(self.world, itemedits.board_of(self.settings))
+        except Exception:
+            pass
         while not self._bg.empty():
             try:
                 self._bg.get_nowait()()
@@ -3491,6 +3497,18 @@ class Session:
         except OSError:
             pass
 
+    def _item_edits(self):
+        """Game Data → Items → Add / Edit item: the board's own item details on top of the map (itemedits.py)."""
+        try:
+            from . import itemedits
+            n, aside = itemedits.apply(self.world, itemedits.board_of(self.settings))
+            if n:
+                self.log(f"Item editor: {n} item{'s' if n != 1 else ''} with your own details")
+            for nm in aside:
+                self.log(f"Item editor: the map has '{nm}' now — using its details, not the item you added")
+        except Exception as ex:
+            self.log(f"Item editor: couldn't read your item edits ({ex})")
+
     def _board_fixes(self):
         """Ways MME gets wrong, from walking them for real (board_fixes.py) — only where they fit this map."""
         try:
@@ -3707,6 +3725,7 @@ class Session:
         self._load_learned()
         self._load_room_names()
         self._board_fixes()
+        self._item_edits()
         self.spellbook.world = self.world
         self._load_unfindable()
         from .spells import apply_mana_overrides

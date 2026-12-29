@@ -13,6 +13,7 @@ from .macros import ALL_KEYS, split as macro_split
 from .players import RELATIONSHIPS
 from .spells import calc as spell_calc, is_attack_spell, spell_kind, ELEMENT_ABIL
 from . import gamerules as GR
+from . import itemedits as IE
 
 MUTED = "#8a94a6"
 ELEMENTS = {0: "cold", 1: "fire", 2: "stone", 3: "lightning", 5: "water"}
@@ -630,12 +631,18 @@ class GameData(ttk.Frame):
             rs = rules()
             only = q in ("auto", "auto-get", "get")
             only_st = q in ("stash", "auto-stash")
+            only_ed = q in ("edited", "added", "my items")
             n = 0
             for num, g in sorted((getattr(self.s.world, "gear", {}) or {}).items()):     # (this board's — ui2 12-20)
                 nm = g.get("name") or ""
                 if mine_only.get() and not rs.get(nm.lower()):
                     continue                           # (a player's ask, 12-12: like Monsters' 'Only monsters I've set…')
-                if only_st:
+                ed = "added by you" if IE.is_added(self.s.world, num) else \
+                    ("edited" if IE.is_edited(self.s.world, num) else "")
+                if only_ed:
+                    if not ed:
+                        continue
+                elif only_st:
                     if "stash" not in rs.get(nm.lower(), "").lower():
                         continue
                 elif only:
@@ -647,10 +654,13 @@ class GameData(ttk.Frame):
                     note = G.describe(self.s.world, g)
                 except Exception:
                     note = ""
+                if ed:
+                    note = f"✎ {ed} · {note}" if note else f"✎ {ed}"
                 gt = get_text(rs.get(nm.lower()))
                 t.insert("", "end", iid=str(num), values=(num, nm, gt + (self._tag("item_rules", nm) if gt else ""),
                                                           G.WORN_SLOT.get(int(g.get("Worn") or 0), ""),
-                                                          {0: "armour", 1: "weapon"}.get(int(g.get("ItemType") or -1), "item"), note))
+                                                          IE.ITEM_TYPES.get(int(g.get("ItemType") if g.get("ItemType") is not None else -1),
+                                                                          "item").lower(), note))
                 n += 1
                 if n >= 10000:                         # (was 2000 — Paradigm has 2,748 items, the rest never showed)
                     break
@@ -721,8 +731,28 @@ class GameData(ttk.Frame):
             except Exception:
                 pass
 
+        def edit(add=False):
+            """The item editor (Dan, 12-29): add an item the map hasn't got, or change one's details."""
+            from .itemeditor import ItemEditor
+            sel = t.selection()
+            if not add and len(sel) != 1:
+                messagebox.showinfo("Items", "Select one item to edit.", parent=self)
+                return
+
+            def saved(num):
+                fill(_v.get())
+                if num is not None and t.exists(str(num)):
+                    t.selection_set(str(num))
+                    t.see(str(num))
+            ItemEditor(self, self.app, None if add else int(sel[0]), on_saved=saved,
+                       name=(_v.get().strip() if add and _v.get().strip().lower() not in
+                             ("auto", "auto-get", "get", "stash", "auto-stash", "edited", "added", "my items")
+                             else ""))
+
         bar, _v = _search_bar(f, fill)
         bar.pack(fill="x")
+        ttk.Button(bar, text="Add item…", command=lambda: edit(True)).pack(side="left", padx=(12, 0))
+        ttk.Button(bar, text="Edit item…", command=edit).pack(side="left", padx=4)
         ttk.Checkbutton(bar, text="Only items I've set auto-get, stash, never or max for", variable=mine_only,
                         command=lambda: fill(_v.get())).pack(side="left", padx=12)
         self._scope_bar(f, lambda: fill(_v.get())).pack(fill="x", pady=(4, 0))
@@ -737,9 +767,21 @@ class GameData(ttk.Frame):
         # (Dan 12-13: books a room command hands you — 'pull book' — fill the pack; drop them as they come)
         ttk.Button(bb, text="Drop", command=lambda: set_rule("drop")).pack(side="left", padx=4)
         ttk.Label(bb, text="select items (Ctrl/Shift for several) · Auto-stash = get it and hide it in the stash room "
-                           "· Drop = never pick it up, drop it when it's in your pack · find 'auto' or 'stash' lists them",
+                           "· Drop = never pick it up, drop it when it's in your pack · find 'auto', 'stash' or "
+                           "'edited' lists them · right-click → Edit item",
                   style="Muted.TLabel").pack(side="left", padx=8)
         t.bind("<Double-1>", lambda e: set_rule("clear" if t.set(t.focus(), "Get") else "auto") if t.focus() else None)
+        menu = tk.Menu(t, tearoff=0)
+        menu.add_command(label="Edit item…", command=edit)
+        menu.add_command(label="Add item…", command=lambda: edit(True))
+
+        def popup(e):
+            row = t.identify_row(e.y)
+            if row:
+                t.selection_set(row)
+                t.focus(row)
+            menu.tk_popup(e.x_root, e.y_root)
+        t.bind("<Button-3>", popup)
         if not gear:
             ttk.Label(f, text="No item data yet — re-import this board's MME file.", style="Muted.TLabel").pack(anchor="w")
         fill()
