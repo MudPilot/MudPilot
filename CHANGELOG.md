@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.325
+**New**
+- Settings → Combat → Backstab: "Shield with the normal weapon". After the backstab it goes on with a one-handed
+  normal weapon. The same shield as the backstab one just stays on; a two-handed normal weapon gets none. Blank =
+  as before (whatever came off goes back on).
+
+**Fixes**
+- Hands off with auto-reconnect: after a reconnect it now waits at the realm menu instead of going in by itself.
+- Black Moat: the Rancid Underwater Passage is run through like the Black Moat, and Sneak by no longer stops to help
+  a party member fight in a room you can drown in.
+- Sneaking with a backstab opener: the room's pre-attack spell now goes after the backstab, not before it. It was
+  breaking the sneak and costing the opening round.
+- Back button: after walking forward from a Go to's out-and-back, Back retraces your own steps instead of skipping
+  over them.
+- Two searches in a row no longer make it try to pick up an item it already picked up.
+
 ## 0.8.324
 **New**
 - Realms with goto's (sys goto sil, khaz…): when a party member is lost and three searches didn't find them, the

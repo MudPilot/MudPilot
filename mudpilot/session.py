@@ -1668,7 +1668,10 @@ class Session:
                 self._on_closed("quiet line, no answer")
         elif not getattr(self, "hold_realm", False) and now - last > 45 and now - self._connected_at > 45 \
                 and not getattr(self, "_left_at", 0) and self.settings.auto_enter_realm \
-                and now - getattr(self, "_user_sent_at", 0) > 120:
+                and now - getattr(self, "_user_sent_at", 0) > 120 \
+                and not getattr(self, "_enter_pending", None):
+            # (report 12-29: not while an entry waits at the realm menu — Hands off holds it there on purpose, and
+            #  that 'stall' re-logged every 105 s for 15 minutes; switched off, it goes on the next tick)
             # only a login that's stuck on its own: not you in train stats / the character editor (left on
             # purpose), not you browsing the BBS menus yourself, and not with auto-enter off
             self.log("Stuck at the login / menu for 45 s with nothing coming in — reconnecting")
@@ -2526,6 +2529,20 @@ class Session:
             send = t.get("send", "")
             if i == "enter-realm":
                 d = self.servertick.enter_delay()
+                if getattr(self.settings, "hands_off", False):
+                    # report 12-29: with Hands off on, a delayed 'Enter on the tick' waited (the tick sits out) but
+                    # an unknown tick sent E at once — the 10th auto-reconnect went in at 11% HP to the room it had
+                    # hung up from, nothing acted, dead in 2 s. Hands off = never in by itself: held here, it goes
+                    # in when you switch Hands off off (or type it)
+                    self._fired_once.add(i)
+                    self._enter_pending = (time.time() + max(d or 0.0, 0.0), send)
+                    self.log(f"Hands off: at the realm menu — not going in by itself. Switch Hands off off "
+                             f"(or type {send}) to go in")
+                    try:
+                        self.on_alert("Hands off: waiting at the realm menu")
+                    except Exception:
+                        pass
+                    continue
                 if d is not None and d > 0.05:
                     # pMUD's Enter on Tick: go in just after the server tick — a whole round before anything acts
                     self._fired_once.add(i)

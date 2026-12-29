@@ -67,5 +67,23 @@ g.feed_partial("[HP=38/MA=8]:")
 g.view_seq += 1
 sent.clear(); b._loot_wait = None; b.loot()
 check(f"Get cash off: left ({sent})", not any("silver" in c for c in sent))
+# report 12-29: two searches answered before the 'get'; the crowns already picked up were asked for again
+st.loot_cash = True
+g.candidates = [(1, 311)]
+g.search_found = None; b._search_taken = 0
+line("[HP=104/104]:search")
+line("You notice 3 gold crowns, 61 silver nobles, icy scroll here.")
+g.feed_partial("[HP=104/104]:")
+g.view = RoomView("Common Room", {"N", "S"}, [], [], [], time.time()); g.view_seq += 1
+sent.clear(); b._loot_wait = None; b.loot()
+check(f"crowns asked for ({sent})", "get 3 gold crowns" in sent)
+line("[HP=104/104]:search")
+line("You notice 3 gold crowns, 61 silver nobles, icy scroll, hooded mask here.")
+g.feed_partial("[HP=104/104]:")
+line("You picked up 3 gold crowns")
+g.feed_partial("[HP=104/104]:")
+g.view = RoomView("Common Room", {"N", "S"}, [], [], [], time.time()); g.view_seq += 1
+sent.clear(); b._loot_wait = None; b.loot()
+check(f"crowns not asked for again after the pickup ({sent})", not any("crowns" in c for c in sent))
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

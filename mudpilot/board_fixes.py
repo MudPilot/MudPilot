@@ -229,7 +229,9 @@ ASK_WEARING = {"ice tear": "gnomish fish-helm"}
 # (Dan 12-25: "The moat in Dark-Elf City — it should just run or sneak past everything. You gobble dirty water and take
 #  damage the whole time, in addition to drowning if you're not fast enough, so that area shouldn't be a fight area
 #  unless you're looping.") Rooms by name that count as deadly (run past everything, never stop) while travelling.
-RUN_THROUGH_ROOMS = {"black moat"}
+# (report 12-29: the trip to the castle goes 8/633 down through the Rancid Underwater Passage, 8/631-632 — the same
+#  dirty water, MME room spell 453, ~20 serpents. Not on the list, the party stood there waiting and fought)
+RUN_THROUGH_ROOMS = {"black moat", "rancid underwater passage"}
 
 # (Dan 12-25: "not need a raft to go from the pier to Island Beach Landing — it's 1 room on the water, not worth getting
 #  a raft for") water rooms you just swim through: their room spell (Stock: 753, up to 20 damage) is dropped, so no

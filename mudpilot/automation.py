@@ -5000,8 +5000,10 @@ class Automation:
         lim_ = self.x.leader_target(self.x.party_limits(targets_))
         eco_ = self._eco_filter(lim_)
         if lim_ and len(eco_) < len(lim_) and cfg.sneak_by and cfg.auto_combat and self.walking \
-                and self._member_fighting():
-            eco_ = lim_                               # (sneaking by and a member's fighting: the whole room, not Eco's pick)
+                and self._member_fighting() and not self.in_deadly():
+            eco_ = lim_                              # (sneaking by and a member's fighting: the whole room, not Eco's pick)
+            # (not in a room you can't stay in — report 12-29: a member's swing at the serpents that followed us up
+            #  into the Black Moat put the whole room back and it fought in the water)
         mobs = self.manual.prefer(eco_)
         self._sneak_by_count()
         pre_sneak = mobs
@@ -5206,6 +5208,7 @@ class Automation:
             self._pre_done = False
             self._pre_tries = 0
             self._pre_sent = 0.0
+            self._pre_after_bs = 0
             self._danger_open_done = False
             self._dopen = None
             self._risky = None
@@ -5486,8 +5489,17 @@ class Automation:
         self._pre_sent = 0.0
         if self._pre_done or self._pre_tries >= self.PRE_TRIES:
             return False
-        if self._pre_tries == 0 and st.in_combat:
+        after_bs = time.time() - (getattr(self, "_pre_after_bs", 0) or 0) < 60
+        if self._pre_tries == 0 and st.in_combat and not after_bs:
             return False                                   # the fight's already on: it's for opening one
+        if after_bs and st.in_combat:
+            # (report 12-29: held for the backstab) the backstab's round first, the usual weapon back on, then the
+            # curse — early in a round, the attack put straight back after it, so no round goes by without a swing
+            if self._bs_pending() or getattr(self, "_bs_back", None) or getattr(self, "_bs_wait", None):
+                return False
+            clock = getattr(self.s, "clock", None)
+            if clock and clock.left() and not self.early_in_round():
+                return False
         if len(mobs) < max(1, int(cfg.pre_attack_min_mobs or 1)):
             return False
         from .spells import spell_kind
@@ -5505,6 +5517,12 @@ class Automation:
                 return False
             if rec and kind in (None, "single") and sb_.useless(rec, sp):
                 return False
+        if not st.in_combat and self._pre_tries == 0 and self._bs_opens(tgt, len(mobs)):
+            # (report 12-29: sneaking with 4 monsters here, 'pclo' went first — casting ends the sneak, so the fight
+            #  opened with a plain attack and a weapon swap, and the monsters got their round in first) the backstab
+            #  opens the fight; the curse goes after it lands
+            self._pre_after_bs = time.time()
+            return False
         if not self.slot_free() or not self.ready("pre", 3):
             return True                                    # (a spell already out this round: it'd be refused)
         self._pre_tries += 1
@@ -5513,7 +5531,43 @@ class Automation:
         self.status = f"Opening with {short}" + (f" (try {self._pre_tries})" if self._pre_tries > 1 else "")
         self._pre_cmd = cfg.cast_cmd.format(short=short, target=target).strip()
         self.send(self._pre_cmd)
+        ac = getattr(self, "_attack_cmd", None)
+        if st.in_combat and after_bs and ac and self._bot_attack_ok() and not self._broke_off(time.time()):
+            # mid-fight (after the backstab): the attack back on at once, as a mid-fight heal does — never the 'bs'
+            atk = ac[0]
+            if self.BS_RE.match(str(atk or "")):
+                atk = getattr(self, "_bs_plain", None) or cfg.attack_cmd.format(target=tgt)
+            self.send(atk)
+            self._cast_sent_at = time.time()
+            self._attack_cmd = (atk, time.time())
         return True
+
+    def _bs_opens(self, tgt: str, n_mobs: int) -> bool:
+        """The next attack would be a backstab (_opening_attack's checks, without its side effects)."""
+        cfg, st = self.cfg, self.st
+        if not cfg.bs_attacks:
+            return False
+        lim = int(cfg.bs_max_mobs or 0)
+        tried = getattr(self, "_bs_try", None)
+        if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
+            return False
+        if getattr(cfg, "bs_smart", False):
+            v_ = st.view
+            names = [m[0].lower() for m in (v_.monsters if v_ else [])]
+            t = (tgt or "").lower()
+            name = next((n for n in names if t and (n == t or t in n.split())), None) or \
+                (names[0] if len(names) == 1 else None)
+            rec = self._bs_stats().get(name) if name else None
+            if rec and rec[0] >= self.BS_SMART_TRIES and rec[1] < self.BS_SMART_RATE * rec[0]:
+                return False
+        if st.sneaking:
+            return True
+        if getattr(st, "hidden_room", None) is None or st.hidden_room != st.room:
+            return False
+        bw = (cfg.backstab_weapon or "").lower()
+        from .gamestate import wielded
+        held = (getattr(self, "_held", None) or wielded(st.carrying or "") or "").lower()
+        return not bw or held == bw or self._bs_missing(cfg.backstab_weapon)
 
     def _answer_secs(self) -> float:
         """How long the game takes to answer a command here: the recent step → room shown median + a little, 0.4-2 s.
@@ -6251,7 +6305,7 @@ class Automation:
             if self.in_run_through():
                 if getattr(self, "_hurry_said", None) != st.view_seq:
                     self._hurry_said = st.view_seq
-                    self.log("Black Moat: running past " + ", ".join(sorted({sh for sh, _r in mobs}))
+                    self.log(f"{st.view.name}: running past " + ", ".join(sorted({sh for sh, _r in mobs}))
                              + " — no fighting in the water")
                 return []
             if getattr(self, "_hurry_said", None) != st.view_seq:
@@ -7435,9 +7489,8 @@ class Automation:
                 return False
             off = getattr(self, "_bs_off", "")
             sh_ = (getattr(self.cfg, "bs_shield", "") or "").strip()
-            back = ([f"remove {sh_}"] if sh_ and getattr(self, "_bs_shield_on", False) else []) + \
-                self._bs_free_hand(main, sh_ if getattr(self, "_bs_shield_on", False) else "") + \
-                [f"eq {main}"] + ([f"eq {off}"] if off else [])   # (holding it after a restart)
+            back = self._bs_back_cmds(main, sh_ if getattr(self, "_bs_shield_on", False) else "", off)
+            #  (holding it after a restart)
         self._bs_back = None
         self._bs_unswap_at = time.time()
         self._bs_shield_on = False
@@ -7509,10 +7562,38 @@ class Automation:
         if main and main.lower() == bs.lower():
             main = ""
         self._bs_main, self._bs_off = main or getattr(self, "_bs_main", ""), off
-        back = ([f"remove {shield}"] if shield and getattr(self, "_bs_shield_on", False) else []) + \
-            (self._bs_free_hand(main, shield if getattr(self, "_bs_shield_on", False) else "", off) if main else []) + \
-            ([f"eq {main}"] if main else []) + ([f"eq {off}"] if off else [])
+        back = self._bs_back_cmds(main, shield if getattr(self, "_bs_shield_on", False) else "", off)
         return pre, back
+
+    def _bs_back_cmds(self, main, bs_shield_on="", off=""):
+        """After the backstab: the backstab shield off, the normal weapon on, and the off-hand item back — or the
+        'Shield with the normal weapon' (Dan, 12-28: there was a shield slot for the backstab but none for melee).
+        The same shield for both stays on; a two-handed normal weapon gets no shield."""
+        ms = (getattr(self.cfg, "main_shield", "") or "").strip()
+        if ms and main and self._two_handed(main):
+            ms = ""
+        keep = bool(ms and bs_shield_on and ms.lower() == bs_shield_on.lower())
+        if ms and not bs_shield_on and not off:
+            from .gamestate import worn_list
+            seen = getattr(self, "_wear_seen", None) or {}
+            if seen.get(ms.lower()) is True or any(n.lower() == ms.lower() and seen.get(n.lower()) is not False
+                                                   for n, _sl in worn_list(self.st.carrying or "")):
+                ms = ""                              # nothing came off the off hand and it's on already
+        out = [f"remove {bs_shield_on}"] if bs_shield_on and not keep else []
+        if main:
+            out += self._bs_free_hand(main, bs_shield_on, off)
+            out.append(f"eq {main}")
+        if ms and not keep:
+            out.append(f"eq {ms}")                   # the melee shield wins the off hand over what came off
+        elif off and not keep:
+            out.append(f"eq {off}")
+        return out
+
+    def _two_handed(self, name) -> bool:
+        g = (getattr(self.s.world, "gear", None) or {})
+        by_name = {(x.get("name") or "").lower(): x for x in g.values()}
+        n = (name or "").lower()
+        return int((by_name.get(n) or {}).get("WeaponType") or 0) in (1, 3) or n in getattr(self, "_bs_two", set())
 
     def _bs_free_hand(self, main, removing="", gone=""):
         """['remove <off-hand item>'] when the usual weapon is two-handed and an off-hand item is worn with the blade
@@ -15858,12 +15939,17 @@ class Automation:
             #  one expected — look-alike Slum Street rooms — the trail was rebuilt from a history holding the Back
             #  moves, so the next Back went to the room just left and on down that way. Now a step that returns to
             #  the room before cancels the step out (a breadcrumb trail): rebuilt, it still leads the way you came)
+            # (report 12-29, 'back button not going back': only Back's own steps cancel out. A Go to back along the
+            #  road you'd come in by, three rooms out again, then Back: every step of the walk cancelled out, so Back
+            #  went on up the road you first came in by — n, ne, ne — instead of back to the room you'd just left)
+            now_ = time.time()
+            bm = {(a, b_) for a, b_, t_ in (getattr(self, "_back_moves", None) or ()) if now_ - t_ < 600}
             trail = []
             for h in list(hist) + [here]:
                 h = tuple(h)
                 if trail and trail[-1] == h:
                     continue
-                if len(trail) >= 2 and trail[-2] == h:
+                if len(trail) >= 2 and trail[-2] == h and (trail[-1], h) in bm:
                     trail.pop()
                 else:
                     trail.append(h)
@@ -15880,6 +15966,8 @@ class Automation:
             self._back_trail = None
             return False
         self._back_trail = {"trail": trail, "pos": pos - 1, "expect": prev, "t": time.time()}
+        self._back_moves = (list(getattr(self, "_back_moves", None) or [])
+                            + [(tuple(here), tuple(prev), time.time())])[-50:]
         self.send(ex.text_command if ex.kind == "text" and ex.text_command else ex.dir.lower())
         return True
 

@@ -1392,6 +1392,9 @@ class App:
         self._row(f, r, "Shield with the backstab weapon", "bs_shield", kind="entry", width=20,
                   hint="worn with a 1-handed backstab weapon, taken off for the normal weapon after the backstab "
                        "(landed or not) — blank = none"); r += 1
+        self._row(f, r, "Shield with the normal weapon", "main_shield", kind="entry", width=20,
+                  hint="worn with a 1-handed normal weapon after the backstab (the same shield as above just stays "
+                       "on) — blank = whatever I had on"); r += 1
         self._check(f, "bs_remove_shield", "Take my shield (off-hand item) off for the backstab, back on after "
                     "(always done for a two-handed backstab weapon)").grid(
             row=r, column=0, columnspan=3, sticky="w"); r += 1

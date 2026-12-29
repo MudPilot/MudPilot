@@ -52,6 +52,8 @@ check(f"…and again with no remembered trail at all", back() == walk[1])
 # a walk that stepped into a side room and out again: Back skips the detour
 g.history.clear(); g.history.extend([walk[0], walk[1], walk[2], walk[1], walk[2], walk[3]]); g.candidates = [walk[3]]
 b._back_trail = None
-check("a to-and-fro on the way: Back still goes the way you came", back() == walk[2] and back() == walk[1] and back() == walk[0])
+b._back_moves = []
+# (report 12-29: only Back's own steps cancel out — your own to-and-fro is the way you came, step by step)
+check("a to-and-fro of your own: Back retraces it", [back() for _ in range(5)] == [walk[2], walk[1], walk[2], walk[1], walk[0]])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

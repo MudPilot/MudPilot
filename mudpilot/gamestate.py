@@ -755,6 +755,20 @@ class GameState:
                     if items:
                         self.search_found = {"room": self.room, "items": items, "t": time.time()}
 
+    def _search_gone(self, text: str):
+        """A 'search' find that's been picked up (or the game says isn't there) is off the list (report 12-29: a
+        2nd 'search' answered before the 'get' did, and the crowns already picked up were asked for again)."""
+        sf = getattr(self, "search_found", None)
+        if not sf or not sf.get("items"):
+            return
+        m = re.match(r"^You (?:picked up|took|don't see) (?:an? |the |\d+ )?(.+?)[.!]?$", text.strip(), re.I)
+        if not m:
+            return
+        gone = m.group(1).strip().lower()
+        left = [(q, n) for q, n in sf["items"] if n.lower() != gone]
+        if len(left) != len(sf["items"]):
+            sf["items"] = left
+
     def _scan_abil_table(self, text: str) -> bool:
         t = text.strip()
         sec = ABIL_SECTIONS.get(t.lower())
@@ -964,6 +978,7 @@ class GameState:
                 ck = coin_kind(name)
                 if ck:
                     self.coins[ck] = self.coins.get(ck, 0) + qty
+        self._search_gone(text)
         m = re.match(r"^You (picked up|dropped|hid|stashed|deposited) (\d+) (.+?)\.?$", text.strip(), re.I)
         if m:
             ck = coin_kind(m.group(3))
