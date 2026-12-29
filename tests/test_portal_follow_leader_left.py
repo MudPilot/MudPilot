@@ -68,6 +68,13 @@ try:
     feed("Miserable steps into the swirling vortex.", "Your party has been disbanded.")
     went, out = after(s, sent, feed)
     check(f"leader stepped into the vortex: followed ({out})", went and "go vortex" in out)
+
+    # 5. Omni 12-28: held, the leader walked out a plain exit — the room's only command isn't the way they went
+    s, sent, feed = setup()
+    feed("Miserable just left to the northeast.", "You can't seem to move anywhere!",
+         "You are no longer following Miserable.")
+    went, out = after(s, sent, feed)
+    check(f"leader walked out an exit: no 'go vortex' ({out})", not went and "go vortex" not in out)
 except Exception as e:
     import traceback; traceback.print_exc(); check(f"no exception ({e})", False)
 

@@ -6090,6 +6090,10 @@ class Automation:
             why = "being attacked" if being_hit else "in combat"
         elif lt and time.time() - lt[1] < 8:
             why = f"{leader} is fighting"
+        elif self._sneak_hopeless():
+            # we can't sneak (Stealth 0 / heavy gear): the monsters see us anyway, and the leader fights what we
+            # bring on (report 12-29: a cleric behind a sneaking ranger watched it fight every room alone)
+            why = "we can't sneak, so they see us anyway"
         elif self._member_broke():
             why = f"{self._member_broke()}'s sneak broke"
             stacked, est, hp = self._sneak_stacked(mobs)

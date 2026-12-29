@@ -263,12 +263,18 @@ class Extras:
             return False
         if any(pw["leader"].lower() == p.split()[0].strip(".,*").lower() for p in (st.view.players or []) if p):
             return False                              # still here — it was a plain disband
+        if abs(pw["t"] - getattr(self, "_leader_walked", 0)) < 10:
+            self._portal_watch = None                 # the leader walked out an ordinary exit: comeback's job
+            return False
         r = self.b.s.world.room(st.room) if st.room else None
-        cmds = []
+        cmds, dest = [], {}
         for ex in (r.exits.values() if r else []):
             if ex.kind == "text" and ex.text_commands:
                 cmds.append(ex.text_commands)
-        word = (pw.get("word") or ("", 0))[0]
+                if not ex.chance and not ex.scatter:
+                    dest[ex.text_commands[0]] = ex.to
+        wd = pw.get("word") or ("", 0)
+        word = wd[0] if abs(pw["t"] - wd[1]) < 15 else ""   # (an old 'steps into' from minutes ago isn't this one)
         pick = None
         if word:
             pick = next((c[0] for c in cmds if any(w in " ".join(c).lower() for w in word.split()[-1:])), None)
@@ -279,6 +285,10 @@ class Extras:
             return False
         self.b.log(f"{pw['leader']} went through ('{pick}') and the party broke — following")
         self.send(pick)
+        if dest.get(pick):
+            # where it takes us, so '@where' answers right even if the far side is pitch black (Omni 12-28: Tank
+            # kept saying 7/1008 from the dark plane and the leader gave up looking)
+            self.b.s.state.set_room(dest[pick])
         return True
 
     def leader_watch(self):
@@ -390,6 +400,12 @@ class Extras:
                 # following, and the party broke: if the leader just stepped through a portal, go after them
                 self._portal_watch = {"leader": ld, "t": time.time(), "room": st.room,
                                       "word": getattr(self, "_leader_went", None)}
+        ml = re.match(r"^([A-Z][a-z]+) (?:just )?left (?:to the \w+|(?:up|down)wards)", t)
+        if ml and getattr(self, "_following", None) and ml.group(1).lower() == self._following.lower():
+            # the leader walked out a plain exit and we didn't go with them (held, resting): not a portal — Omni
+            # 12-28 00:47, Tank held by silvery manacles saw Miserable walk ne out of Dhelvanen's room, took the room's
+            # only command ('ask Dhelvanen ready') for the way they went and teleported back to the dark plane alone
+            self._leader_walked = time.time()
         mw = re.match(r"^([A-Z][a-z]+) (?:steps|walks|jumps|dives|climbs|disappears|vanishes|leaps) (?:in|into|through) "
                       r"(?:the |a |an )?(.+?)[.!]?$", t)
         if mw and getattr(self, "_following", None) and mw.group(1).lower() == self._following.lower():

@@ -118,5 +118,11 @@ check("restarted leader still sneaking by: follower holds fire", F.bot._sneak_by
 F.partysync.command("Buddy", "hi tune lvl=10")
 check("another MudPilot's hi: still holding fire", F.partysync.sneakby_leader() == "Miserable")
 
+# 6. report 12-29: a follower that can't sneak (Stealth 0) fights with the sneaking leader — the monsters see it anyway
+F.bot._sneak_hopeless = lambda: True
+check("follower with Stealth 0: fights", F.bot._sneak_by_filter([orc], False) == [orc])
+F.bot._sneak_hopeless = lambda: False
+check("...one that can sneak still holds fire", F.bot._sneak_by_filter([orc], False) == [])
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

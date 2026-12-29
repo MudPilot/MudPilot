@@ -37,6 +37,8 @@ PDEAD_RE = re.compile(r"^([A-Z][a-z]+) (?:collapses|falls to the ground|is dead|
                       r"is killed)", re.I)
 SERVER_PVP_RE = re.compile(r"^Server PvP Message:.*\byou\b", re.I)
 # the game's first warning, before any damage: "Bob moves to attack you!" / "…attack everyone in the room!"
+# Paradigm: a player readying a room attack ("Painful is poised to assault the room!", 12-27, Dan: count it as PvP)
+POISED_RE = re.compile(r"^([A-Z][a-z]+) is poised to assault the room\b")
 MOVE_ATTACK_RE = re.compile(r"^([A-Z][a-z]+) (?:moves|turns|charges) to attack (you|everyone in the room)\b")
 ARRIVE_RE = re.compile(r"^([A-Z][a-z]+)\s+(?:just\s+)?(?:walks|runs|sneaks|wanders|arrives|enters|appears|stumbles|flies|"
                        r"limps|crawls|steps|comes)\b.*(?:into the room|from|out of)")
@@ -168,6 +170,10 @@ class Safety:
         elif mm and self.is_player(mm.group(1)) and mm.group(1).lower() not in self.friends() \
                 and mm.group(1).lower() not in party:
             attacker, victim = f"{mm.group(1)} moves to attack {mm.group(2)}", "you"
+        elif (pz := POISED_RE.match(t)) and getattr(self.s.world, "paradigm", False) and self.is_player(pz.group(1)) \
+                and pz.group(1).lower() not in self.friends() and pz.group(1).lower() not in party \
+                and pz.group(1).lower() != me:
+            attacker, victim = f"{pz.group(1)} is poised to assault the room", "you"
         else:
             m = PVP_RE.match(t) or HIT_YOU_RE.match(t)
             sneak = bool(re.search(r"\b(?:backstabs?|sneaks? up)\b", t, re.I))     # a hidden player: never a spell

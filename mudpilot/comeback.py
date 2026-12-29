@@ -1256,6 +1256,9 @@ class Comeback:
             return
         s, b, st = self.s, self.s.bot, self.s.state
         now = time.time()
+        if f["phase"] == "sysg":
+            self._sysg_tick(f)
+            return
         gone_at = (self.missing.get(f["name"]) or {}).get("t") or f.setdefault("t0", f["t"])
         rejoined = any(n.lower() == f["name"].lower() and (rec or {}).get("t", 0) > gone_at
                        for n, rec in (st.party or {}).items())   # seen in a 'par' / joined since they went missing
@@ -1404,10 +1407,66 @@ class Comeback:
                 self._ask_where(f["name"])
                 self.fetch.update(back=back, tries=tries)
                 return
+            if self._sysg_regroup(f):
+                return
             self.fetch = None
             b.stop(f"Stopped: lost {f['name']} — they never turned up where they said. Waiting for them "
                    f"(Rego carries on without them)")
             s.on_alert(f"Lost {f['name']} — stopped and waiting")
+
+    SYSG_WAIT = 120              # last-ditch sys goto regroup: how long to wait at the landing for the lost one
+
+    def _sysg_regroup(self, f) -> bool:
+        """Last ditch on a realm with goto's (Dan, 12-28: Omni, Tank teleported away in a pitch-black plane and kept
+        answering @where with the room it left — the party sat 14 h): everyone 'sys goto sil', the lost one too
+        ('@do'), regroup where it lands, then carry on. Once per search."""
+        cfg, s, b = self.cfg, self.s, self.s.bot
+        if f.get("sysg_tried") or not getattr(cfg, "sys_gotos", False) or not self.leading() or s.state.dead:
+            return False
+        cmds = [c.strip().lower() for c in re.split(r"[,\s]+", getattr(cfg, "sys_goto_cmds", "") or "") if c.strip()]
+        if not cmds:
+            return False
+        what = f"sys goto {next((c for c in cmds if c.startswith('sil')), cmds[0])}"
+        resume = getattr(b, "resume", None)
+        if b.walking:
+            b.stop(f"Stopped: regrouping with {f['name']} by '{what}'")
+            resume = getattr(b, "resume", None) or resume
+        s.log(f"Comeback: {f['name']} can't be found — last try: the whole party '{what}', {f['name']} too, "
+              f"and regroup where it lands")
+        s.send(f"/{f['name']} @do {what}", from_bot=True)
+        s.send(what, from_bot=True)                  # (before_send: '@party sys goto …' to the ones here)
+        tp = getattr(self, "teleport", None)
+        if tp is not None and self.teleport_active():
+            if f["name"] not in tp["members"]:
+                tp["members"].append(f["name"])
+            tp["gone"].add(f["name"])
+        f.update(phase="sysg", t=time.time(), sysg_tried=True, sysg_resume=resume)
+        return True
+
+    def _sysg_tick(self, f) -> bool:
+        s, b, st, now = self.s, self.s.bot, self.s.state, time.time()
+        back = any(n.lower() == f["name"].lower() and (rec or {}).get("t", 0) > f["t"] for n, rec in (st.party or {}).items())
+        if back:
+            self.fetch = None
+            self.missing.pop(f["name"], None)
+            s.log(f"Comeback: {f['name']} is back after the sys goto — carrying on")
+            if f.get("sysg_resume") and not b.walking:
+                b.resume = f["sysg_resume"]
+                b.rego()
+            return True
+        if self._here(f["name"]) and now - f.get("sysg_inv", 0) > 15:
+            f["sysg_inv"] = now
+            s.send(f"invite {f['name']}", from_bot=True)
+        if now - f["t"] > self.SYSG_WAIT:
+            self.fetch = None
+            if f.get("sysg_resume"):
+                b.resume = f["sysg_resume"]
+            b.stop(f"Stopped: lost {f['name']} — not even a sys goto brought them back. Waiting for them "
+                   f"(Rego carries on without them)")
+            s.on_alert(f"Lost {f['name']} — stopped and waiting")
+            return True
+        b.status = f"Waiting for {f['name']} after the sys goto"
+        return True
 
     def _near(self, room, hops=2) -> bool:
         """`room` is at most `hops` exits from where we stand (and no teleport of ours in between)."""

@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.324
+**New**
+- Realms with goto's (sys goto sil, khaz…): when a party member is lost and three searches didn't find them, the
+  leader now has a last try before stopping: the whole party, the lost one included, does 'sys goto sil', regroups
+  where it lands and carries on. If they still don't turn up within two minutes, it stops and waits as before.
+
+**Fixes**
+- Paradigm: a player who "is poised to assault the room" now counts as PvP (Hang up on PvP), a couple of seconds
+  before their attack lands. Not for your party, your friends or yourself.
+- Sneak by: a follower that can't sneak (Stealth 0, heavy gear) now fights alongside its sneaking leader. The
+  monsters see it anyway, and the leader was fighting every room on its own.
+- A follower held in place (manacles, webs) while the leader walks out an ordinary exit no longer takes the room's
+  special command (like 'ask … ready') for the way the leader went. It used to teleport away alone.
+- A follower that goes through a room command after its leader now knows where that put it, even when the far side
+  is pitch black, so "@where" answers right.
+
 ## 0.8.323
 **New**
 - Paradigm: a ready-made loop, **Pull books (Hidden Study)**. It pulls a book on a Hidden Study bookshelf over and over
