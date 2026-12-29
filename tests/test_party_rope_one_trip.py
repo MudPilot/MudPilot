@@ -43,7 +43,7 @@ b.held_items = lambda: set()
 b.partyflags.check = lambda *a, **k: False
 planned = []
 real_plan = er.plan
-er.plan = lambda mp, loop, missing, near=None: planned.append(list(missing)) or (True, "")
+er.plan = lambda mp, loop, missing, near=None, **kw: planned.append(list(missing)) or (True, "")
 b._goto_target = (1, 1450)
 main = path("Go to 1/1450 Black House, Basement", [Step("D", 0, "D", [], (1, 1313), (1, 1450))])
 

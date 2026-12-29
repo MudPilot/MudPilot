@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.327
+**Fixes**
+- Encumbrance is now worked out between inventory reads: coins picked up or dropped (3 coins = 1 encumbrance) and
+  items by their weight. It used to stay at whatever the last 'i' said, for hours, while the pack filled with coins.
+  'i' checks it once an hour in a quiet moment, and whenever a pickup is refused; never once per coin.
+
 ## 0.8.326
 **New**
 - Item editor (Game Data → Items → Add item… / Edit item…, or right-click an item). Add an item the map data

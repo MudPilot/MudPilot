@@ -76,7 +76,7 @@ check(f"the walk to the shop for Buddy's raft: no @have ({sent})", not [c for c 
 er.cancel(); er._rounds.clear(); er.known_have.clear()
 planned = []
 real_plan = er.plan
-er.plan = lambda mp, loop, missing, near=None: planned.append(list(missing)) or (True, "")
+er.plan = lambda mp, loop, missing, near=None, **kw: planned.append(list(missing)) or (True, "")
 b.carry_sets = lambda mp: [frozenset({IDOL})]
 b.missing_items = lambda mp: ([KEY, IDOL], [])
 b._goto_target = (16, 317)

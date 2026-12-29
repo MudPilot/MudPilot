@@ -325,6 +325,14 @@ def coin_kind(name: str) -> str | None:
     return None
 
 
+COINS_PER_ENC = 3
+
+
+def coin_enc(coins: dict) -> int:
+    """What coins weigh: 3 coins = 1 encumbrance, any kind."""
+    return sum(int(v or 0) for v in (coins or {}).values()) // COINS_PER_ENC
+
+
 class GameState:
     # Bug hunt 2026-11-29 (Revolution's box, the Copse): "A copsewight thunders in from the west!" comes just BEFORE
     # the room display that already lists it — the look it asked for showed nothing new and held the first cast
@@ -399,6 +407,9 @@ class GameState:
         self.lives = None
         self.wealth = None
         self.enc = None                     # (cur, max, word, pct)
+        self.enc_read_at = 0.0              # when 'i' last gave the encumbrance (the rest is worked out — below)
+        self._enc_base = None               # encumbrance without coins, at that read…
+        self._enc_items = 0                 # …and the weight of items picked up / dropped since
         self.carrying = ""
         self.coins: dict = {}               # coin kind -> how many you carry (from 'i', pickups and drops)
         self.keys = ""
@@ -986,6 +997,8 @@ class GameState:
                 ck = coin_kind(name)
                 if ck:
                     self.coins[ck] = self.coins.get(ck, 0) + qty
+            self._enc_base = self.enc[0] - coin_enc(self.coins)
+            self._enc_items, self.enc_read_at = 0, time.time()
         self._search_gone(text)
         m = re.match(r"^You (picked up|dropped|hid|stashed|deposited) (\d+) (.+?)\.?$", text.strip(), re.I)
         if m:
@@ -994,6 +1007,7 @@ class GameState:
                 n = int(m.group(2)) * (1 if m.group(1).lower() == "picked up" else -1)
                 self.coins[ck] = max(0, self.coins.get(ck, 0) + n)
                 self.coins_at = time.time()
+                self._enc_work_out()
                 if n > 0:
                     # copper looted counts what the game says you got (0.8.201, bug hunt: it counted the 'get' as
                     # sent — refused and partial pickups too)
@@ -1215,6 +1229,31 @@ class GameState:
     INV_WEAR_RE = re.compile(r"^You are now (?:wearing|holding|wielding) (?:an? |the )?(.+?)\.?$", re.I)
     INV_REMOVE_RE = re.compile(r"^You have removed (?:an? |the )?(.+?)\.?$", re.I)
 
+    def _enc_work_out(self):
+        """Encumbrance between 'i's (Dan, 12-29: no 'i' for every coin — work it out, check it now and then): the
+        last read's weight without coins + items picked up / dropped since + coins carried now (3 to 1 — from a
+        report: 6,812 coins + 2,530 of gear read 4,800/4,800)."""
+        if not self.enc or self._enc_base is None:
+            return
+        cur, mx, word, _pct = self.enc
+        new = max(0, min(mx, self._enc_base + self._enc_items + coin_enc(self.coins)))
+        if new == cur:
+            return
+        pct = new * 100 // mx if mx else 0
+        if pct >= 67:
+            word = "Heavy"
+        elif str(word).lower() == "heavy":
+            word = "Medium"
+        self.enc = (new, mx, word, pct)
+
+    def _item_weight(self, name, qty):
+        w = getattr(self, "world", None)
+        try:
+            g = w.gear_named(re.sub(r"\s*\([^)]*\)\s*$", "", name).strip()) if w else {}
+            return int(g.get("Encum") or 0) * max(1, int(qty or 1))
+        except Exception:
+            return 0
+
     def _inv_delta(self, text):
         """pMUD: keep 'what you carry' current between 'i's — picked up, dropped, sold, worn, removed."""
         t = text.strip()
@@ -1225,6 +1264,9 @@ class GameState:
         if m and not re.search(r"\b(?:copper farthings?|silver nobles?|gold crowns?|platinum pieces?|runic coins?)\b",
                                m.group(2), re.I):
             items.append(((m.group(1) + " ") if m.group(1) and m.group(1) != "1" else "") + m.group(2))
+            if self._enc_base is not None:
+                self._enc_items += self._item_weight(m.group(2), m.group(1))
+                self._enc_work_out()
         else:
             m = self.INV_LOST_RE.match(t)
             if m:
@@ -1233,6 +1275,9 @@ class GameState:
                     base = re.sub(r"^\d+\s+|\s*\([^)]*\)\s*$", "", it).lower()
                     if base == name or base.rstrip("s") == name.rstrip("s"):
                         items.pop(i)
+                        if self._enc_base is not None:
+                            self._enc_items -= self._item_weight(m.group(2), m.group(1))
+                            self._enc_work_out()
                         break
                 else:
                     return

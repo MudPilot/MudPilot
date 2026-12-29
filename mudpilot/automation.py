@@ -5123,6 +5123,15 @@ class Automation:
             self._inv_asked = time.time()
             self.send("i")
             return
+        # (Dan, 12-29) the encumbrance is worked out between 'i's (gamestate._enc_work_out); once an hour, in a quiet
+        #  moment, 'i' checks it's still right — buying, selling and gifts aren't counted, and a report showed it
+        #  hours stale. Never per coin; a refused pickup reads it too (note_line, "You cannot carry that much!")
+        if not mobs and not st.in_combat and not st.resting and not st.pending and st.last_prompt and \
+                0 < (getattr(st, "enc_read_at", 0) or 0) < now - 3600 and \
+                time.time() - self.s._connected_at > 30 and not self.hurrying() and self.ready("enc_hourly", 600):
+            self._inv_asked = time.time()
+            self.send("i")
+            return
         # 'st' for the exp chart's numbers (Stats -> Exp needed, time to level) when nothing else reads it: a
         # character with no blesses never sends 'st' (Qzyphus 12-11: "type exp" again after a restart). Quiet
         # moments only, at most 3 tries 5 min apart (a board whose 'st' has no Exp: stops asking)

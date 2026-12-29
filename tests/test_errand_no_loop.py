@@ -22,7 +22,7 @@ b.missing_items = lambda mp: ([SKIN], [])
 b.path_toll = lambda mp: 0
 b.carry_sets = lambda mp: []
 planned = []
-e.plan = lambda mp, loop, hard: planned.append((mp.title, list(hard))) or (True, "")
+e.plan = lambda mp, loop, hard, **kw: planned.append((mp.title, list(hard))) or (True, "")
 def walk(title):
     mp = MPath(name=title, author="", start_hash="a", end_hash="b")
     mp.resolved = True
