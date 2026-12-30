@@ -480,7 +480,7 @@ def find_newer(root=None):
     root = root or ROOT
     have, skip = vtuple(installed_version(root)), _skipped(root)
     best = None
-    for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root)}:
+    for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root), root}:   # (root: updater's fallback)
         try:
             names = os.listdir(d)
         except OSError:
@@ -759,7 +759,7 @@ def prune_zips(root=None):
     root = root or ROOT
     have = vtuple(running_version())
     gone = []
-    for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root)}:
+    for d in {os.path.dirname(os.path.dirname(root)), os.path.dirname(root), root}:   # (root: updater's fallback)
         try:
             names = os.listdir(d)
         except OSError:

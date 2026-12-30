@@ -5526,7 +5526,7 @@ class Automation:
                 return False
             if rec and kind in (None, "single") and sb_.useless(rec, sp):
                 return False
-        if not st.in_combat and self._pre_tries == 0 and self._bs_opens(tgt, len(mobs)):
+        if not st.in_combat and self._pre_tries == 0 and self._bs_opens(tgt, len(mobs), rec):
             # (report 12-29: sneaking with 4 monsters here, 'pclo' went first — casting ends the sneak, so the fight
             #  opened with a plain attack and a weapon swap, and the monsters got their round in first) the backstab
             #  opens the fight; the curse goes after it lands
@@ -5551,11 +5551,13 @@ class Automation:
             self._attack_cmd = (atk, time.time())
         return True
 
-    def _bs_opens(self, tgt: str, n_mobs: int) -> bool:
+    def _bs_opens(self, tgt: str, n_mobs: int, rec=None) -> bool:
         """The next attack would be a backstab (_opening_attack's checks, without its side effects)."""
         cfg, st = self.cfg, self.st
         if not cfg.bs_attacks:
             return False
+        if rec and self._sees_hidden(rec):
+            return False                                # (report 12-30: it sees you coming — no backstab)
         lim = int(cfg.bs_max_mobs or 0)
         tried = getattr(self, "_bs_try", None)
         if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
@@ -7227,7 +7229,7 @@ class Automation:
             self._attack_sent_at = time.time()
             self._melee_target = (rec or {}).get("name") or mob[0]
             atk = cfg.attack_cmd.format(target=tgt)
-            atk = self._opening_attack(atk, tgt, len(mobs))
+            atk = self._opening_attack(atk, tgt, len(mobs), rec)
             if cfg.backstab_weapon and re.match(r"^\s*(?:bs|backstab)\b", atk, re.I):
                 pre, back_ = self._bs_swap(cfg.backstab_weapon)
                 if pre and st.sneaking:
@@ -7264,9 +7266,29 @@ class Automation:
         return max(self.BS_LAND_SECS, period + 1.0)
 
     BS_RE = re.compile(r"^\s*(?:bs|backstab)\b", re.I)
+
+    def _rearm_cmd(self, cmd: str) -> str:
+        """The attack to put back on mid-fight after a bless / heal / light stopped it: never the opening backstab
+        (report 12-30: 'dfav' mid-fight, then 'bs ancestral guardian' went out again — the fight's already on, so it's
+        your melee command)."""
+        if self.BS_RE.match(str(cmd or "")):
+            m_ = re.match(r"^\s*(?:bs|backstab)\s+(.*)$", str(cmd), re.I)
+            plain = getattr(self, "_bs_plain", None)
+            return plain or self.cfg.attack_cmd.format(target=(m_.group(1).strip() if m_ else ""))
+        return cmd
+
+    def _bs_seen(self, rec) -> bool:
+        """The monster sees hidden (MME ability 57): it sees you coming, so a backstab can't land (report 12-30:
+        Sneak by said "ancestral guardian sees hidden — fighting", then opened with 'bs' — a plain swing, twice)."""
+        if rec and self._sees_hidden(rec):
+            nm = rec.get("name") or "it"
+            if self.ready(f"bs_seen_{nm}", 300):
+                self.log(f"Not backstabbing {nm} — it sees hidden")
+            return True
+        return False
     PLAIN_ATTACK_RE = re.compile(r"^\s*(?:a|at|att|atta|attack|k|ki|kil|kill)\s", re.I)
 
-    def _opening_attack(self, atk: str, tgt: str, n_mobs: int) -> str:
+    def _opening_attack(self, atk: str, tgt: str, n_mobs: int, rec=None) -> str:
         """The attack that starts a fight. With 'Open with a backstab' on: the backstab command (when the room's
         small enough), and the melee command — bash, smash… — once it lands. A backstab that didn't start a fight
         (not sneaking, seen coming) falls back to the melee command for that monster. The box decides: with it
@@ -7289,7 +7311,7 @@ class Automation:
         tried = getattr(self, "_bs_try", None)
         if (lim and n_mobs > lim) or (tried and tried[0] == tgt and time.time() - tried[1] < 20):
             return plain
-        if self._bs_hopeless(tgt):
+        if self._bs_hopeless(tgt) or self._bs_seen(rec):
             return plain
         st = self.st
         if not st.sneaking and (getattr(st, "hidden_room", None) is None or st.hidden_room != st.room):
@@ -9313,7 +9335,9 @@ class Automation:
         fx = getattr(self.s.world, "effect_spell", None)
         return fx(sp) if fx and sp else sp
 
-    ST_TIMER_RE = re.compile(r"^(.+?[!.])\s+\((\d+)s\)$")
+    # Paradigm's 'st': "You feel protected! (216s)", and past ~5 minutes only whole minutes: "A halo appears over
+    # your head! (7m)" (Revolution, 2026-12-30)
+    ST_TIMER_RE = re.compile(r"^(.+?[!.])\s+\((\d+)(s|m)\)$")
 
     def learned_duration(self, b) -> int | None:
         """How long this bless really lasts at your level, as 'st' showed right after a cast (None until seen;
@@ -9358,6 +9382,9 @@ class Automation:
         self._st_timer_lines = getattr(self, "_st_timer_lines", 0) + 1
         self._st_no_timers = 0                       # this board shows bless time-left (Paradigm)
         msg, secs = m.group(1).strip().lower(), int(m.group(2))
+        whole_min = m.group(3) == "m"
+        if whole_min:
+            secs *= 60                                # only to the minute: '(7m)' is 7:00 give or take
         lvl = self.bless_level()
         if not any((b.get("on_msg") or "").strip().lower() == msg for b in self.cfg.buffs or []):
             self._st_learn_on(m.group(1).strip(), secs, now, lvl)
@@ -9368,6 +9395,10 @@ class Automation:
             if cast_at and now - cast_at < 30 and not self._st_stale(b.get("cast", "")):
                 # fresh cast: this is (nearly) its full length
                 full = secs + int(now - cast_at)
+                if whole_min and b.get("secs_level") == lvl and abs(int(b.get("secs") or 0) - full) <= 60:
+                    continue                          # the length we know fits this minute: keep it
+                # (Revolution's priest, 2026-12-30: halo/aura learned as 16-17 s, 'st' said 7m/6m but minute
+                # lines weren't read — the two were recast every 5 s all day)
                 if b.get("secs_level") != lvl or abs(int(b.get("secs") or 0) - full) > 5:
                     self.log(f"Learned {b.get('name') or b.get('cast')} lasts {full}s at level {lvl} (st)")
                 b["secs"], b["secs_level"] = full, lvl
@@ -9549,6 +9580,8 @@ class Automation:
             #                              (followers keep blessing: they don't set the pace — Dan, 2026-11-04)
         if time.time() - getattr(self, "_prelude_at", 0) < 2.5:
             return False                 # a monster is winding up a spell (hold/stun?): keep the round free
+        if self._crossing_runthru():
+            return False                 # timed through a boss's room: no bless, 'st' or 'abil' till we're out
         buffs = [b for b in (cfg.buffs or []) if b.get("enabled", True) and b.get("cast")]
         if not buffs:
             return False
@@ -9680,9 +9713,9 @@ class Automation:
                 if ac and now - ac[1] < 60 and not self._broke_off(now):
                     # the bless stopped the attack the game was repeating: put it straight back (Evolution,
                     # 2026-11-01: "no attack of ours for 8–15 s while being hit" 188 times a day, after skin / star)
-                    self.send(ac[0])
+                    self.send(self._rearm_cmd(ac[0]))
                     self._cast_sent_at = now
-                    self._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending)
+                    self._attack_cmd = (self._rearm_cmd(ac[0]), now)   # (its *Combat Off* is this re-send, not the fight ending)
             # re-check ~2s after casting so a bad roll is rerolled quickly
             if (b.get("check_cmd") or "").strip():
                 pk = "probe:" + b["check_cmd"].strip().lower()
@@ -9807,7 +9840,7 @@ class Automation:
         #  dont work. bash a or smash are all acceptable") — your attack, unless it's a martial-arts one
         atk = cfg.attack_cmd.format(target=tgt)
         if wpn and not st.in_combat and not cfg.backstab_weapon:
-            atk = self._opening_attack(atk, tgt, 1)     # (a backstab opener's fine — not with a separate bs blade)
+            atk = self._opening_attack(atk, tgt, 1, rec)     # (a backstab opener's fine — not with a separate bs blade)
         if wpn and self.MA_ATTACK_RE.match(atk):
             atk = f"a {tgt}"
         mt = (getattr(self, "_melee_target", None) or "").lower()
@@ -12332,11 +12365,11 @@ class Automation:
         if st.in_combat and ac and now - ac[1] < 60 and self._bot_attack_ok() and not self._broke_off(now):
             # the heal stopped the attack the game was repeating: put it straight back, so the next round
             # swings / casts ('gdhe buddy^Msrip dragon' — Dan)
-            self.send(ac[0])
+            self.send(self._rearm_cmd(ac[0]))
             self._cast_sent_at = now
             # (bug hunt 12-20: stamped as a fresh attack, so the *Combat Off* the heal causes isn't read as the fight
             #  ending — that marked melee off and fight() sent the attack again: Buddy 391 of 933 re-arms, 12-19)
-            self._attack_cmd = (ac[0], now)
+            self._attack_cmd = (self._rearm_cmd(ac[0]), now)
         return True
 
     # ---------------------------------------------------------- jail
@@ -13076,6 +13109,21 @@ class Automation:
 
     RUNTHRU_PER_ROOM = 1.0       # seconds to allow for walking into a room and out again
     RUNTHRU_MARGIN = 0.8
+    RUNTHRU_PER_DOOR = 1.5       # a door on the way out: pick/bash + open, two more round trips
+
+    def _crossing_runthru(self) -> bool:
+        """On our way through a boss's / run-through room, timed between its rounds: nothing that isn't the walk
+        (Qzyphus 12-30: an 'st' bless-timer read went with the move into the fallen angel's room)."""
+        bp = getattr(self, "_boss_passing", None)
+        if bp and time.time() - bp[2] < 15:
+            return True
+        here = self.st.room
+        if here is None or not self.walking:
+            return False
+        try:
+            return here in self._runthru_rooms()
+        except Exception:
+            return False
 
     def _round_left(self):
         """(seconds to the next combat round, round length), or None when the beat isn't known. The combat clock
@@ -13108,10 +13156,22 @@ class Automation:
                          f"going straight through")
             return False
         n, mp, i = 0, self.path, self.idx
+        doors, w = 0, self.s.world
         while i < len(mp.steps) and mp.steps[i].dest in rt and n < 6:
+            # (Qzyphus 12-30, the fallen angel 8/1040: its way out up is a locked door — 'pick up', 'open up', then 'u',
+            #  two more round trips from Australia, and the round went off before we were out. A door out of the
+            #  room needs its own time)
+            nxt = mp.steps[i + 1] if i + 1 < len(mp.steps) else None
+            try:
+                r_ = w.room(mp.steps[i].dest) if nxt is not None and nxt.dir else None
+                ex_ = r_.exits.get(nxt.dir) if r_ is not None else None
+                if ex_ is not None and ex_.kind in ("door", "key"):
+                    doors += 1
+            except Exception:
+                pass
             n, i = n + 1, i + 1
         rem, period = left
-        need = min(period - 0.4, self.RUNTHRU_MARGIN + self.RUNTHRU_PER_ROOM * max(n, 1))
+        need = min(period - 0.4, self.RUNTHRU_MARGIN + self.RUNTHRU_PER_ROOM * max(n, 1) + self.RUNTHRU_PER_DOOR * doors)
         now = time.time()
         held = getattr(self, "_rt_hold", None)
         if not held or held[0] != (dest, self.idx):
@@ -14366,9 +14426,9 @@ class Automation:
             self._cool["cast"] = 0
             ac = getattr(self, "_attack_cmd", None)
             if ac and now - ac[1] < 60 and not self._broke_off(now):
-                self.send(ac[0])
+                self.send(self._rearm_cmd(ac[0]))
                 self._cast_sent_at = now
-                self._attack_cmd = (ac[0], now)   # (its *Combat Off* is this re-send, not the fight ending)
+                self._attack_cmd = (self._rearm_cmd(ac[0]), now)   # (its *Combat Off* is this re-send, not the fight ending)
 
     DARK_LOOK_SECS = 4.0
 

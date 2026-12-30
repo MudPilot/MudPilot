@@ -365,10 +365,11 @@ class Extras:
                      r"not (?:equipped|wielding|holding) (?:that|it)", low):
             self._fix_item_bless()
         # Paradigm's 'stat' lists what's up and for how long: "You feel armoured! (111s)"
-        mt = re.match(r"^(.+?[!.])\s*\((?:(\d+)s|(\d+):(\d\d)|(\d+)m\s*(\d+)s)\)$", t)
+        # ...and past ~5 minutes only whole minutes: "A halo appears over your head! (7m)"
+        mt = re.match(r"^(.+?[!.])\s*\((?:(\d+)s|(\d+):(\d\d)|(\d+)m\s*(\d+)s|(\d+)m)\)$", t)
         if mt:
             secs = int(mt.group(2)) if mt.group(2) else (int(mt.group(3)) * 60 + int(mt.group(4))) if mt.group(3) \
-                else int(mt.group(5)) * 60 + int(mt.group(6))
+                else int(mt.group(5)) * 60 + int(mt.group(6)) if mt.group(5) else int(mt.group(7)) * 60
             self._sync_bless(mt.group(1).strip().lower(), secs)
             if getattr(self, "_stat_block", None):
                 self._stat_block["seen"].add(mt.group(1).strip().lower().rstrip("!. "))

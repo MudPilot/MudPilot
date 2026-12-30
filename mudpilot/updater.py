@@ -103,9 +103,22 @@ def install_dir() -> str:
         return ROOT
 
 
+def _writable(d) -> bool:
+    try:
+        fd, p = __import__("tempfile").mkstemp(prefix=".mp-write-", dir=d)
+        os.close(fd)
+        os.remove(p)
+        return True
+    except OSError:
+        return False
+
+
 def download_dir() -> str:
-    """Where the launcher looks for a newer zip: the folder the install sits in (e.g. Downloads)."""
-    return os.path.dirname(install_dir())
+    """Where the launcher looks for a newer zip: the folder the install sits in (e.g. Downloads). A player's install
+    in C:\\Program Files (x86)\\MudPilot (12-29): the folder above isn't ours to write in — 'Permission denied:
+    MudPilot-0.8.327.zip.part' — so the install folder itself (the launcher looks there too)."""
+    up = os.path.dirname(install_dir())
+    return up if _writable(up) else install_dir()
 
 
 def installed(ver: str) -> bool:

@@ -1212,6 +1212,10 @@ class Comeback:
     def tick(self):
         self._rego_check()
         self._teleport_tick()
+        try:
+            self._regroup_check()
+        except Exception as e:                       # (never let the last-ditch regroup stop the comeback tick)
+            self.s.log(f"Comeback: regroup check failed ({e.__class__.__name__})")
         self._left_here_tick()
         ca = getattr(self, "_comeback_ask", None)
         if ca and (self.s.state.locate_ok > ca[2] or time.time() - ca[1] > 6):
@@ -1431,42 +1435,107 @@ class Comeback:
         if b.walking:
             b.stop(f"Stopped: regrouping with {f['name']} by '{what}'")
             resume = getattr(b, "resume", None) or resume
-        s.log(f"Comeback: {f['name']} can't be found — last try: the whole party '{what}', {f['name']} too, "
+        names = list(dict.fromkeys(f.get("names") or [f["name"]]))
+        who = ", ".join(names)
+        s.log(f"Comeback: {who} can't be found — last try: the whole party '{what}', {who} too, "
               f"and regroup where it lands")
-        s.send(f"/{f['name']} @do {what}", from_bot=True)
+        for n in names:
+            s.send(f"/{n} @do {what}", from_bot=True)
         s.send(what, from_bot=True)                  # (before_send: '@party sys goto …' to the ones here)
         tp = getattr(self, "teleport", None)
         if tp is not None and self.teleport_active():
-            if f["name"] not in tp["members"]:
-                tp["members"].append(f["name"])
-            tp["gone"].add(f["name"])
-        f.update(phase="sysg", t=time.time(), sysg_tried=True, sysg_resume=resume)
+            for n in names:
+                if n not in tp["members"]:
+                    tp["members"].append(n)
+                tp["gone"].add(n)
+        now = time.time()
+        f.update(phase="sysg", t=now, sysg_tried=True, sysg_resume=resume, names=names, sysg_what=what,
+                 sysg_do={n: now for n in names}, sysg_inv=now)   # (invites from 15 s on: they need time to land)
         return True
 
     def _sysg_tick(self, f) -> bool:
         s, b, st, now = self.s, self.s.bot, self.s.state, time.time()
-        back = any(n.lower() == f["name"].lower() and (rec or {}).get("t", 0) > f["t"] for n, rec in (st.party or {}).items())
-        if back:
+        names = list(f.get("names") or [f["name"]])
+        party = st.party or {}
+        left = [n for n in names if not any(p.lower() == n.lower() and (rec or {}).get("t", 0) > f["t"]
+                                            for p, rec in party.items())]
+        for n in names:
+            if n not in left and self.missing.pop(n, None) is not None:
+                s.log(f"Comeback: {n} is back after the sys goto")
+        f["names"] = left
+        if not left:
             self.fetch = None
-            self.missing.pop(f["name"], None)
-            s.log(f"Comeback: {f['name']} is back after the sys goto — carrying on")
+            s.log("Comeback: everyone's back after the sys goto — carrying on")
             if f.get("sysg_resume") and not b.walking:
                 b.resume = f["sysg_resume"]
                 b.rego()
             return True
-        if self._here(f["name"]) and now - f.get("sysg_inv", 0) > 15:
+        if now - f.get("sysg_inv", 0) > 15 and not st.in_combat:
+            # (a pitch-black landing hides who's here — Omni 12-29: invite anyway, "isn't here" costs nothing)
             f["sysg_inv"] = now
-            s.send(f"invite {f['name']}", from_bot=True)
+            for n in left:
+                s.send(f"invite {n}", from_bot=True)
+        for n in left:
+            if now - f.setdefault("sysg_do", {}).get(n, 0) > 45 and f.get("sysg_what"):
+                f["sysg_do"][n] = now                # (busy in a fight the first time: "not while in combat")
+                s.send(f"/{n} @do {f['sysg_what']}", from_bot=True)
         if now - f["t"] > self.SYSG_WAIT:
             self.fetch = None
             if f.get("sysg_resume"):
                 b.resume = f["sysg_resume"]
-            b.stop(f"Stopped: lost {f['name']} — not even a sys goto brought them back. Waiting for them "
+            who = ", ".join(left)
+            b.stop(f"Stopped: lost {who} — not even a sys goto brought them back. Waiting for them "
                    f"(Rego carries on without them)")
-            s.on_alert(f"Lost {f['name']} — stopped and waiting")
+            s.on_alert(f"Lost {who} — stopped and waiting")
             return True
-        b.status = f"Waiting for {f['name']} after the sys goto"
+        b.status = f"Waiting for {', '.join(left)} after the sys goto"
         return True
+
+    REGROUP_SECS = 300           # a member (still online) out of the party this long: everyone sys goto's and regroups
+
+    def _regroup_check(self):
+        """Dan, 12-29: "Mudpilot unless the party member is offline should never leave one behind. Worst case if it
+        can't sort it out it needs to @everybody to sys goto sil and regroup." (Omni: Tank and Tommy were apart from
+        the leader 50 minutes after a dark sys goto — the searches took turns, Tank then Tommy then Tank, and none
+        ever got as far as the last-ditch sys goto.) Anyone still online who's been out of the party 5 minutes:
+        the whole party sys goto's and regroups there. Once per 30 minutes."""
+        cfg, s, b, st = self.cfg, self.s, self.s.bot, self.s.state
+        if not getattr(cfg, "sys_gotos", False) or not self.leading() or st.dead or st.in_combat:
+            return
+        if getattr(cfg, "hands_off", False) or not getattr(cfg, "party_comeback", True):
+            return
+        f = self.fetch
+        if f and f.get("phase") == "sysg":
+            return
+        now = time.time()
+        if now - getattr(self, "_regroup_at", 0) < 1800:
+            return
+        party = {n.lower() for n in (st.party or {})}
+        late = []
+        for n, m in list(self.missing.items()):
+            if n.lower() in party or m.get("why") in ("dropped", "lost") or self.is_dismissed(n):
+                continue
+            if now - (m.get("t") or now) >= self.REGROUP_SECS:
+                late.append(n)
+        tp = getattr(self, "teleport", None)
+        if tp and tp.get("gone") and now - tp["t"] >= self.REGROUP_SECS:
+            late += [n for n in tp["gone"] if n.lower() not in party and not self.offline(n)]
+        late = [n for n in dict.fromkeys(late) if not self.offline(n)]
+        if not late:
+            return
+        self._regroup_at = now
+        if f:
+            if f.get("phase") == "going" and f.get("room"):
+                b.call_off_goto(f["room"], f"Regrouping by sys goto instead of walking to {f['name']}")
+            resume = f.get("resume_before") or getattr(b, "resume", None)
+        else:
+            resume = getattr(b, "resume", None)
+        g = {"name": late[0], "names": late, "phase": "asked", "t": now, "resume_before": resume}
+        if resume and not getattr(b, "resume", None):
+            b.resume = resume
+        self.fetch = g
+        if not self._sysg_regroup(g):
+            self.fetch = f                           # (no sys goto here: carry on as before)
 
     def _near(self, room, hops=2) -> bool:
         """`room` is at most `hops` exits from where we stand (and no teleport of ours in between)."""

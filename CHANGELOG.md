@@ -2,6 +2,27 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.328
+**Fixes**
+- A 'sys goto' into a pitch-black room is no longer taken for a failed one. "The room is pitch black - you can't see
+  anything" read as the teleport not working, so the leader tried another sys goto, which went to a different town
+  and left the party behind. Now a dark landing places everyone at the room the sys goto goes to; only the game's
+  own refusal ("command invalid or not allowed", "not while in combat") counts as a failure.
+- Never leaving a party member behind: anyone still online who has been out of the party for 5 minutes, and the
+  search hasn't brought them back, gets the last-ditch regroup. The whole party 'sys goto sil's (the missing ones
+  by @do, told again every 45 s), the leader invites them at the landing, then carries on. Needs "This realm has
+  goto's" on.
+- Timing a walk through a boss's room between its rounds now allows for a door on the way out (pick or bash, then
+  open): a locked door out of the fallen angel's room kept a player in there past the next round. No blesses or
+  'st' reads go out while crossing one either.
+- Updates work when MudPilot sits in a protected folder like Program Files: the download used to go in the folder
+  above MudPilot ("isn't allowed to save files in C:\Program Files (x86)"); when that folder can't be written to it
+  now goes in MudPilot's own folder, and the restart installs it from there.
+- No backstab opener on a monster that sees hidden, and the attack put back on after a mid-fight bless / heal /
+  light is your melee command, never 'bs'.
+- Long blesses that 'st' shows only to the minute ("(7m)") are read now: a bless wrongly learned as lasting a few
+  seconds and recast every round relearns its real length.
+
 ## 0.8.327
 **Fixes**
 - Encumbrance is now worked out between inventory reads: coins picked up or dropped (3 coins = 1 encumbrance) and

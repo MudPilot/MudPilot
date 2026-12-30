@@ -43,6 +43,8 @@ def sys_known(cmd):
     """The landing room's name for a sys goto (by abbreviation too), or None."""
     return next((nm for k, nm in SYS_GOTO_KNOWN.items() if sys_same(k, cmd)), None)
 SYS_GOTO_RE = re.compile(r"^sys goto (\w+)\s*$", re.I)
+SYS_REFUSED_RE = re.compile(r"command invalid|not allowed|may not do that|while in combat", re.I)
+DARK_LINE_RE = re.compile(r"too dark to see|very dark.*can'?t see|pitch black", re.I)
 
 
 def _realm(cfg) -> str:
@@ -281,6 +283,35 @@ class TokenRouter:
         self._sys_loaded[cmd] = tuple(room)
         self._sys_save()
         self.a.log(f"Go to: 'sys goto {cmd}' lands at {r.name if r else '?'} ({room[0]}/{room[1]}) — remembered")
+
+    def _sys_dark_landing(self) -> bool:
+        """Dan, 12-29 (Omni, after the lady of the dark): '@party sys goto sil' went for everyone, but the Silvermere
+        temple was pitch black. "The room is pitch black - you can't see anything" matched FAIL_RE's "you can't", so
+        the leader called the sys goto failed, tried 'sys goto new' (which went — to another town) and left the
+        whole party behind; nobody's tracker knew where it stood and they wandered apart for 50 minutes. A sys goto
+        answers a failure out loud ("{command invalid or not allowed}", "not while in combat"); a dark room after it
+        is the landing: put us there."""
+        p, a = getattr(self, "_sys_pending", None), self.a
+        if not p or p.get("refused") or time.time() - p["t"] > 8:
+            return False
+        self._sys_pending = None
+        s = self.sent
+        if s and str(s.get("num", "")).startswith("sys:"):
+            self.sent = None                         # (our own step: not a failure, not a retry)
+        to = next((tuple(v) for k, v in self.sys_dests().items() if sys_same(k, p["cmd"])), None)
+        st = a.st
+        if not to or a.s.world.room(to) is None:
+            return True
+        if st.room and tuple(st.room) == to:
+            return True
+        from .gamestate import RoomView
+        st.view = RoomView("(dark)", None, t=time.time())
+        st.view_seq += 1
+        st.set_room(to)
+        self._sys_placed = {"t": time.time(), "from": p.get("from"), "cmd": p["cmd"]}
+        r = a.s.world.room(to)
+        a.log(f"'sys goto {p['cmd']}' landed in the dark — placed at {r.name} ({to[0]}/{to[1]}), where it goes")
+        return True
 
     def _sys_watch(self):
         """A 'sys goto X' just went (you or us): the room we land in is where it goes."""
@@ -523,6 +554,17 @@ class TokenRouter:
             st = self.a.st
             self._sys_pending = {"cmd": m.group(1).lower(), "t": time.time(), "seq": st.view_seq,
                                  "from": tuple(st.room) if st.room else None}
+        elif SYS_REFUSED_RE.search(text or ""):
+            if getattr(self, "_sys_pending", None):
+                self._sys_pending["refused"] = True  # ("{command invalid or not allowed}": it didn't go)
+            pl = getattr(self, "_sys_placed", None)
+            if pl and time.time() - pl["t"] < 8 and pl.get("from"):
+                # (placed by a dark line that was an older look's answer, then the refusal: back where we were)
+                self._sys_placed = None
+                self.a.st.set_room(pl["from"])
+                self.a.log(f"'sys goto {pl['cmd']}' was refused after all — still at {pl['from'][0]}/{pl['from'][1]}")
+        if DARK_LINE_RE.search(text or "") and self._sys_dark_landing():
+            return
         self._sys_watch()
         s = self.sent
         if not s or time.time() - s["t"] > 6:
@@ -530,11 +572,13 @@ class TokenRouter:
         if self.a.st.view_seq != s.get("seq"):
             return                                   # a room came in: it went (or something else moved us)
         line = (text or "").strip()
+        if DARK_LINE_RE.search(line):
+            return                                   # (a dark room is never the token failing — see _sys_dark_landing)
         if not line or line.startswith("[") or ":" in line or len(line) > 160:
             return                                   # (a prompt, chat — 'Bob gossips: you can't…' — or a long line)
         if RETRY_RE.search(line):
             s["retry"] = True
-        elif not FAIL_RE.search(line):
+        elif not (FAIL_RE.search(line) or (str(s["num"]).startswith("sys:") and SYS_REFUSED_RE.search(line))):
             return
         a = self.a
         a.st.pending.clear()
