@@ -7,7 +7,7 @@ around the real widget to click, opening the right Settings / Game Data tab firs
 Everything here is data-driven — add a guide by adding a dict to GUIDES. A step:
   text    what to do (plain text)
   open    optional, done when the step is shown:
-            {"settings": "Loot"}       Settings window on that tab
+            {"settings": "Loot & money › Stash"}  Settings at that topic (› section); old tab names still work
             {"game_data": "Items"}     Game Data window on that tab
             {"main_tab": "Paths"}      the main window's right-hand tab
   target  optional, the widget to highlight:
@@ -29,12 +29,14 @@ GUIDES = [
          "target": {"attr": "board_box"}},
         {"text": "Load the map: File menu → Import MME database (.mdb)… and pick your board's MME data file "
                  "(e.g. data-v1.11p.mdb). Takes a few seconds; do it again whenever the board's data changes."},
-        {"text": "Settings → BBS: the BBS host (no telnet://), port (usually 23) and your User-ID. "
+        {"text": "Settings → Basic (or Advanced → Connection & login): the BBS address (no telnet://), port (usually 23) "
+                 "and your User-ID. "
                  "The password is asked for when you connect and kept in Windows Credential Manager.",
-         "open": {"settings": "BBS"}, "target": {"tab": "BBS", "window": "settings"}},
+         "open": {"settings": "Connection & login › BBS"},
+         "target": {"text": "BBS & password", "exact": True, "window": "settings"}},
         {"text": "Logon steps: what to type when the BBS shows a menu. On Paradigm click \"Paradigm: pick P at "
-                 "the menu\"; tick \"Enter the realm at\" to go straight into the game.",
-         "open": {"settings": "BBS"}, "target": {"text": "Logon steps", "window": "settings"}},
+                 "the menu\"; tick \"Enter the realm by myself at\" to go straight into the game.",
+         "open": {"settings": "Connection & login › BBS menus"}, "target": {"text": "Logon steps", "window": "settings"}},
         {"text": "Click Connect. Fill in the box that opens (tick Save password) and press its Connect button — "
                  "this guide waits until that box is closed. Login prompts are answered for you from then on.",
          "target": {"attr": "btn_connect"}},
@@ -57,18 +59,24 @@ GUIDES = [
     ]},
     {"id": "party", "title": "Party play and remote @commands", "steps": [
         {"text": "In the game, the leader types 'invite <name>' and the follower 'join <leader>'. "
-                 "Settings → Party sets how MudPilot behaves in a party.",
-         "open": {"settings": "Party"}, "target": {"tab": "Party", "window": "settings"}},
-        {"text": "Party rank: front, mid or back, set whenever you're in a party (casters usually back).",
-         "open": {"settings": "Party"}, "target": {"text": "Party rank", "window": "settings"}},
-        {"text": "Party heal: heal the others below a % (Heal button on), and ask for healing yourself.",
-         "open": {"settings": "Party"}, "target": {"text": "Party heal", "exact": True, "window": "settings"}},
-        {"text": "Settings → Talk: remote @commands. Tick Allow remote @commands so friends can control you "
+                 "Settings → Advanced → Party sets how MudPilot behaves in a party.",
+         "open": {"settings": "Party"}, "target": {"text": "Leading", "exact": True, "window": "settings"}},
+        {"text": "My spot (Settings → Basic → Party): front, middle or back, set whenever you're in a party "
+                 "(casters usually back).",
+         "open": {"settings": "Basic"}, "target": {"text": "My spot", "exact": True, "window": "settings"}},
+        {"text": "Healing the party (Settings → Advanced → Healing & resting): heal the others below a % (Heal "
+                 "button on), and ask for healing yourself.",
+         "open": {"settings": "Healing & resting › Healing the party"},
+         "target": {"text": "Heal party members (the Heal button)", "window": "settings"}},
+        {"text": "Settings → Advanced → Talk & remote: remote @commands. Tick Let other players control me with "
+                 "@commands so friends can control you "
                  "by telepath ('/You @health'). Party members can always use @wait / @ok / @comeback.",
-         "open": {"settings": "Talk"}, "target": {"text": "Allow remote @commands", "window": "settings"}},
+         "open": {"settings": "Talk & remote › Remote control"},
+         "target": {"text": "Let other players control me with @commands", "window": "settings"}},
         {"text": "Nobody else can use them until you add them here. Add as trusted (all) for your own second "
                  "character; Add player, then click a cell to allow just some kinds of command.",
-         "open": {"settings": "Talk"}, "target": {"text": "Add as trusted (all)", "window": "settings"}},
+         "open": {"settings": "Talk & remote › Remote control"},
+         "target": {"text": "Add as trusted (all)", "window": "settings"}},
         {"text": "The Party tab shows everyone's HP and mana. Help → Remote @ commands lists every @command.",
          "open": {"main_tab": "Party"}, "target": {"tab": "Party"}},
     ]},
@@ -82,22 +90,23 @@ GUIDES = [
          "open": {"game_data": "Items"}, "target": {"text": "Auto-get", "exact": True, "window": "Game Data"}},
         {"text": "Auto-stash = pick it up and hide it in your stash room each lap.",
          "open": {"game_data": "Items"}, "target": {"text": "Auto-stash", "exact": True, "window": "Game Data"}},
-        {"text": "Set the stash room: stand in it and click \"Use the room I'm in\" (Settings → Loot). "
+        {"text": "Set the stash room: stand in it and click \"Use the room I'm in\" (Settings → Advanced → Loot & money → Stash). "
                  "A loop can have its own: Paths → More ▾ → Stash room for this loop.",
-         "open": {"settings": "Loot"}, "target": {"text": "Use the room I'm in", "window": "settings"}},
+         "open": {"settings": "Loot & money › Stash"}, "target": {"text": "Use the room I'm in", "window": "settings"}},
     ]},
     {"id": "alerts", "title": "Phone alerts (ntfy)", "steps": [
-        {"text": "Install the free ntfy app on your phone. Phone alerts are on Settings → Phone alerts.",
-         "open": {"settings": "Phone alerts"}, "target": {"tab": "Phone alerts", "window": "settings"}},
+        {"text": "Install the free ntfy app on your phone. Phone alerts are on Settings → Advanced → Alerts & "
+                 "events.",
+         "open": {"settings": "Alerts & events › Phone"}, "target": {"text": "Phone", "exact": True, "window": "settings"}},
         {"text": "Tick Send alerts to my phone.",
-         "open": {"settings": "Phone alerts"}, "target": {"text": "Send alerts to my phone", "window": "settings"}},
+         "open": {"settings": "Alerts & events › Phone"}, "target": {"text": "Send alerts to my phone", "window": "settings"}},
         {"text": "Type a topic nobody would guess (anyone with it can read your alerts), then subscribe to the same "
                  "topic in the ntfy app. It's kept in Windows Credential Manager.",
-         "open": {"settings": "Phone alerts"}, "target": {"text": "Topic", "exact": True, "window": "settings"}},
+         "open": {"settings": "Alerts & events › Phone"}, "target": {"text": "Topic", "exact": True, "window": "settings"}},
         {"text": "Send test: your phone should buzz within a few seconds.",
-         "open": {"settings": "Phone alerts"}, "target": {"text": "Send test", "exact": True, "window": "settings"}},
+         "open": {"settings": "Alerts & events › Phone"}, "target": {"text": "Send test", "exact": True, "window": "settings"}},
         {"text": "Tick what to be told about: deaths, hang-ups, getting stuck, boss timers and more.",
-         "open": {"settings": "Phone alerts"}, "target": {"text": "Alert me about:", "window": "settings"}},
+         "open": {"settings": "Alerts & events › Phone"}, "target": {"text": "Alert me about:", "window": "settings"}},
     ]},
 ]
 

@@ -21,7 +21,7 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • Path builder (Window menu): build paths and loops from the map without walking them, saved as normal .mp files.
 • Record Path / Record Loop on the map: walk it once and save it.
 • Rego carries on with what you were doing. Moving by hand (keypad, typing a direction) pauses the loop until you click Rego.
-• Dark rooms: Settings → Moving → "Ready a carried light…" lights a torch or lantern from your pack before the walk goes into a room too dark to see in, puts it away where it's light enough, lights a spare when one burns out, and buys more at the end of a lap when you run short.
+• Dark rooms: Settings → Moving & routes → Sneaking, hiding, light → "Ready a carried light…" lights a torch or lantern from your pack before the walk goes into a room too dark to see in, puts it away where it's light enough, lights a spare when one burns out, and buys more at the end of a lap when you run short.
 • Lair camping: Paths → Camp lairs. Mark the lairs (Add this room, type a map/room, or Game Data → Rooms → Add to Camp lairs) and Start camping. MudPilot waits in the room next to each lair and steps in as it comes back — never early — fights, loots and goes on to the next one: the closest that's back, else the one back soonest. Respawn times come from MME's room Delay (Stock: from the last kill; Paradigm: from your last entry) until MudPilot has timed a lair itself. Bank, stash, sell and train trips go between lairs and come back to camping; a dropped line carries on with the clocks kept. Stop (or '@camp stop') ends it; it never starts on a follower ('@camp start' / '@camp list' from a party member)."""),
 
     ("Combat and spells", """\
@@ -33,7 +33,7 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • New spells: Combat tab → "After a level-up, buy and read scrolls…" goes to the shops that stock scrolls for spells you can now learn, buys and reads them (lowest level first, with the cash you carry), then carries on. "Look for scrolls now" does it once."""),
 
     ("Training", """\
-• Settings → Loot → Training. Every switch is off until you tick it.
+• Settings → Loot & money → Bank, shops & training. Every switch is off until you tick it.
 • Train levels automatically: reaching the exp doesn't level you; 'train' at a trainer does. Once a level is banked, at the end of a lap MudPilot walks to the nearest trainer for your class and level (MME's trainers), gets the fee from the bank if you're short, trains (again while more levels are banked) and goes back to the loop. Keep N levels banked holds some back; "don't train above level" caps it (0 = no cap).
 • Spend CP by my CP plan: after training, your plan's target stats for the new level are typed into 'train stats' (plan e.g. 10: STR 60 AGL 50; 20: STR 70 — or Game Data → Exp/CP → Save as CP plan row). While that form is up nothing automatic is sent. The form is read back before saving; if anything isn't exactly as typed it leaves with QUIT, so no CP is spent wrongly. Not enough CP for the whole row: stats are raised in plan order as far as the CP goes.
 • Train together with my MudPilot party: the leader asks its MudPilot members (@ptrain) who has a level banked, takes everyone to their trainers (members first, its own last), invites everyone back, then carries on. A member never sets off by itself — it trains when its leader says so. A member whose purse doesn't cover its fee is left out of that trip.
@@ -74,13 +74,13 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 
     ("PvP safety", """\
 • Alt+H hangs up instantly, no questions.
-• Settings → PvP: hang up when a player attacks you, below an HP %, when a player you marked Enemy shows up (or any player), and stay offline for N minutes after.
+• Settings → Basic → Safety, and Advanced → Safety & PvP: hang up when a player attacks you, below an HP %, when a player you marked Enemy shows up (or any player), and stay offline for N minutes after.
 • Listen: on "You hear movement to the …" MudPilot looks that way once.
 • '@pvp on' from a party member: fight back and defend the party instead of hanging up (the low-HP hang-up still works).
-• Hang-up item pickup (Settings → PvP): on a board that drops items when you hang up in a fight, tick it and set how many it drops. Back in, the walk waits while MudPilot reads 'i', looks at the floor of the same room and gets back what's missing (never more than the board drops), then puts worn gear back on. Paradigm doesn't drop items on a hang-up (only HP), so it's off there."""),
+• Hang-up item pickup (Settings → Safety & PvP → Hanging up): on a board that drops items when you hang up in a fight, tick it and set how many it drops. Back in, the walk waits while MudPilot reads 'i', looks at the floor of the same room and gets back what's missing (never more than the board drops), then puts worn gear back on. Paradigm doesn't drop items on a hang-up (only HP), so it's off there."""),
 
     ("Phone alerts and the watchdog", """\
-• Settings → Phone alerts: install the free ntfy app, pick a secret topic, and MudPilot sends alerts there: hang-ups, attacks by players, deaths, a stranger's tracks, the loop stopping, the line dropping, a boss due back.
+• Settings → Alerts & events → Phone: install the free ntfy app, pick a secret topic, and MudPilot sends alerts there: hang-ups, attacks by players, deaths, a stranger's tracks, the loop stopping, the line dropping, a boss due back.
 • Tick 'Let me send status / stop / hang up from the ntfy app' to control it from your phone.
 • The stuck watchdog alerts you when a loop makes no progress for a while.
 • Keep the topic secret: anyone who knows it could read your alerts and send those commands."""),
@@ -94,7 +94,7 @@ New to it? Help → Step-by-step guides walks you through first-run setup, a loo
 • Game Data (Alt+D): players, monsters, items, spells, rooms, paths and macros, all searchable."""),
 
     ("Updates", """\
-• MudPilot checks GitHub for a newer version when it opens (Settings → General to turn it off; nothing about you is sent). Help → Check for updates asks now.
+• MudPilot checks GitHub for a newer version when it opens (Settings → Basic → Updates to turn it off; nothing about you is sent). Help → Check for updates asks now.
 • When there's one, a bar shows: What's new (the release notes), Update (downloads it; a restart installs it), or Skip this version.
 • Updates install the next time MudPilot opens. Your settings, paths and logs are never touched."""),
 

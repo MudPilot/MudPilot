@@ -27,7 +27,12 @@ b._swap = None
 mobs = [("fierce orc lieutenant", rec)]
 check("walking past a lieutenant that can't hurt a level 55", b._eco_filter(mobs) == [])
 b.note_line("The fierce orc lieutenant all-out slashes Buddy for 42 damage!")
-check("…it hits Buddy: now it's a fight", b._eco_filter(mobs) == mobs)
+# (Dan, 12-30: swinging at someone alone no longer stops the walk — what it does counts: 42 is under the leader's own
+#  66 limit, but Buddy's MudPilot told us his 130 max HP, and the hit limit is the weakest member's)
+check("…it hits Buddy for 42 (under a level 55's limit, nothing known of Buddy): walked past", b._eco_filter(mobs) == [])
+b._weakest_hp = lambda read_only=False: 130
+check("…with Buddy's 130 max HP known (limit 25): now it's a fight", b._eco_filter(mobs) == mobs)
+del b._weakest_hp
 b._aggro = {}
 g.resting = True
 check("resting with it in the room: fight it, don't walk past", b._eco_filter(mobs) == mobs)

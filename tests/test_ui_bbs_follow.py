@@ -48,9 +48,9 @@ st.host, st.port = "paramud.mudinfo.net", 2323
 st.logon_steps = [{"match": "Please enter your selection:", "send": "p", "every": True}]
 
 from tkinter import ttk
-nb = ttk.Notebook(root)
-app._bbs_tab(nb)
-check("BBS tab builds with the 'Use the saved BBS' box", hasattr(app, "bbs_follow") and not app.bbs_follow.get())
+app.open_settings("BBS")                        # → Connection & login › BBS (docs/settings-reorg)
+root.update()
+check("Connection & login › BBS has the 'Use the saved BBS' box", hasattr(app, "bbs_follow") and not app.bbs_follow.get())
 app.bbs_pick.set("Omniverse")
 app.bbs_follow.set(True)
 app._bbs_follow_toggle()
@@ -66,7 +66,7 @@ app.bbs_follow.set(False)
 app._bbs_follow_toggle()
 check("untick: own copy from now on", st.bbs_name == "")
 
-app._remote_tab(nb)
+app.open_settings("Talk")                       # → Talk & remote › Remote control
 root.update()
 app.rp_name.set("seath")
 app._rp_add("all")

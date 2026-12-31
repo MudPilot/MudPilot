@@ -1,6 +1,7 @@
 """12-12 report ("not always attacking when hostiles in room"): Eco travel walked past monsters that then swung at the
 party. MME has no attacks-on-sight flag, so MudPilot learns it: a monster that swings at us or a party member before
-any of us went for it attacks on sight (kept per board), and Eco never walks past it. Ones that only swing back after
+any of us went for it attacks on sight (kept per board). Since 12-30 (Dan) that alone doesn't stop Eco: the list grew to
+nearly every hostile monster on a stock board; one swinging at us right now still does. Ones that only swing back after
 we hit them aren't learned; monsters that never attack are still walked past."""
 import os, sys, time, tempfile
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,8 +51,9 @@ check(f"…logged ({logs[-1:]})", any("attacks on sight" in l for l in logs))
 getattr(b, "_aggro", {}).clear()                      # (the fight's over: only the learned flag is left)
 b._eco_said = None
 kept = [sh for sh, _r in b._eco_filter(mobs)]
-check(f"Eco: the bat is fought (whole room taken once stopping) ({kept})", "giant bat" in kept)
-check("…and logged why", any("attacks on sight" in l and "Eco: fighting" in l for l in logs))
+# (Dan, 12-30: on a stock board nearly everything hostile attacks on sight, so that alone kept every room and Eco did
+#  nothing. Learned, but walked past unless it's swinging at us right now, hits harder than the limit or is worth it)
+check(f"Eco: attacks on sight alone no longer stops the walk ({kept})", kept == [])
 
 # only the spider: it hasn't attacked → still walked past
 g.view.monsters = [("grey spider", spider)]
@@ -86,6 +88,7 @@ room2 = (1, 1461)
 g.candidates = [room2]
 g.view = RoomView("Dark Cavern", ["northeast", "southwest"])
 g.view.monsters = [("small dark paladin", pal), ("large dark cultist", cult)]
+b._room_at = (room2, time.time() - 5)            # (the tick's 'in this room since')
 b.send("a small dark paladin")
 b.note_line("You lash small dark paladin for 26 damage!")
 b.note_line("The large dark cultist lunges at you with their shortsword!")
@@ -94,5 +97,12 @@ b.note_line("*Combat Off*")
 b._eco_said = None
 kept = [sh for sh, _r in b._eco_filter(list(g.view.monsters))]
 check(f"report case: the cultist that lunged at us is fought after the paladin dies ({kept})", kept == ["large dark cultist"])
+# …but walking into the next room, the same learned cultist is walked past (Dan, 12-30)
+room3 = (1, 1462)
+g.candidates = [room3]
+b._room_at = (room3, time.time())
+b._eco_said = None
+kept = [sh for sh, _r in b._eco_filter(list(g.view.monsters))]
+check(f"next room: a cultist that attacks on sight is walked past ({kept})", kept == [])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

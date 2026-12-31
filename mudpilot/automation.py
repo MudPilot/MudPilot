@@ -4891,6 +4891,7 @@ class Automation:
         self._lair_learn(now)
         self._take_abil_answer(now)            # an 'abil' answer counts wherever you stand (signs, monsters…)
         self._bs_rearm_tick(now)
+        self._sneak_gear_flush(now)            # gear changes held while sneaking
         pa = getattr(self, "_pending_abil", None)
         rd_ = getattr(self, "_abil_read", None)
         abil_out = bool(rd_ and rd_[0] == "sent" and rd_[1] >= pa[3] - 1 and now - pa[3] < 10) if pa else False
@@ -5000,7 +5001,10 @@ class Automation:
         lim_ = self.x.leader_target(self.x.party_limits(targets_))
         eco_ = self._eco_filter(lim_)
         if lim_ and len(eco_) < len(lim_) and cfg.sneak_by and cfg.auto_combat and self.walking \
-                and self._member_fighting() and not self.in_deadly():
+                and self._member_fighting() and not self.in_deadly() and not self.eco_active():
+            # (not on an Eco Go to — Dan, 12-30: "I dont really care about the party followers they can kill shit as
+            #  we walk i just dont want the leader stopping for every orc rogue": Eco's pick stands, members fight on
+            #  the run)
             eco_ = lim_                              # (sneaking by and a member's fighting: the whole room, not Eco's pick)
             # (not in a room you can't stay in — report 12-29: a member's swing at the serpents that followed us up
             #  into the Black Moat put the whole room back and it fought in the water)
@@ -6339,6 +6343,9 @@ class Automation:
         in_party = len(st.party or {}) > 1
         held_names, aggr_names = set(), set()
         keep, skip = [], []
+        # a fight just ended in this room: we're stopped here anyway, and one that attacks on sight swings next round
+        fo, ra = getattr(self, "_fight_over_at", 0) or 0, getattr(self, "_room_at", (None, 0))
+        fought_here = bool(fo) and time.time() - fo < 10 and ra[0] == st.room and (ra[1] or 0) <= fo
         for shown, rec in mobs:
             name = (rec["name"] if rec else shown).lower()
             avg = ((rec or {}).get("attack_data") or {}).get("mme_avg") or 0
@@ -6357,12 +6364,23 @@ class Automation:
             holder = in_party and getattr(self.cfg, "eco_fight_holders", True) and self.mob_holds(rec)
             if holder:
                 held_names.add(f"{shown} ({holder})")
-            aggr = self.is_aggressive(rec, shown)    # (12-12 report: attacks on sight — never walked past)
+            # (12-12 report: one that attacks on sight was never walked past. Dan, 12-30: "eco mode seems to be a bit
+            #  lacking… killin single thugs and orc rogues, bandits" — on a stock board nearly everything hostile
+            #  attacks on sight (the learned list was ~280 names), so that kept every room and Eco did nothing. Attacks
+            #  on sight alone isn't a reason to stop any more: one actually swinging at us or a member is still fought
+            #  hits harder than the limit (ours or the weakest member's) or is worth the exp — or, right after a fight
+            #  in this room (the 12-12 report's cultists, still here after the paladin died), one that attacks on
+            #  sight or swung at us: we're stopped here anyway.
+            #  Dan, 12-30 again: "i just dont want the leader stopping for every orc rogue while we're all in our 30's
+            #  and 40's" — one swinging at us or a member no longer stops the walk by itself either (the 30 s rule):
+            #  its hits are counted, and over the limit, a pack, or HP under the Eco % it's fought)
+            swung = time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30
+            aggr = fought_here and (swung or self.is_aggressive(rec, shown))
             if aggr:
                 aggr_names.add(shown)
             if self._is_hunted(rec) or fighting or (rec and rec["exp"] >= worth) or avg >= hit or seen >= hit \
-                    or holder or aggr or time.time() - getattr(self, "_aggro", {}).get(shown.lower(), 0) < 30:
-                keep.append((shown, rec))           # (one already swinging at you is in the fight: finish it)
+                    or holder or aggr:
+                keep.append((shown, rec))
             else:
                 skip.append((shown, rec))
         if skip and not keep and st.max_hp and int(self.cfg.eco_pack_pct or 0):
@@ -6381,7 +6399,8 @@ class Automation:
                      "the party stays together")
         if aggr_names and getattr(self, "_aggr_said", None) != st.room:
             self._aggr_said = st.room
-            self.log("Eco: fighting " + ", ".join(sorted(aggr_names)) + " — it attacks on sight")
+            self.log("Eco: fighting " + ", ".join(sorted(aggr_names)) + " — it's after us, and we've just "
+                     "fought here")
         if keep and skip:
             # stopping here anyway (the leader's worth it): take the whole room — an area spell gets them all
             # for the price of one, and the rest would only keep swinging at you while you fight
@@ -6957,10 +6976,12 @@ class Automation:
         # (a blank Area spell = the best one you know, picked below — Dan, 2026-11-05: Revolution's 'fire' for drooling
         # geists and nightshades kept him on single-target in full rooms for days, because this asked for multi_spell)
         crowded = not aoe_no and (cfg.multi_spell or cfg.auto_spells) and area_ok
-        if ov and crowded and ov.lower() != (cfg.multi_spell or "").lower():
+        if ov and crowded and ov.lower() != (cfg.multi_spell or "").lower() and self._area_spell_known():
             from .spells import spell_kind
             if spell_kind(self.s.spellbook.find(ov) or {}) in (None, "single"):
                 ov = None         # a single-target pick for this monster: a crowded room still gets the area spell
+            # (report 12-29: a level-8 druid with no area spell at all lost 'warlock bandit → vine, even below Min
+            #  mana' in a room of three — the automatic pick kept its 85% reserve and swung. No area spell: it stands)
         if ov and not self.spell_ok(self.s.spellbook.find(ov), n_mobs) and self.s.spellbook.find(ov):
             ov = None             # its switch is off (Cast for a single-target spell, Nuke for an area one)
         # (Dan, 12-18: the hydra pit — the hydra and six heads; the boss rule sent necromantic bolt at the hydra, every
@@ -7457,7 +7478,30 @@ class Automation:
         if getattr(self, "_sneak_gear_said", None) != st.room:
             self._sneak_gear_said = st.room
             self.log(f"Sneaking — holding '{cmd}' till the next kill (changing gear ends a sneak)")
+        # (report 12-30, a ninja: '@equip-all' after a death while sneaking — "holding 'eq ninja battle armour' till
+        #  the next kill", and every 'eq' was dropped, nothing went on, ever. Held for real now: _sneak_gear_flush)
+        q = getattr(self, "_sneak_gear_q", None)
+        if q is None:
+            q = self._sneak_gear_q = []
+        if not any(c_ == cmd for c_, _t in q):
+            q.append((cmd, time.time()))
         return True
+
+    SNEAK_GEAR_KEEP = 600     # held gear changes older than this are stale (something newer has decided since)
+
+    def _sneak_gear_flush(self, now):
+        """The gear changes _sneak_holds_gear held go out once the sneak is over (a fight, a cast, a rest…) and we're
+        out of a fight — in the order they were asked for."""
+        q = getattr(self, "_sneak_gear_q", None)
+        if not q or self.st.sneaking or self.st.in_combat:
+            return
+        self._sneak_gear_q = []
+        due = [c_ for c_, t_ in q if now - t_ <= self.SNEAK_GEAR_KEEP]
+        if not due:
+            return
+        self.log("Not sneaking any more — the held gear changes go out now: " + ", ".join(due))
+        for c_ in due:
+            self.send(c_)
 
     def _bs_holds(self, cmd) -> bool:
         """A spell or an attack while our backstab is still to land throws it away (12-12, a ranger's report "bless
@@ -7897,6 +7941,22 @@ class Automation:
         self._cast_pick(sp, eff, ratio, "hardest-hitting: a boss with a respawn timer", mob, rec,
                         "" if kind != "single" else tgt, n)
         return True
+
+    def _area_spell_known(self) -> bool:
+        """An area spell this character could cast: the Area spell set, or (blank, automatic spells) any known one."""
+        from .spells import spell_kind
+        sb, cfg = self.s.spellbook, self.cfg
+        refused = getattr(sb, "refused", ()) or ()
+        if cfg.multi_spell:
+            sp = sb.find(cfg.multi_spell)
+            return bool(sp) and sp.get("Number") not in refused
+        if not cfg.auto_spells:
+            return False
+        try:
+            cands = list(self.s.spell_candidates() or [])
+        except Exception:
+            return True                              # can't tell: keep the old behaviour
+        return any(sp and spell_kind(sp) not in (None, "single") and sp.get("Number") not in refused for sp in cands)
 
     def monster_spell(self, rec):
         """Your per-monster pick: None = automatic, "" = melee only, else a spell's short name."""
@@ -11119,6 +11179,13 @@ class Automation:
     def loot(self) -> bool:
         st, cfg = self.st, self.cfg
         v = st.view
+        es = getattr(self, "_expect_seq", None)
+        if es is not None and st.view_seq == es and not st.dead \
+                and time.time() - getattr(self, "_step_sent_at", 0) < 10:
+            # (report 12-30: a search turned up 1 gold crown, the walk stepped south, and 'get 1 gold crown' went out
+            #  before the new room showed — the view was still the room we'd left. A move of ours unanswered: the
+            #  view is the room we're leaving, nothing in it is ours to take now)
+            return False
         # what a 'search' just turned up here: the look after it doesn't list it (still hidden), so take it from the
         # search answer (Grimor, 2026-12-02: 'You notice 356 silver nobles here.' and nothing picked it up)
         sf = getattr(st, "search_found", None)
@@ -12125,7 +12192,11 @@ class Automation:
                 # rest-below instead of rest-until (0.8.201, bug hunt: leftover idle-rest flag)
                 self._idle_rest = self._idle_rest_over = False
                 self._rest_room = st.room
-                if not getattr(self, "_rest_begun", False):
+                if not getattr(self, "_rest_begun", False) or not self.x.holding_rest():
+                    # (12-30 report: the leader was told @ok near the top — full_tick's 'close enough' — but the rest
+                    #  flag stayed up while mana sat under the line through fight after fight, so 30 min of new rests
+                    #  never told the leader @wait again and it walked off with us at 23% HP. A new rest with no hold
+                    #  out says @wait again)
                     self._rest_begun = True
                     self.x.before_rest(low_hp, medi)
                 self.send(cfg.meditate_cmd if medi else cfg.rest_cmd)
@@ -14414,7 +14485,26 @@ class Automation:
     def _light_cast_ok(self, now) -> bool:
         """A light spell may go out: one spell a round (slot_free), 20 s after one that took, the next round after one
         that fizzled or was refused."""
-        return self.slot_free() and now >= getattr(self, "_light_next", 0)
+        return self.slot_free() and now >= getattr(self, "_light_next", 0) and not self._light_no_mana()
+
+    def _light_no_mana(self) -> bool:
+        """The light command is a spell that costs more mana than we have: don't send it. (Dan, 12-30, Omni
+        Miserable at MA=1: 'star' went out every 20 s all day — 557 times — and got 'You do not have enough mana
+        to cast that spell.') Unknown mana (no prompt yet) or a non-spell light (torch) never holds it."""
+        cmd = (self.cfg.light_cmd or "").strip()
+        st = self.st
+        if not cmd or not st.max_ma or re.match(r"\s*use\s", cmd, re.I):
+            return False
+        try:
+            sp = self.spell_for_cast(cmd)
+        except Exception:
+            sp = None
+        cost = int((sp or {}).get("ManaCost") or 0)
+        if not cost or cost <= (st.ma or 0):
+            return False
+        if self.ready("light_mana_note", 120):
+            self.log(f"Not lighting up — {sp.get('Name') or cmd} needs {cost} mana, have {st.ma or 0}")
+        return True
 
     def _light_send(self, now):
         cfg, st = self.cfg, self.st
@@ -14562,7 +14652,10 @@ class Automation:
             self._light_send(now)
             return True
         up, secs = getattr(self, "_light_up_at", 0), getattr(self, "_light_secs", 0)
-        if not (up and secs) or now - up < secs - self.LIGHT_EARLY or not self._light_cast_ok(now):
+        # renew once it has faded (or should have, if the fade line was missed) — not early: a recast while it's
+        # still up is wasted mana (it doesn't extend it)
+        due = getattr(self, "_light_renew", False) or (up and secs and now - up >= secs + 10)
+        if not due or not self._light_cast_ok(now):
             return False
         names = getattr(self, "_light_names", set())
         too = getattr(self, "_too_dark", None)
@@ -14591,7 +14684,15 @@ class Automation:
             return
         low, now = t.lower(), time.time()
         if low.startswith(f"you cast {nm}"):
-            self._light_up_at = now
+            # (Dan, 12-30, Omni: starlight every 20 s, ~800 casts a session, mana drained.) A recast while the light
+            # is still up doesn't make it last longer: it fades ~340 s after the cast that put it up. Timing it from
+            # the latest recast 'learned' it lasts 30-45 s, which then renewed it every 20 s. Time it from the cast
+            # that put it up; a recast changes nothing.
+            up = getattr(self, "_light_up_at", 0)
+            secs = getattr(self, "_light_secs", 0) or 3600
+            if not up or now - up > secs + 30:
+                self._light_up_at = now
+            self._light_renew = False
             self._light_next = now + 20
             if now - getattr(self, "_light_dark_at", 0) < 30:
                 self.__dict__.setdefault("_light_names", set())
@@ -14602,9 +14703,10 @@ class Automation:
                     self.send("")                     # see the room now — not blind till the next move
         elif low.startswith(f"your {nm} spell fades"):
             up = getattr(self, "_light_up_at", 0)
-            if up and 30 <= now - up <= 3600:
+            if up and 60 <= now - up <= 3600:
                 self._light_secs = now - up
             self._light_up_at = 0
+            self._light_renew = True             # put it back up (if this room needs it) next round
 
     LIGHT_RETRY = 2.5                   # a fizzled light spell: try again about a round later
 
@@ -14642,6 +14744,9 @@ class Automation:
         now = time.time()
         if now - getattr(self, "_lit_at", 0) < 90 or not self._light_cast_ok(now):
             return False
+        up, secs = getattr(self, "_light_up_at", 0), getattr(self, "_light_secs", 0)
+        if up and now - up < (secs or 300):
+            return False                  # our light is still up: a recast is wasted mana
         self.status = "Lighting up — it's dark ahead"
         self._lit_at = now
         self._light_next = now + 20

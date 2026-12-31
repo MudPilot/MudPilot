@@ -23,7 +23,8 @@ def read(*p):
         return f.read()
 
 
-code = "".join(read("mudpilot", n) for n in ("app.py", "gamedata.py", "windows.py", "pathbuilder.py", "remote.py"))
+code = "".join(read("mudpilot", n) for n in ("app.py", "gamedata.py", "windows.py", "pathbuilder.py", "remote.py",
+                                              "settings_layout.py", "settings_editors.py", "settings_basic.py"))
 readme = read("README.md")
 guide = ""
 gp = os.path.join(ROOT, "MudPilot Setup Guide.docx")
@@ -38,18 +39,24 @@ LABELS = ["Import MME database (.mdb)…", "Import MegaMUD character (.ini)…",
           "Save password in Windows Credential Manager", "■ Stop (Esc)", "⟳ Loop", " Goto", "Go to room",
           "Run loop", "More ▾", "Save last Go-to route as .mp…", "How?", "Not safe: this room",
           "Not safe: this whole area", "Mana regen ▾", "Ability-check rules…", "Keep mana regen up…", "Set target",
-          "Add player", "Add as trusted (all)", "Logon steps", "Enter the realm at", "Room-number command",
-          "Areas to avoid", "Room names containing", "Never walk through", "Check for needed keys/items",
-          "Missing one? Go get it first", "No key and none to fetch? Walk anyway and pick/bash the door",
-          "'par' frequency", "Rest / meditate gear", "Hang up below", "Remote @ commands",
+          "Add player", "Add as trusted (all)", "Logon steps", "Enter the realm by myself at", "Room-number command",
+          "Routes through risky areas", "Risky areas: room names containing", "Never walk through these rooms", "Check I have the keys / items a route needs",
+          "Missing one? Go and get it first", "No key for a door? Pick or bash it anyway",
+          "Check the party ('par') every", "Regen spells & gear", "Hang up below", "Remote @ commands",
           "Help topics…", "Report a problem…", "Start here (my room)", "Route there", "Add command",
-          "Use area spells when there are at least", "Skip resisted spells under", "Character level",
+          "Use area spells when there are at least", "Skip spells it resists down to under", "Character level",
           "Rename this config profile…", "Go to spawn", "Relearn current room", "No route — see the log"]
 for lb in LABELS:
     check(lb in code or lb in read("mudpilot", "automation.py"), f"label exists in the code: {lb!r}")
 
-for tab in ("Heal & rest", "Moving", "Bless", "Talk", "Combat", "Party", "Other", "BBS"):
-    check(f'"{tab}"' in code.split("SETTINGS_TABS = (")[1].split(")")[0], f"Settings tab exists: {tab}")
+sys.path.insert(0, ROOT)
+from mudpilot import settings_layout as SL
+for tab in ("Healing & resting", "Moving & routes", "Blesses", "Talk & remote", "Combat", "Party", "App & screen",
+            "Connection & login"):
+    check(tab in SL.TOPIC_NAMES, f"Settings topic exists: {tab}")
+# the old tab names the docs still use land somewhere (Settings → BBS opens Connection & login › BBS…)
+for tab in ("Heal & rest", "Moving", "Bless", "Talk", "Combat", "Party", "Other", "BBS", "Loot", "PvP"):
+    check(SL.resolve(tab) is not None, f"old Settings tab name still opens a page: {tab}")
 
 # things the docs used to say that aren't true any more
 STALE = ["Connection →", "Stop bot", "Character → New profile", "Remote** tab", "Remote tab",

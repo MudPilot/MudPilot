@@ -84,4 +84,16 @@ for _ in range(3):
     bb.tick()
 attacks = [t for t in sent if t.lower().startswith(("a ", "attack", "bs ", "k "))]
 check(f"control: elsewhere a member's fight still clears the room (sent {sent})", attacks)
+# Dan, 12-30 ("I dont really care about the party followers they can kill shit as we walk i just dont want the leader
+# stopping for every orc rogue"): on a Go to with Eco on, Eco's pick stands — the member fights on the run
+c2.eco_travel = True
+sent.clear(); g.pending.clear(); g.set_room((8, 633)); bb.idx, bb._step_sent_at = 0, 0
+g.view = RoomView(name="Black Moat", exits={"E", "W", "D"},
+                  monsters=[("small slime serpent", rec)] * 2, t=time.time())
+check("set-up: Eco is on for this Go to", bb.eco_active())
+for _ in range(3):
+    bb._cool.clear(); bb._cool["par"] = time.time(); bb._member_fight = ("Pal", "small slime serpent", (8, 633), time.time())
+    bb.tick()
+attacks = [t for t in sent if t.lower().startswith(("a ", "attack", "bs ", "k "))]
+check(f"Eco Go to: a member's fight doesn't stop the leader (sent {sent})", not attacks)
 print("ALL PASS" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

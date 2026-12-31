@@ -2,8 +2,70 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.329
+**New**
+- Settings, reorganised. Basic has the everyday settings, each box with a "more…" link. Everything else is under
+  Advanced, in 12 topics down the left: Combat (melee and spells together), Healing & resting (HP, mana and rest
+  together), Blesses (yours and the party's together), Party, Loot & money, Moving & routes, Safety & PvP, Talk &
+  remote, Alerts & events, Connection & login, Game commands, and App & screen. Sections start folded and show how
+  many options they hold and how many you've changed. Search finds any setting, folded or not, and takes you to it.
+  A green ● marks what you've changed from the default (hover it to see the default), and each section can be put
+  back to its defaults (it asks first, and never touches tables like blesses or logon steps). Old tab names in
+  guides and messages still open the right place. A few settings that fought each other are now one control:
+  attack order, remote control on/off, the mana floor for attack spells, area spells, and what happens after a
+  hang-up. Four settings that did nothing are gone. Your saved settings are untouched. New characters start with
+  updates, the usual-junk drop and blessing while resting on, and casters meditate.
+- Your own toolbar buttons: right-click the toolbar (or Settings → Advanced → App & screen → Window → Customize…). Add a button with
+  a label and a command, or one click for Get all / Deposit all. Click runs it for you; double-click runs it for you
+  and asks everyone in your party to do it too. None are added unless you add them. The same window hides any of
+  the toolbar switches you don't use (right-click one → Hide works too).
+
+**Changes**
+- Listen (look toward movement you hear) is off by default for new characters. Characters you already have keep
+  whatever it's set to; right-click the Listen switch → Keep Listen off turns it off for good.
+- Who to heal first and which monster to hit first say what they do now. Healing & resting → Healing the party:
+  "Heal these people first … treating them as N% more hurt than they are". Combat → Which monster first: one
+  "Attack first" choice (the biggest threat / the first listed / the last listed) replaces the old reverse-order
+  and biggest-threat ticks, plus "Two MudPilots in one room: I take the [1st] monster" to split a room.
+
+**Fixes**
+- Eco walks past small fry for real. On a stock board nearly every hostile monster ends up on the learned "attacks
+  on sight" list, and one swing from a lone bandit was enough to stop the walk, so Eco stopped for almost
+  everything. Now a Go to stops only for monsters worth the exp, ones that hit harder than your (or your weakest
+  party member's) limit, ones that can hold or knock someone down, a pack that's hurting you, or when someone's HP
+  is low. Monsters left in a room you've just fought in are still cleared. With Sneak by on, a party member's fight
+  no longer stops an Eco Go to: they fight on the run.
+- A light spell (the Light command) is no longer cast over and over. Casting it again while it's still up doesn't
+  make it last longer, but MudPilot timed it from the latest cast, decided it only lasts about 40 seconds, and then
+  recast it every 20 seconds, draining mana. It now times the light from the cast that put it up and puts it back
+  once it fades. It also waits for the mana instead of sending it into "You do not have enough mana".
+- Boss hunts no longer get lost when a party member has to be fetched. A hunt waits until the party is back
+  together before it sets off. A fetch that ends while a hunt is on its way carries on to the boss, instead of
+  going back to the trip from before the hunt. If the walk there breaks before it arrives, the hunt tries again
+  in 15 minutes (up to 3 times) instead of waiting a whole respawn, which for a slow boss could be four days.
+- A follower tells the leader @wait again every time it sits down to rest. Once it had said @ok near the top of a
+  rest, a fight that broke the rest left it thinking the old rest was still going. While mana stayed under the rest
+  line, every later rest went without a word, and the leader walked off with it at low HP.
+- Deposit at the bank when carrying… counts the coins you've picked up since the last inventory. It only looked at
+  the 'Wealth:' line from the last 'i', so after logging in it could loop on carrying well over the amount and never
+  go to the bank.
+- Loot no longer tries to pick up things from the room you just walked out of. After a search found hidden coins
+  and the walk stepped on, 'get' went out for them before the next room showed ("You don't see 1 gold crown").
+- Game Data → Monsters: your spell for a monster is used in a room of 3+ when you have no area spell to cast. It was
+  dropped for "the area spell" even when you don't know one, so the automatic pick (with your Min mana) swung instead —
+  "cast even below Min mana" included.
+- 'Update now' on the "X updated to MudPilot …" pop-up updates now. If a Go to had been stopped partway, the click did
+  nothing and the update waited up to half an hour. It still restarts at a safe moment; only the countdown running out
+  by itself waits for the Go to.
+- Gear changes asked for while sneaking (@equip-all after a death, putting a weapon back) now really wait for the
+  sneak to end and then go on. The log said "holding … till the next kill", but the commands were dropped, so
+  nothing was put on.
+
 ## 0.8.328
 **Fixes**
+- Blesses whose 'st' time left shows only in whole minutes ("A halo appears over your head! (7m)") are read again.
+  Those lines were skipped, so a priest's halo and holy aura kept a wrongly learned 16-17 s length and were recast
+  every few seconds all day; the next 'st' after a cast now relearns the real length.
 - A 'sys goto' into a pitch-black room is no longer taken for a failed one. "The room is pitch black - you can't see
   anything" read as the teleport not working, so the leader tried another sys goto, which went to a different town
   and left the party behind. Now a dark landing places everyone at the room the sys goto goes to; only the game's
@@ -18,8 +80,8 @@ Every release, newest first. Download the latest from [Releases](https://github.
 - Updates work when MudPilot sits in a protected folder like Program Files: the download used to go in the folder
   above MudPilot ("isn't allowed to save files in C:\Program Files (x86)"); when that folder can't be written to it
   now goes in MudPilot's own folder, and the restart installs it from there.
-- No backstab opener on a monster that sees hidden, and the attack put back on after a mid-fight bless / heal /
-  light is your melee command, never 'bs'.
+- No backstab opener on a monster that sees hidden, and the attack put back on after a mid-fight bless / heal / light
+  is your melee command, never 'bs'.
 - Long blesses that 'st' shows only to the minute ("(7m)") are read now: a bless wrongly learned as lasting a few
   seconds and recast every round relearns its real length.
 

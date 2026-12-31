@@ -16,8 +16,8 @@ A.App.check_updates = lambda self, quiet=True: None
 config.Settings.save = lambda self, *a, **k: None
 root = tk.Tk(); root.withdraw()
 app = A.App(root); root.update()
-nb = ttk.Notebook(root)
-f = app._combat_tab(nb)
+app.open_settings("Combat")                     # Settings → Combat (docs/settings-reorg): folded sections, drawn
+f = app.settings_adv.pages["Combat"]
 texts = []
 def walk(w):
     for c in w.winfo_children():
@@ -27,7 +27,7 @@ def walk(w):
             pass
         walk(c)
 walk(f)
-check("Combat tab has the drain box", any(t.startswith("Drain the last weak monster") for t in texts))
+check("Settings → Combat has the drain box", any("drain it to heal" in t for t in texts))
 cfg = app.s.settings
 check("on by default, dtch", cfg.drain_heal is True and cfg.drain_spell == "dtch")
 app._var("drain_heal").set(False); root.update()

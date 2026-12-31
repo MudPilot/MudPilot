@@ -293,13 +293,15 @@ class ShopTrips:
         """(kind, room, [commands], why) or None."""
         cfg, st = self.s.settings, self.s.state
         lim = int(cfg.trip_max_steps or 60)
-        if cfg.auto_deposit_on and st.wealth and st.wealth >= int(cfg.deposit_at_copper or 0) > 0 \
+        # (report 12-29: coins picked up since the last 'i' count — st.wealth alone went stale after a login)
+        wealth = st.wealth_now() if hasattr(st, "wealth_now") else st.wealth
+        if cfg.auto_deposit_on and wealth and wealth >= int(cfg.deposit_at_copper or 0) > 0 \
                 and not self.failed_lately("deposit", ""):
             bank = tuple(int(x) for x in cfg.bank_room.split("/")) if re.match(r"^\d+/\d+$", cfg.bank_room or "") else None
             room, n = (bank, 0) if bank else self._nearest(self.banks(), lim)
             if room:
-                cmd = (cfg.deposit_cmd or "deposit {copper}").replace("{copper}", str(st.wealth))
-                return "deposit", room, [cmd], f"carrying {st.wealth:,} copper worth"
+                cmd = (cfg.deposit_cmd or "deposit {copper}").replace("{copper}", str(wealth))
+                return "deposit", room, [cmd], f"carrying {wealth:,} copper worth"
         have = self.carried()
         party_full = bool(cfg.auto_sell_on and getattr(cfg, "auto_sell_party_full", False))
         if party_full and not self.party_full():

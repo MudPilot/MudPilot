@@ -21,7 +21,11 @@ check("worth-it leader + raiders → all five fought", len(b._eco_filter(mobs)) 
 rest = mobs[1:]
 check("raiders alone → walked past", b._eco_filter(rest) == [])
 b._aggro = {"large saracen raider": time.time()}
-check("…unless they're swinging at you", len(b._eco_filter(rest)) == 4)
+# (Dan, 12-30: "i just dont want the leader stopping for every orc rogue" — a swing alone doesn't stop the walk)
+check("…swinging at you alone: still walked past", b._eco_filter(rest) == [])
+b._eco_hits = {"large saracen raider": 70}
+check("…hitting you over the limit (70 ≥ 60): fought", len(b._eco_filter(rest)) == 4)
+b._eco_hits = {}
 # a pack: one locust nibbling is walked past; ten landing hits for 5%+ of max HP a round → wipe the room
 b._aggro = {}
 from mudpilot.gamestate import RoomView

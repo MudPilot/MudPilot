@@ -81,12 +81,37 @@ b.misc_tick()
 check(f"fresh light: no renewal yet ({sent})", "star" not in sent)
 b._light_up_at = time.time() - 250
 b.misc_tick()
-check(f"~10 s before it fades in a dark-cave room: renewed ({sent})", "star" in sent)
-b._light_up_at, b._light_next = time.time() - 250, 0
+check(f"~10 s before it fades: NOT recast (a recast doesn't extend it — wasted mana) ({sent})", "star" not in sent)
+b.note_line("Your starlight spell fades away.")
+b._light_next = 0
+b.misc_tick()
+check(f"faded in a dark-cave room: put back up ({sent})", "star" in sent)
+b._light_dark_at = 0                       # (a renewal, not lighting a dark room: no new room name to learn)
+b.note_line("You cast starlight!")
+b._light_next = 0
+b.note_line("Your starlight spell fades away.")
 g.view = RoomView("Sunny Meadow", {"E"})
 sent.clear()
 b.misc_tick()
 check(f"…but not in a room that doesn't need it ({sent})", "star" not in sent)
+
+# Dan, 12-30 (Omni): recasts while it's up don't extend it; timing it from the latest recast 'learned' 30-45 s
+# and renewed it every 20 s (~800 casts a session)
+g.view = RoomView("Dark Cave", {"E"})
+b._light_secs = 340
+b._light_up_at = 0
+b.note_line("You cast starlight!")
+first = b._light_up_at
+b._light_up_at = first - 300
+b.note_line("You cast starlight!")          # a recast 300 s in
+check("a recast while it's up doesn't restart the clock", abs(b._light_up_at - (first - 300)) < 1)
+b.note_line("Your starlight spell fades away.")
+check(f"…so the fade 300 s after the first cast keeps ~300 s, not 0 ({b._light_secs:.0f})", 295 < b._light_secs < 305)
+b._light_up_at = time.time() - 35
+b._light_secs = 340
+b._light_renew = False
+b.note_line("Your starlight spell fades away.")
+check(f"a fade 35 s after the cast isn't learned as its length ({b._light_secs:.0f})", b._light_secs == 340)
 
 st.light_cmd = ""
 lit(0.2)

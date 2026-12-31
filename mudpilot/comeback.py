@@ -1623,7 +1623,16 @@ class Comeback:
                     self.fetch["no_invite"] = True       # still in the party: walk to them, no invite
                 return
             back = f.get("back")
-            if back and back[0] == "goto" and not self.s.state.dead:
+            bh = getattr(getattr(self.s, "bosshunt", None), "active", None)
+            if bh and not bh.get("arrived") and not bh.get("killed") and not self.s.state.dead:
+                # (Dan, 12-29, Omni: a boss hunt on its way there is where we're going now — the fetch's 'back' was
+                #  the trip from before the hunt, and the golem walk ended at the Pier instead)
+                room = tuple(bh["room"])
+                if not self.s.bot.walking or getattr(self.s.bot, "_goto_target", None) != room:
+                    self.s.log(f"Comeback: carrying on with the boss hunt to {room[0]}/{room[1]}")
+                    self.s.bot.goto_bg(room)
+                back = None
+            elif back and back[0] == "goto" and not self.s.state.dead:
                 er = getattr(self.s.bot, "errands", None)
                 if er is not None and getattr(er, "active", None) and self.s.bot.walking:
                     # (12-24, sunstone run: the saracen-head farm had already walked on — "carrying on" to the Go to's

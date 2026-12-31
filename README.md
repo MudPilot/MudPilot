@@ -50,10 +50,10 @@ MME data belongs to a **board**, and each character plays on one board (the **Bo
 | Auto-combat / Auto-rest / Auto-get toggles | The quick buttons under the top bar (green = on) |
 | Paths & loops (`.mp`) | **⟳ Loop** button, or the **Paths** tab → Loops / Paths → Run loop / Run path (walks to the start first if you're not on it) |
 | Go to room | **Goto** button, or **Paths → Go to room**: type a name or `map/room`, or double-click a room on the map |
-| Attack spell / secondary | Settings → **Combat**: picked automatically from the spells you know (or list your own) |
-| Pre-attack / multi-attack spell | Settings → **Combat**: Pre-attack spell, Area spell + "at least N monsters" |
-| Bless spells | Settings → **Bless** |
-| Run / heal / rest HP & mana % | Settings → **Heal & rest** |
+| Attack spell / secondary | Settings → **Basic** (and Advanced → **Combat**): picked automatically from the spells you know (or list your own) |
+| Pre-attack / multi-attack spell | Settings → **Basic**: Area spell + "Use area spells at N or more"; Advanced → **Combat** → Attack spells: Opening spell |
+| Bless spells | Settings → Advanced → **Blesses** |
+| Run / heal / rest HP & mana % | Settings → **Basic** (and Advanced → **Healing & resting**) |
 
 A Go to route can be saved as a normal MegaMUD `.mp` file: Paths → **More ▾ → Save last Go-to route as .mp…**.
 
@@ -70,7 +70,7 @@ Every move is followed through MME's exit map, so the room number comes from whe
 
 ## Bless spells and ability checks
 
-Settings → **Bless** has MegaMUD's ten bless slots (Secs 0 = recast just before the spell's MME duration runs out). **Ability-check rules…** on that tab holds the rules below. Each rule is one of:
+Settings → Advanced → **Blesses** has MegaMUD's ten bless slots (Secs 0 = recast just before the spell's MME duration runs out). **Ability-check rules…** under My blesses holds the rules below. Each rule is one of:
 
 - **Check command + ability** (e.g. `abil 145`, ability `145`, read from `spells`): reads that line of the reply (`granted:` / `worn:` / `spells:`) and recasts when it's off target. No `spells:` line means the spell isn't up.
 
@@ -86,7 +86,7 @@ Party members and friends can control you with the same @commands MegaMUD uses, 
 
 Supported: `@health @exp @level @status @lives @where @path @who @inventory (@inv) @what @wealth @enc @have @version @help @do @goto @loop @stop @rego @auto-all @auto-combat @auto-nuke @auto-heal @auto-rest @auto-bless @auto-light @auto-cash @auto-get @auto-sneak @auto-hide @auto-search @settings @reset @invite @join @wait @ok @waiting @panic @party @comeback @divert @hangup @relog`, plus MudPilot extras such as `@timer [boss]` and `@bless [spell target]` (e.g. `@bless ntap 150`). **Help → Remote @ commands** lists every one with an example. Not yet: `@share`.
 
-Security works like MegaMUD's: nobody can control you unless you add them on Settings → **Talk** and tick what they may do. `@do` and `@hangup` ask for confirmation before you grant them. Party members can always use `@wait/@ok/@comeback`. Anything containing "suicide" or "reroll" is ignored no matter who sends it, and a flood guard caps replies.
+Security works like MegaMUD's: nobody can control you unless you add them on Settings → Advanced → **Talk & remote** and tick what they may do. `@do` and `@hangup` ask for confirmation before you grant them. Party members can always use `@wait/@ok/@comeback`. Anything containing "suicide" or "reroll" is ignored no matter who sends it, and a flood guard caps replies.
 
 ## Windows (like MegaMUD)
 
@@ -98,7 +98,7 @@ The calculator has **Armour** and **Weapons** pages. Weapons are ranked by damag
 
 ## PvP safety
 
-Settings → **PvP** (and the **PvP / Users / Listen** toolbar buttons):
+Settings → Basic → **Safety** and Advanced → **Safety & PvP** (and the **PvP / Users / Listen** toolbar buttons):
 
 - **Alt+H hangs up instantly** — no prompt — and stays off.
 - Hang up when a player attacks you (on by default).
@@ -110,8 +110,8 @@ Settings → **PvP** (and the **PvP / Users / Listen** toolbar buttons):
 ## Heal & rest tab extras
 
 - **Hang up below N%** (on, 25%).
-- **Rest / meditate gear**: Pre-rest / Post-rest / Pre-med / Post-med, as in MegaMUD. `^M` separates commands, e.g. `eq sparkling ring^Mremove platinum ring`. The "pre" commands go out just before rest/meditate; the "post" commands go out as soon as resting ends for any reason (topped up, a mob arrives, combat), before MudPilot moves or fights. Imported from a MegaMUD .ini when present.
-- In a party, `par` goes out every 5 s (Settings → Party, **'par' frequency**) so **Window → Party** (Alt+P) shows everyone's health and mana bars, MegaMUD-style. The box can stay on top.
+- **Rest / meditate gear** (Settings → Healing & resting → Regen spells & gear: **Rest: send … before / … after**, **Meditate: send …**): Pre-rest / Post-rest / Pre-med / Post-med, as in MegaMUD. `^M` separates commands, e.g. `eq sparkling ring^Mremove platinum ring`. The "pre" commands go out just before rest/meditate; the "post" commands go out as soon as resting ends for any reason (topped up, a mob arrives, combat), before MudPilot moves or fights. Imported from a MegaMUD .ini when present.
+- In a party, `par` goes out every 5 s (Settings → Party → Keeping in touch, **Check the party ('par') every**) so **Window → Party** (Alt+P) shows everyone's health and mana bars, MegaMUD-style. The box can stay on top.
 
 ## Combat spells
 
@@ -119,7 +119,7 @@ On the **Combat** tab: automatic spell picking, attack spell(s), pre-attack spel
 
 ## Password
 
-Settings → BBS → **Password**. Typed into the login prompt for you; stored in Windows Credential Manager (per BBS and user-ID), not in MudPilot's files. The 🔒 button hides it on screen.
+Settings → Connection & login → BBS & password → **Password**. Typed into the login prompt for you; stored in Windows Credential Manager (per BBS and user-ID), not in MudPilot's files. The 🔒 button hides it on screen.
 
 ## What's new
 
@@ -149,9 +149,9 @@ The **Bosses** tab tracks every MME boss (monsters with a respawn timer and a sp
 
 When a Go to doesn't start, the status says **No route — see the log**, a box pops up (for a Go to you started) and the **Log** tab says why (it's also in `data\logs\mudpilot-<date>.log`). What the reasons mean:
 
-- **"the only way is through … (avoided — Settings → Moving → Routing)"**: that area is on your avoid list. Settings → Moving → Routing: **Areas to avoid** (ask / avoid / allow), **Room names containing** and **Never walk through**. With "ask" (the default) you're asked when you click Go to; no answer in 10 s, or a walk nobody started by hand, takes the safe way round. The Negative Power Plane, Black Wasteland and Webbed Mine are asked about out of the box.
+- **"the only way is through … (avoided — Settings → Moving → Routing)"**: that area is on your avoid list. Settings → Moving & routes → Planning a route: **Routes through risky areas** (ask / avoid / allow), **Risky areas: room names containing** and **Never walk through these rooms**. With "ask" (the default) you're asked when you click Go to; no answer in 10 s, or a walk nobody started by hand, takes the safe way round. The Negative Power Plane, Black Wasteland and Webbed Mine are asked about out of the box.
 - **"blocked by the … exit of <room> (map/room): Level 10 to 999"** (or a class, race, alignment or ability): a gate in MME. Level gates use your level (in a party, the lowest member's: "members of the party aren't big enough"); class, race and ability gates use your stat screen. Quest gates use your quest flags: MudPilot reads them again (`abil`) once before giving up, and the log lists the flags it knows.
-- **Keys and items** (rope and grapple, a key): Settings → Moving → Routing → **Check for needed keys/items**, **Missing one? Go get it first** (kills the monster that drops it or buys it) and **No key and none to fetch? Walk anyway and pick/bash the door**. Type `i` so MudPilot knows what you carry.
+- **Keys and items** (rope and grapple, a key): Settings → Moving & routes → Planning a route → **Check I have the keys / items a route needs**, **Missing one? Go and get it first** (kills the monster that drops it or buys it), and Doors & traps → **No key for a door? Pick or bash it anyway**. Type `i` so MudPilot knows what you carry.
 - **Rooms that hurt** (cold, magma, drowning) never stop a Go to. If a much safer way round isn't far, you get Yes = the short way / No = the safe way round (no answer = safe way); the log says which it took. Lairs whose monsters could do too much to the weakest member are walked round.
 - **"MME's map has no way into that area"** (or out of where you are): some entrances aren't in MME. Walk it once by hand, or import a MegaMUD path that goes there, and MudPilot learns the way.
 - **It goes an odd way**: Paths → pick the loop or path → **How?** shows the areas along the way; **Not safe: this room / this whole area** puts it on your avoid list and works the way out again. Lost? Press Enter, or type your board's room-number command (`pro` on Paradigm).

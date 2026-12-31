@@ -406,6 +406,7 @@ class GameState:
         self.st_exp_new = False
         self.lives = None
         self.wealth = None
+        self.wealth_change = 0              # copper picked up (+) / dropped, hidden, deposited (-) since that 'Wealth:'
         self.enc = None                     # (cur, max, word, pct)
         self.enc_read_at = 0.0              # when 'i' last gave the encumbrance (the rest is worked out — below)
         self._enc_base = None               # encumbrance without coins, at that read…
@@ -988,6 +989,7 @@ class GameState:
         m = WEALTH_RE.match(text)
         if m:
             self.wealth = int(m.group(1))
+            self.wealth_change = 0
         m = ENC_RE.match(text)
         if m:
             self.enc = (int(m.group(1)), int(m.group(2)), m.group(3), int(m.group(4)))
@@ -1007,6 +1009,7 @@ class GameState:
                 n = int(m.group(2)) * (1 if m.group(1).lower() == "picked up" else -1)
                 self.coins[ck] = max(0, self.coins.get(ck, 0) + n)
                 self.coins_at = time.time()
+                self.wealth_change += n * COIN_VALUE.get(ck, 0)
                 self._enc_work_out()
                 if n > 0:
                     # copper looted counts what the game says you got (0.8.201, bug hunt: it counted the 'get' as
@@ -1228,6 +1231,14 @@ class GameState:
                              r"(?: (?:to|in|into|on) .+?)?(?: for .+)?\.?$", re.I)
     INV_WEAR_RE = re.compile(r"^You are now (?:wearing|holding|wielding) (?:an? |the )?(.+?)\.?$", re.I)
     INV_REMOVE_RE = re.compile(r"^You have removed (?:an? |the )?(.+?)\.?$", re.I)
+
+    def wealth_now(self):
+        """Copper worth carried now: the last 'Wealth:' plus the coins picked up / dropped since (report 12-29:
+        auto-deposit read only the 'Wealth:' from the last 'i' — after a fresh login nothing sent 'i' again, so
+        it looped on with 9,000-12,000 copper and the 6,000 deposit level never came up). None = never read."""
+        if self.wealth is None:
+            return None
+        return max(0, self.wealth + int(self.wealth_change or 0))
 
     def _enc_work_out(self):
         """Encumbrance between 'i's (Dan, 12-29: no 'i' for every coin — work it out, check it now and then): the

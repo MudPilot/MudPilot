@@ -131,11 +131,11 @@ except Exception as e:
 G.GUIDES.pop()
 check("find_target on junk returns None", G.find_target(app, {"weird": 1}) is None and G.find_target(app, None) is None)
 
-# ---- (same window, the CP437 tick on Settings → Other re-fonts the MUD window; off by default)
+# ---- (same window, the CP437 tick on Settings → App & screen re-fonts the MUD window; off by default)
 import tkinter.font as tkfont
 app.open_settings("Other"); pump(0.3)
-check("Settings → Other has the BBS art (CP437) tick, off",
-      any("BBS art (CP437)" in G._text_of(w) for w in G._walk(app.settings_win)) and not app.s.settings.cp437_terminal)
+check("Settings → App & screen has the BBS art font (CP437) tick, off",
+      any("BBS art font (CP437)" in G._text_of(w) for w in G._walk(app.settings_win)) and not app.s.settings.cp437_terminal)
 fam0 = tkfont.Font(font=app.term.cget("font")).actual("family")
 app._var("cp437_terminal").set(True); pump(0.3)
 fam1 = tkfont.Font(font=app.term.cget("font")).actual("family")

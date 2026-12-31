@@ -67,8 +67,8 @@ s, sent, closed, feed = make()
 feed("Bob swings at you with his longsword!")
 check("stay offline 0: held at the menu until you go in", getattr(s, "hold_realm", False) and not s._want_connected)
 
-# 4. Look toward sound, 3 s ignore per direction
-s, sent, closed, feed = make()
+# 4. Look toward sound, 3 s ignore per direction (Listen is off by default since 0.8.329: switched on here)
+s, sent, closed, feed = make(look_on_sound=True)
 for _ in range(5): feed("You hear movement to the northeast.")
 feed("You hear footsteps to the south.", "You hear movement above you.")
 check("one look per direction", sent.count("l ne") == 1 and "l s" in sent and "l u" in sent)
@@ -78,6 +78,7 @@ check("looks again after 3 s", sent.count("l ne") == 2)
 s, sent, closed, feed = make(look_on_sound=False)
 feed("You hear movement to the northeast.")
 check("look-on-sound off", not sent)
+check("Listen is off by default (Dan 12-29)", __import__("mudpilot.config", fromlist=["x"]).Settings().look_on_sound is False)
 
 # 5. Peek doesn't overwrite the current room
 s, sent, closed, feed = make()

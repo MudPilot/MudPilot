@@ -2236,6 +2236,9 @@ class Session:
         self._talk_slow_line(text)
         if self.state.char_class and self.state.char_class != self.settings.char_class:
             self.settings.char_class = self.state.char_class
+        if self.state.char_class and getattr(self.settings, "class_defaults_pending", False):
+            # a character made since the settings reorg: casters meditate for mana (config.apply_class_defaults)
+            config.apply_class_defaults(self.settings, self.state.char_class)
         if re.search(r"you are now level|you have gained a level|attain level \d+", text, re.I):
             self.bot._spells_asked = False      # new spells may be available
         m = re.match(r"^\s*Name:\s+(\w+)", text)

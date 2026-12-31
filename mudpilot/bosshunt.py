@@ -130,6 +130,10 @@ class BossHunt:
             return
         if st.in_combat or st.resting or (st.view and st.view.monsters) or b.detour:
             return
+        if getattr(s.comeback, "fetch", None) or s.comeback.holding():
+            # (Dan, 12-29, Omni: the golem hunt set off while Tommy was still being fetched; the fetch then finished
+            #  with the walk from before the hunt and left the party at the Pier. The party's together first)
+            return
         if st.max_hp and st.hp_pct() < max(cfg.rest_until_hp - 5, 50):
             return                                     # not while hurt: the next rest comes first
         due = self.due()
@@ -578,6 +582,9 @@ class BossHunt:
             self._sweep_next(a, f"can't get to {nxt[0]}/{nxt[1]}, skipping it")
         b.goto_bg(nxt, done=after)
 
+    WALK_RETRIES = 3        # a walk there that broke before arriving: looked for again soon, this many times
+    WALK_RETRY_SECS = 15 * 60
+
     def _done(self, why):
         s, b = self.s, self.s.bot
         a, self.active = self.active, None
@@ -586,8 +593,20 @@ class BossHunt:
         rec = s.bosses.data.get(str(a["num"]))
         if rec is not None and not a.get("killed") and rec.get("hunt"):
             mon = s.world.monsters.get(int(a["num"]))
-            if mon:
+            walk_broke = not a.get("arrived") and why in ("the walk there stopped", "took too long")
+            if mon and walk_broke and rec.get("walk_fails", 0) < self.WALK_RETRIES:
+                # (Dan, 12-29, Omni: a comeback cut into the golem walk and the hunt booked its next look a whole
+                #  respawn on — 100 h. It never got there, so nothing was learned: try again soon, a few times)
+                rec["walk_fails"] = rec.get("walk_fails", 0) + 1
+                rec["check_at"] = time.time() + self.WALK_RETRY_SECS
+                s.bosses.save()
+                s.log(f"Boss hunt: trying for {mon['name']} again in {self.WALK_RETRY_SECS // 60} min "
+                      f"(the walk didn't get there)")
+            elif mon:
+                rec.pop("walk_fails", None)
                 self._book_check(mon, rec)
+        elif rec is not None:
+            rec.pop("walk_fails", None)
         if s.state.dead or getattr(b, "_death_at", 0) > a["t"]:
             return                                     # died on the way: nothing restarts by itself
         if not a.get("back"):

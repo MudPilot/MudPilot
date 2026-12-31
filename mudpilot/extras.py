@@ -915,6 +915,10 @@ class Extras:
             self.send(cfg.ma_regen_cmd)
         self.need_hold("meditating" if medi else "resting")
 
+    def holding_rest(self) -> bool:
+        """A rest/meditate hold is out (need_hold'd and not released yet)."""
+        return bool({"resting", "meditating"} & self.__dict__.get("_hold_reasons", set()))
+
     def after_rest(self):
         self.release_hold("meditating")
         self.release_hold("resting")

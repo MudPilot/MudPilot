@@ -29,8 +29,14 @@ def build(paradigm, buffs, pbs=()):
     app.refresh_buffs = lambda: None
     app._ui_pending = lambda *a: None
     app._save_and_log = lambda *a: None
-    nb = ttk.Notebook(root)
-    f = app._bless_tab(nb)
+    app.open_bless_rules = app.add_item_bless = lambda *a: None
+    # Settings → Blesses (docs/settings-reorg): My blesses and Party blesses are two sections of one topic
+    from mudpilot import settings_editors as E
+    f = ttk.Frame(root)
+    for title, ed in (("Bless spells", E.my_blesses), ("Party bless spells", E.party_blesses)):
+        box = ttk.LabelFrame(f, text=title)
+        box.pack()
+        ed(app, box).pack()
     return app, cfg, f, logs
 
 

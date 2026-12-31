@@ -348,6 +348,55 @@ SETTINGS = os.path.join(DATA_DIR, "settings.json")   # legacy single-profile fil
 KEYRING_SERVICE = "MudPilot"
 
 
+# (settings reorg, docs/settings-reorg/PROPOSAL.md section 5; Dan 12-30) defaults for characters made from now on.
+# The dataclass defaults stay as they were and nothing rewrites a saved file: an existing character keeps every value
+# it has. Applied when a character is made (New character…, a MegaMUD import, a first start, a profile with no file
+# yet) and by "Reset this section to defaults" when the player clicks it.
+NEW_CHARACTER_DEFAULTS = {
+    "auto_update": True,              # Dan 12-09: "everybody should generally have it ticked"; it waits for a safe moment
+    "drop_default_junk": True,        # stones and scales are never worth carrying
+    "bless_while_resting": True,      # "Keep my blesses up" means after a rest too
+}
+# use_meditate: on for casters, picked by class (the game shows the class after the first 'st' / stat screen)
+CASTER_CLASSES = ("mage", "priest", "druid", "warlock", "gypsy", "cleric", "missionary", "bard")
+
+
+def apply_new_character_defaults(s) -> None:
+    for k, v in NEW_CHARACTER_DEFAULTS.items():
+        setattr(s, k, v)
+    s.class_defaults_pending = True
+
+
+def is_caster(class_name: str) -> bool:
+    c = (class_name or "").strip().lower()
+    return bool(c) and any(c.startswith(x) for x in CASTER_CLASSES)
+
+
+def apply_class_defaults(s, class_name: str) -> bool:
+    """A character made since the reorg, once its class is known: meditate for mana if it's a caster. Once only."""
+    if not getattr(s, "class_defaults_pending", False) or not (class_name or "").strip():
+        return False
+    s.class_defaults_pending = False
+    s.use_meditate = is_caster(class_name)
+    return True
+
+
+def new_character_default(key, class_name=""):
+    """The default a new character gets for this setting (what "Reset this section" puts back)."""
+    if key == "use_meditate" and (class_name or "").strip():
+        return is_caster(class_name)
+    if key in NEW_CHARACTER_DEFAULTS:
+        return NEW_CHARACTER_DEFAULTS[key]
+    f = _DEFAULTS_CACHE.get("s")
+    if f is None:
+        f = _DEFAULTS_CACHE["s"] = Settings()
+    import copy
+    return copy.deepcopy(getattr(f, key, None))
+
+
+_DEFAULTS_CACHE = {}
+
+
 @dataclass
 class Settings:
     profile: str = "Default"
@@ -816,7 +865,7 @@ class Settings:
     # items to drop on a penalised hang-up (Stock option #38 / #60) need it; Paradigm never drops items, only HP
     hangup_items_drop: bool = False      # this board drops items on a hang-up: pick them back up after logging in
     hangup_items_count: int = 0          # how many items the board drops (its option #60); the pickup never takes more
-    look_on_sound: bool = True           # "You hear movement to the northeast" -> look northeast
+    look_on_sound: bool = False          # "You hear movement to the northeast" -> look northeast (off by default: Dan 12-29)
     look_ignore_secs: float = 3          # ignore the same direction for this long after looking
     macros: dict = field(default_factory=dict)        # this character's macros (key -> text with ^M)
     keypad_macros: bool = True                        # number pad runs macros (n/s/e/w...) instead of typing digits
@@ -845,6 +894,8 @@ class Settings:
     config_profiles: dict = field(default_factory=dict)  # "1".."4" -> {"name": str, "values": {...}}
     active_config: str = "1"
     settings_version: int = 20            # bumped when a default changes so old saves can be migrated once
+    # (settings reorg, 12-30) a character made since then gets use_meditate from its class once the game shows it
+    class_defaults_pending: bool = False
     ntfy_on: bool = False               # phone alerts via ntfy (topic kept in Credential Manager)
     ntfy_server: str = "https://ntfy.sh"
     ntfy_kinds: list = field(default_factory=lambda: ["hangup", "pvp", "death", "track", "stop", "drop", "leader"])
@@ -948,6 +999,8 @@ class Settings:
     auto_update: bool = False           # (Dan, 2026-12-08) look every hour; install a new release by itself (safe restart)
     window_colour: str = ""             # title bar colour (Win 11) + strip: "" = picked from the data folder, or a name
     toolbar_order: list = field(default_factory=list)   # the toolbar's buttons as you dragged them ([] = default)
+    toolbar_hidden: list = field(default_factory=list)  # toolbar switches you've hidden (Customize toolbar…)
+    command_buttons: list = field(default_factory=list) # your own toolbar buttons: [{"label", "cmd"}] (none by default)
     toolbar_icons: bool = True           # MegaMUD-style icon buttons (hover for the name); off = text buttons          # the lock on the BBS tab's password box
     # layout + fonts
     term_font: str = "Consolas"
@@ -1001,7 +1054,7 @@ class Settings:
                      "enter_realm_cmd", "known_abils", "smart_rest_rates", "swap_owed", "last_worn", "party_say_cmds",
                      "cleanup_time", "route_token_dest", "pvp_realm", "talk_slow", "mpsync_peers", "last_room",
                      "last_loop", "party_stash_room", "pvp_mode", "pvp_back_slot", "pvp_overrides", "pvp_base", "known_stealth",
-                     "settings_version"}   # (bug hunt 2026-11-29: a slot saved months ago carried its old version back
+                     "settings_version", "class_defaults_pending"}   # (bug hunt 2026-11-29: a slot saved months ago carried its old version back
     #                                        in, so the next start re-ran the old migrations over your own choices)
 
     def _config_values(self) -> dict:
@@ -1076,6 +1129,8 @@ class Settings:
                 f.endswith(".json") for f in (os.listdir(PROFILES_DIR) if os.path.isdir(PROFILES_DIR) else []))
         except OSError:
             pass
+        if not os.path.exists(path):
+            apply_new_character_defaults(s)  # (settings reorg, 12-30) a character made now: today's defaults
         try:
             data = _read_profile(path)
             if data is None and os.path.exists(path):

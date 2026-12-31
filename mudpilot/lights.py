@@ -316,6 +316,8 @@ class AutoLight:
             if b.ready("dark_none_note", 300):
                 b.log(f"{who} can't see here, and we've no light to light")
             return False
+        if how == "cmd" and b._light_no_mana():
+            return False                          # it would only get 'You do not have enough mana'
         if not b.x.leader():
             b.hold("dark", f"lighting the room — {who} can't see")
             self._hold_at = now

@@ -193,6 +193,10 @@ class UpdateSync:
         clear_hold()
         if self.pending:
             self.pending["until"] = 0
+            # (report 12-30: 'Update now' did nothing — the automatic follow's "once the Go to is done" hold caught it
+            #  again, with a stopped Go to that would hold it for half an hour. You asked: the restart still waits for
+            #  a safe moment, but not for that)
+            self.pending["asked"] = True
             self.tick()
 
     @staticmethod
@@ -281,7 +285,7 @@ class UpdateSync:
             # (Dan, 12-12) following another MudPilot's update is still an update: same rules as the hourly one —
             # never on the way to a boss (a Go to, even one stopped partway), never while you play by hand
             try:
-                why = self.s.remote._auto_hold()
+                why = "" if p.get("asked") else self.s.remote._auto_hold()
             except Exception:
                 why = ""
             if why:
