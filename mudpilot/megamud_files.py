@@ -234,6 +234,18 @@ def _advance(world: WorldDB, room, step: Step):
 _MAX_SLIPS = 2      # steps whose recorded hash is another room's, but MME's exit for the move is there
 
 
+def _unmoved_any_room(world, cur, step, nxt, want) -> bool:
+    """An 'any room' (FFFFFFFF) direction step whose recording didn't move: the next step's hash is this room's own
+    and not the hash of where the move leads. (report 12-31, Stock board, HCWSLOOP 'Orc Barracks (easy)': step 42 is
+    'FFFFFFFF:e' between two 's' steps in the same column of look-alike Orc Barracks rooms. Taken as a real move it
+    put the path one column east — same room name, so it passed as 'slips' — and the walk stopped at step 70 every
+    lap in a corner with no east exit.)"""
+    if not step.dir or nxt is None or not want or want.upper() == ANY_ROOM:
+        return False
+    here, there = world.room(cur), world.room(nxt)
+    return bool(here and here.mega_hash == want and (not there or there.mega_hash != want))
+
+
 def _renamed(world, cur, h, step) -> bool:
     """The room was renamed since the path was recorded: the hash's exits part (its last 5 digits) is the same and MME
     has the step's move. (bug hunt 12-20, megamud_import: Paradigm renamed whole stretches — 'Misty Swamp Path' →
@@ -262,9 +274,9 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         starts.remove(hint)
         starts.insert(0, hint)
     best, best_score, best_bridges, best_end = None, -1, [], False
-    best_stays = []
+    best_stays, best_drops = [], []
     for st in starts:
-        cur, rooms, score, bridges, slips, stays = st, [], 0, [], 0, []
+        cur, rooms, score, bridges, slips, stays, drops = st, [], 0, [], 0, [], []
         for i, s in enumerate(mp.steps):
             if cur is None:
                 break
@@ -286,6 +298,10 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
                     slips += 1
             nxt = _advance(world, cur, s)
             nxt = _scatter_to(world, cur, s, mp.steps[i + 1].hash if i + 1 < len(mp.steps) else mp.end_hash, nxt)
+            if any_room and _unmoved_any_room(world, cur, s, nxt,
+                                              mp.steps[i + 1].hash if i + 1 < len(mp.steps) else mp.end_hash):
+                nxt = cur                                # recorded without moving: skipped (never sent)
+                drops.append(i)
             word = (_own_move(s.move).lower().split() or [""])[0]   # ('@party eq phoenix feather': '' — a command)
             if nxt is None and not s.dir and (any_room or not word or word in NOT_MOVES):
                 nxt = cur                                # a command, not a move: still here (no bridge spent)
@@ -320,7 +336,7 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         if len(rooms) == len(mp.steps) and (score, end_ok, -len(bridges)) > (best_score, best_end, -len(best_bridges)):
             tied = False
             best, best_score, best_bridges, best_end = rooms, score, bridges, end_ok
-            best_stays = stays
+            best_stays, best_drops = stays, drops
             if score == len(mp.steps) and not bridges and end_ok:
                 break
     if not best or tied:
@@ -335,6 +351,8 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         s = mp.steps[i]
         s._was_move = s.move                       # (the match cache keeps which steps these are: Session)
         s.pre, s.move = list(s.pre or []) + [s.move], ""
+    for i in best_drops:
+        drop_step(mp.steps[i])
     if not getattr(mp, "rush", None):
         mp.rush = _loop_gates(world, mp)
     mp.resolved = True
@@ -355,6 +373,12 @@ def resolve_path(world: WorldDB, mp: MPath, hint=None) -> bool:
         f", {len(best_bridges)} move(s) MME doesn't have" if best_bridges else "") + (
         ", start room's exits differ from MME's" if fuzzy else "")
     return True
+
+
+def drop_step(s):
+    """An any-room move the recording never made (_unmoved_any_room): the walker skips it."""
+    s._was_move, s._dropped = s.move, True
+    s.move = ""
 
 
 def _near_starts(world, step) -> list:
@@ -564,6 +588,9 @@ def anchor_path(world: WorldDB, mp: MPath, j: int, room) -> bool:
                 return False
             slips += 1
         nxt = _advance(world, cur, s)
+        if any_room and _unmoved_any_room(world, cur, s, nxt, mp.steps[(i + 1) % n].hash if i + 1 < n or mp.is_loop
+                                          else mp.end_hash):
+            nxt = cur                                # (report 12-31: as resolve_path)
         word = (_own_move(s.move).lower().split() or [""])[0]
         if nxt is None and not s.dir and (any_room or not word or word in NOT_MOVES):
             nxt = cur                                # a command, not a move: still here

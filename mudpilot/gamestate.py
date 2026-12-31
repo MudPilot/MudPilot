@@ -1268,6 +1268,14 @@ class GameState:
     def _inv_delta(self, text):
         """pMUD: keep 'what you carry' current between 'i's — picked up, dropped, sold, worn, removed."""
         t = text.strip()
+        m = self.INV_GOT_RE.match(t) if len(t) <= 120 else None
+        if m:
+            # (report 12-31: 'You took orc-head.' — the loot's "didn't take" check only saw another orc-head on the
+            #  floor, from the next kill, and called it too heavy: when each item last came in)
+            got = getattr(self, "got_at", None)
+            if got is None:
+                got = self.got_at = {}
+            got[re.sub(r"^(?:an?|the|some)\s+", "", m.group(2).strip(), flags=re.I).lower()] = time.time()
         if not self.carrying or len(t) > 120:
             return
         items = [n for _q, n in [(0, p.strip()) for p in re.split(r",\s*", self.carrying) if p.strip()]]

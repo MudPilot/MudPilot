@@ -12,6 +12,7 @@ from .gamestate import norm_dir
 
 DIR_WORDS = {"N": "north", "S": "south", "E": "east", "W": "west", "NE": "northeast", "NW": "northwest",
              "SE": "southeast", "SW": "southwest", "U": "up", "D": "down"}
+CORNER_PREF = {"S": 0, "SW": 1, "SE": 1, "W": 2, "E": 3}
 BACK = {"N": "S", "S": "N", "E": "W", "W": "E", "NE": "SW", "SW": "NE", "NW": "SE", "SE": "NW", "U": "D", "D": "U"}
 
 
@@ -203,8 +204,12 @@ class FeelOut:
         for i, d in enumerate(ways):
             rank, why = self._risk(j["peeked"].get(d))
             back = 1 if d == j.get("came") else 0     # (somewhere new tells us more than where we just were)
-            scored.append((rank, back, i, d, why))
+            # (Dan, 12-31: in a block of look-alike rooms — the Orc Barracks is "just a big square" — head for the
+            #  southwest / southeast corner: the edges and corners have the fewest look-alikes, so south first, then
+            #  west, then east, among ways that look as safe as each other)
+            pref = CORNER_PREF.get(d, 9)
+            scored.append((rank, back, pref, i, d, why))
         scored.sort()
         if not scored or scored[0][0] >= 9:
-            return None, "; ".join(f"{DIR_WORDS.get(s[3], s[3])}: {s[4]}" for s in scored) or "no way out"
-        return scored[0][3], scored[0][4]
+            return None, "; ".join(f"{DIR_WORDS.get(s[4], s[4])}: {s[5]}" for s in scored) or "no way out"
+        return scored[0][4], scored[0][5]

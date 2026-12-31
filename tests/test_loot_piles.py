@@ -117,6 +117,18 @@ logs.clear()
 out = look([(2, "black diamond")])
 check(f"both still there after two gets: 'Couldn't pick up' ({logs})", any("Couldn't pick up" in m for m in logs))
 
+# report 12-31: 'You took orc-head.' — the get worked; the orc-head still on the floor is the next kill's
+st.item_rules = ["black diamond: get", "orc-head: get"]
+b._rules_cache = None
+g.candidates = [(2, 5)]
+out = look([(1, "orc-head")])
+check(f"orc-head here: 'get orc-head' ({out})", "get orc-head" in out)
+g._inv_delta("You took orc-head.")
+logs.clear()
+out = look([(1, "orc-head")])
+check(f"'You took orc-head.' then another one on the floor: not 'Couldn't pick up' / 'Too heavy' ({logs})",
+      not any("Couldn't pick up" in m or "Too heavy" in m for m in logs) and "get orc-head" in out)
+
 # a custom item command with {qty}: one command for the pile
 st.get_item_cmd = "get {qty} {item}"
 g.candidates = [(2, 4)]

@@ -27,7 +27,7 @@ UNLOCK_CMD_RE = re.compile(r"^\s*(?:use\s+\S.*?|pick(?:lock)?|unlock)\s+(\w+)\s*
 BAD_PATH_BRIDGES = {((13, 530), "SW"), ((10, 179), "NE"), ((10, 301), "NW"), ((10, 305), "SW"), ((10, 23), "NE"),
                     ((16, 3111), "W"), ((10, 300), "NW"), ((16, 10951), "SW"), ((16, 10556), "SW"),
                     ((9, 1293), "SE"), ((16, 278), "SW")}
-RESOLVER_VERSION = 8       # (8: a start room with an exit more/less than MME's) bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates; 7: rooms renamed since the path was recorded)
+RESOLVER_VERSION = 9       # (9: an any-room move recorded without moving is skipped; 8: a start room with an exit more/less than MME's) bump when path matching changes (2: bridges moves MME doesn't have; 3: no 'i'/'l' exit-type matches; 4: a slip or two in recorded hashes; 5: '@party go portal' by its own move, end hash, random drops; 6: commands done where you stand are stay steps, loop lever gates; 7: rooms renamed since the path was recorded)
 
 
 PARTY_HOLD_SECS = 300         # after a disband you meant: no automatic invites / joins for this long (0.8.224, Dan:
@@ -1974,8 +1974,16 @@ class Session:
                         self.bot.stop(f"Not going after {ld}")
             self.log(f"Not rejoining {ld} — you've gone your own way")
             return
-        if rj.get("ask_first") and not rj["tries"]:
+        fresh = any(n.split()[0].lower() == ld.lower() and ((self.state.party or {}).get(n) or {}).get("t", 0) > rj["t"]
+                    for n in (self.state.party or {})) or \
+            ((getattr(self.bot.x, "_following", "") or "").lower() == ld.lower()
+             and (getattr(self.bot.x, "_followed_t", 0) or 0) > rj["t"])
+        if rj.get("ask_first") and not rj["tries"] and not fresh:
             pass                                      # (the party list may be from before they dropped: ask first)
+            # (Qzyphus 12-31: but "You are now following Mayhem" or a party list read since then is no old list —
+            #  the leader logged back in in our room, we joined on their @join, and the room list from before their
+            #  login still left them out: '@comeback' every minute to a leader in the same room, no @invite ever
+            #  sent, so 'tries' never moved and this skip never ended)
         elif any(n.split()[0].lower() == ld.lower() and ((self.state.party or {}).get(n) or {}).get("t", now) > rj["t"]
                  for n in (self.state.party or {})) or \
                 (getattr(self.bot.x, "_following", "") or "").lower() == ld.lower():
@@ -2632,8 +2640,13 @@ class Session:
         mp.resolved, mp.resolve_note = bool(c.get("ok")), c.get("note", "")
         if mp.resolved:
             stays = set(c.get("stays") or [])
+            drops = set(c.get("drops") or [])
             for i, (stp, (r0, r1, d0, d1)) in enumerate(zip(mp.steps, c["rooms"])):
                 stp.room, stp.dest = (r0, r1), ((d0, d1) if d0 is not None else None)
+                if i in drops and stp.move:
+                    from .megamud_files import drop_step
+                    drop_step(stp)                 # (report 12-31: an any-room move the recording never made)
+                    continue
                 if i in stays and stp.move:
                     # (done where you stand — the Tomb Loop's 'pull lever': a stay step, as resolve_path made it)
                     stp._was_move = stp.move
@@ -2676,10 +2689,11 @@ class Session:
         #  resolve_path allows; it was cached as unmatched, so the path matched once and never after a restart)
         rooms = [[s.room[0], s.room[1]] + (list(s.dest) if s.dest else [None, None]) for s in mp.steps] \
             if mp.resolved and all(s.room and (s.dest or s is mp.steps[-1]) for s in mp.steps) else []
-        stays = [i for i, s in enumerate(mp.steps) if not s.move and getattr(s, "_was_move", None)]
+        drops = [i for i, s in enumerate(mp.steps) if getattr(s, "_dropped", False)]
+        stays = [i for i, s in enumerate(mp.steps) if not s.move and getattr(s, "_was_move", None) and i not in drops]
         self._match_cache[os.path.basename(mp.filename)] = {"sig": self._sig(mp.filename), "ok": bool(rooms),
                                                             "note": mp.resolve_note, "rooms": rooms,
-                                                            "stays": stays}
+                                                            "stays": stays, "drops": drops}
 
     BUNDLED_MARK = ".mudpilot-bundled.json"
 

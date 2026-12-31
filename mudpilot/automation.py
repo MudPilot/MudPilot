@@ -11206,8 +11206,11 @@ class Automation:
         if la and la["room"] == st.room and now - la["t"] < 15:
             # Dan, 2026-11-07: an item 'get' that didn't take (too heavy, the weight unknown or the encumbrance
             # stale) — leave it here for a while instead of asking for it every look; the party picks it up
+            got = getattr(st, "got_at", None) or {}
             for qty, name in v.items:
-                if name.lower() in la["names"]:
+                if name.lower() in la["names"] and got.get(name.lower(), 0) < la["t"]:
+                    # (a 'You took …' since the get: it did take — one still lying here is another one, from the next
+                    #  kill. Report 12-31: orc-heads 'too heavy' at 13% encumbrance, and the party asked for them)
                     self._no_item[(st.room, name.lower())] = now
                     self.log(f"Couldn't pick up the {name} — leaving it here (the party can take it)")
         self._loot_asked = None
@@ -14289,6 +14292,11 @@ class Automation:
         sent = getattr(self, "_stay_sent", None)
         if self._dig_out_of_spades():
             return
+        if (sent is None or sent[0] is not step) and not step.pre and getattr(step, "_dropped", False):
+            self._stay_sent = None                   # (report 12-31: an any-room move the recording never made —
+            self._last_progress = now                #  nothing to send, nothing to wait for)
+            self.idx += 1
+            return
         if sent is None or sent[0] is not step:
             if self._swap:
                 self.end_swap("moving on")
@@ -16107,14 +16115,32 @@ class Automation:
                 self.idx += 1                        # rejoin at the room this step leads to
                 self._send_exit(route[0])
                 return True
+        wld = self.s.world
         if here:
-            targets = {x.room for x in self.path.steps if x.room}
-            route = self.back_route(here, targets) if targets else None
+            # (report 12-31, Orc Barracks: a look-alike guess put the party a column off, in a corner room the tracker
+            #  had down as step 70's room — so 'here' was itself a target, the way back was 0 steps long, and the loop
+            #  stopped there, over and over. This room is not on the path whatever the step list says: the step's way
+            #  isn't here. Only rooms where a step's way really exists count)
+            targets = set()
+            for x in self.path.steps:
+                if not x.room or tuple(x.room) == tuple(here):
+                    continue
+                rr = wld.room(x.room)
+                if rr is None or not x.dir or x.dir in rr.exits:
+                    targets.add(tuple(x.room))
+            twin = False
+            try:
+                twin = wld.look_alike(here)
+            except Exception:
+                pass
+            route = self.back_route(here, targets) if targets and not twin else None
             if route:
                 self.log(f"Off path at {here[0]}/{here[1]} — {len(route)}-step way back")
                 self.detour = route
                 self._send_exit(route[0])
                 return True
+        if self._lost_on_loop(here):
+            return True
         if w[2] >= 3 and now - w[1] >= 8:            # (3 tries AND 8 s: three quick redraws took 0.6 s — bug hunt 11-29)
             self.stop(f"Stopped: step {self.idx + 1} goes {DIR_WORDS.get(d_, d_)} but there's no such exit here, "
                       "and I can't tell which room this is")
@@ -16122,6 +16148,47 @@ class Automation:
         elif w[2] < 3:
             self.send("")
         return True
+
+    LOST_LOOP_SECS = 300     # one feel-out per loop this often: a second wall soon after means it didn't help
+
+    def _lost_on_loop(self, here) -> bool:
+        """A loop (or an imported path) hit a wall and there's no sure way back onto it from here: don't stop — do
+        what a Go to does when it's lost. Mark the room as not known (its look-alikes), walk a room or two (peeking
+        first; in a block of look-alikes it heads for the south corners, which tell rooms apart), then Go to the
+        loop and carry on with it there. (Dan, 12-31, a party lost in the Orc Barracks: "it's just a big square it
+        should just naturally migrate to the southwest or southeast corner to confirm its location and carry on")"""
+        mp = self.path
+        if mp is None or (mp.title or "").startswith("Go to ") or getattr(self.cfg, "hands_off", False):
+            return False
+        fo = getattr(self, "feelout", None)
+        if fo is None or fo.active:
+            return bool(fo and fo.active)
+        now = time.time()
+        if now - getattr(self, "_lost_loop_at", 0) < self.LOST_LOOP_SECS:
+            return False
+        rooms = [tuple(x.room) for x in mp.steps if x.room]
+        if not rooms:
+            return False
+        target = rooms[0]
+        st, wld = self.st, self.s.world
+        v = st.view
+        if here and v is not None:
+            try:
+                shown = set(v.exits or [])
+                r = wld.room(here)
+                twins = [k for k in wld.by_name.get(r.name.lower(), []) if wld.match_room(k, r.name, shown)] if r else []
+            except Exception:
+                twins = []
+            if len(twins) > 1:
+                st.candidates = list(twins)         # (not known: the walk tells them apart)
+        self._lost_loop_at = now
+        self.log(f"Lost on '{mp.title}' — walking a room or two to find out where we are, then back to the loop")
+        loop = self.loop
+        self.stop("Stopped: lost on the loop — finding out where we are")
+        self.loop = loop
+        if fo.start(target, then=mp, ask=False):
+            return True
+        return False
 
     def backstep(self) -> bool:
         """pMUD's Backstep: one step back to the room you came from (the exit that leads there)."""

@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.330
+**Fixes**
+- A follower whose leader logged off and back on in the same room kept asking the leader to come back for it
+  ("@comeback" every minute, the leader answering "we're in the same room"), even after it had joined their
+  party again. Joining them now counts as being back.
+- MegaMUD loops with an "any room" step that didn't move when it was recorded (the Orc Barracks (easy) loop's lone
+  "e" between two "s" steps) skip that step now. MudPilot used to walk it, which put the whole loop one column over in
+  the look-alike Orc Barracks rooms. Every lap then stopped at step 70 in a corner with no east exit.
+- A loop lost in a block of look-alike rooms (the Orc Barracks) finds its way again instead of stopping. A wrong guess
+  about which look-alike it was in could put it in a room the loop never goes through. It then stopped with "I can't
+  tell which room this is", and every Rego or Loop pick put it back in the same spot. Now it walks a room or two the
+  way a lost Go to does, heading for the south corners where the rooms can be told apart, and goes back to the loop.
+- Items you pick up with "You took …" (an orc-head, for one) aren't called too heavy any more. When another one
+  dropped from the next kill was lying there, the pickup was taken for a refused one, so MudPilot said "Too heavy for
+  me" and asked the party to pick it up.
+
 ## 0.8.329
 **New**
 - Settings, reorganised. Basic has the everyday settings, each box with a "more…" link. Everything else is under
