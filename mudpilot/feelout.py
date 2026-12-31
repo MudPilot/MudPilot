@@ -46,9 +46,15 @@ class FeelOut:
         return True
 
     def stop(self, why=""):
-        if self.job and why:
+        j = self.job
+        if j and why:
             self.b.log(why)
         self.job = None
+        if j and j.get("drift") and why:
+            try:                                 # (started by the drift policy: never just stand there after it)
+                self.b._drift_feel_failed(j["drift"])
+            except Exception:
+                pass
 
     @property
     def active(self) -> bool:
@@ -152,6 +158,7 @@ class FeelOut:
                       f"blind. Walk a room yourself, then Go to again.")
             return False
         j["steps"] += 1
+        j.setdefault("visited", set()).add(self._sig(v))
         j["came"] = BACK.get(d)
         j["phase"], j["moved_t"], j["seq"] = "settle", now, st.view_seq
         b.log(f"Finding out where we are: stepping {DIR_WORDS.get(d, d)} ({why})")
@@ -204,12 +211,22 @@ class FeelOut:
         for i, d in enumerate(ways):
             rank, why = self._risk(j["peeked"].get(d))
             back = 1 if d == j.get("came") else 0     # (somewhere new tells us more than where we just were)
+            # (Dan, 12-31: "running between 2 rooms repeatedly isn't a good option … it needs to walk 4 or 5 rooms in
+            #  all directions to figure out where its at" — a room we've already stood in comes after any new one)
+            seen = 1 if self._sig(j["peeked"].get(d)) in j.get("visited", ()) else 0
             # (Dan, 12-31: in a block of look-alike rooms — the Orc Barracks is "just a big square" — head for the
             #  southwest / southeast corner: the edges and corners have the fewest look-alikes, so south first, then
             #  west, then east, among ways that look as safe as each other)
             pref = CORNER_PREF.get(d, 9)
-            scored.append((rank, back, pref, i, d, why))
+            scored.append((rank, seen, back, pref, i, d, why))
         scored.sort()
         if not scored or scored[0][0] >= 9:
-            return None, "; ".join(f"{DIR_WORDS.get(s[4], s[4])}: {s[5]}" for s in scored) or "no way out"
-        return scored[0][4], scored[0][5]
+            return None, "; ".join(f"{DIR_WORDS.get(s[5], s[5])}: {s[6]}" for s in scored) or "no way out"
+        return scored[0][5], scored[0][6]
+
+    @staticmethod
+    def _sig(view):
+        """A room as far as we can tell it apart from here: its name and ways out."""
+        if view is None:
+            return None
+        return ((view.name or "").lower(), frozenset(norm_dir(e) or e for e in (view.exits or ())))

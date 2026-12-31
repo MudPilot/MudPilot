@@ -23,6 +23,7 @@ TIPS = {
     'auto_get_items': "Missing one? Go get it first — kill the monster that drops it or buy it (e.g. Thrag's green metal key and large iron key)",
     'auto_light_items': 'Ready a carried light (torch, lantern…) before dark rooms, put it away in lit ones; relight and buy more when it burns out',
     'auto_reconnect': 'Reconnect automatically if the line drops',
+    'look_not_enter': "When MudPilot looks at the room, send 'l' instead of a bare Enter.\n\nOff (the default): Enter shows the room's name, who and what is here and the exits, without the long description. Tick this only on a board where Enter brings back just the prompt.",
     'auto_regen_gear': "Auto regen gear: put on the best HP regen (rest) / mana regen (meditate) gear in my pack, my fighting gear back after\n\nPicks from MME's item stats and your inventory. The boxes below are only for anything else (they run after it); ^M separates commands, e.g. eq sparkling ring^Mremove platinum ring",
     'auto_scrolls': 'After a level-up, buy and read scrolls for spells I can now learn (shops near the loop, cash on hand)',
     'auto_sell_on': 'Sell these at the nearest shop that trades in them:',

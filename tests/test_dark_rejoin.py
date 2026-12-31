@@ -80,7 +80,7 @@ s._rejoin_tick()
 check(f"…once, not every tick ({sent})", sent.count("/Miserable @dark") == n)
 s._rejoin["dark_asked"] -= 6
 s._rejoin_tick()
-check(f"…then looks again ({sent})", "l" in sent)
+check(f"…then looks again ({sent})", "" in sent[-1:])  # (12-31: the look is a bare Enter)
 # lit now: the leader shows, an @invite goes
 g.view = RoomView("Black Ice Cavern, Twisting Tunnel", {"N"}); g.view.players = ["Miserable"]; g.view_seq += 1
 sent.clear(); s._rejoin["asked"] = 0

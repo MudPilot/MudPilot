@@ -24,8 +24,7 @@ class Tel:
     def close(self): self.connected = False
 s.telnet = Tel()
 s._entered = True
-s.enter_no_room = True
-s._enter_known_key = s._enter_key()
+st.look_not_enter = True                         # (12-31: the setting, no longer learned)
 
 def feed(text):
     s.telnet.events.put(("data", text)); s.poll()

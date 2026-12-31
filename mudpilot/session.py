@@ -746,7 +746,7 @@ class Session:
             # (0.8.255, player report: "on this stock board the look command is required" — a bare Enter there gets
             #  only the prompt back, so every look MudPilot did was blind: it kept swinging at what was gone and
             #  never saw what came in.) Learned in _enter_check; then the bot's Enter goes out as 'l'
-            if from_bot and self._enter_known():
+            if from_bot and self.look_with_l():
                 # 0.8.258 (player report: "still not always using l to look (just enter)"): on such a board a bare
                 # Enter brings back only the prompt, so every one is blind — most of the bot's Enters are "look again
                 # after the fight / what's left". Always 'l'; a second look within a few seconds of one is dropped
@@ -1326,6 +1326,7 @@ class Session:
             self.events.tick()
         self.bosses.tick()
         self.bosshunt.tick()
+        self.sysmap.tick()                       # (a map asked for while lost: finish it even if no line follows)
         try:
             self.multigoto.tick()
         except Exception as ex:
@@ -1598,42 +1599,16 @@ class Session:
         cfg = self.settings
         return f"{(cfg.host or '').lower()}:{cfg.port}:{(cfg.my_name or '').lower()}"
 
-    def _enter_known(self) -> bool:
-        """This board doesn't show the room on Enter (learned this session, or remembered for this character)."""
-        if getattr(self, "enter_no_room", False):
-            return True
-        key = self._enter_key()
-        if getattr(self, "_enter_known_key", None) != key:
-            self._enter_known_key = key
-            try:
-                import json
-                from . import config as _c
-                with open(os.path.join(_c.DATA_DIR, "enter_no_room.json"), encoding="utf-8") as f:
-                    # (2 since 0.8.262: a 'true' from before was often learned in a pitch-dark room, where Enter
-                    #  only says "very dark" — Miserable / Tommy, 12-16, looked with 'l' for good after that)
-                    self.enter_no_room = (json.load(f) or {}).get(key) == 2
-            except Exception:
-                self.enter_no_room = False
-        return bool(getattr(self, "enter_no_room", False))
+    def look_with_l(self) -> bool:
+        """The bot's looks go out as 'l' (full description) instead of a bare Enter: only with Settings → Moving &
+        routes → Walking → "Look with 'l' instead of Enter" ticked (Dan, 12-31: "it gives you room description and
+        everything when you look and it kinda sucks"). It used to switch by itself when three Enters in a row showed
+        no room, and remembered it for good — every one of Dan's characters had learned it, Paradigm too."""
+        return bool(getattr(self.settings, "look_not_enter", False))
 
-    def _enter_remember(self):
-        """(0.8.258: it was learned again after every reconnect — three more blind Enters each time)"""
-        try:
-            import json
-            from . import config as _c
-            fn = os.path.join(_c.DATA_DIR, "enter_no_room.json")
-            try:
-                with open(fn, encoding="utf-8") as f:
-                    d = json.load(f) or {}
-            except Exception:
-                d = {}
-            d[self._enter_key()] = 2
-            tmp = fn + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(d, f, indent=1)
-            os.replace(tmp, fn)
-        except Exception:
-            pass
+    def look_cmd(self) -> str:
+        """What the bot sends to see the room: a bare Enter, or 'l' with the setting on."""
+        return "l" if self.look_with_l() else ""
 
     def _enter_check(self, now):
         """Did the last bare Enter bring the room back (a room or 'pitch black' view since it went)? Three in a row
@@ -1642,7 +1617,7 @@ class Session:
         if now - p < self.ENTER_PROBE_SECS:
             return
         self._enter_probe = 0
-        if self._enter_known():
+        if self.look_with_l() or getattr(self, "_enter_hinted", False):
             return
         v = self.state.view
         if (v is not None and float(getattr(v, "t", 0) or 0) >= p) or \
@@ -1651,9 +1626,9 @@ class Session:
             return                              #  in the dark: Enter works here)
         self._enter_misses = getattr(self, "_enter_misses", 0) + 1
         if self._enter_misses >= self.ENTER_MISSES:
-            self.enter_no_room = True
-            self._enter_remember()
-            self.log("Enter doesn't show the room on this board — MudPilot looks with 'l' instead")
+            self._enter_hinted = True            # (once a session: a hint, not a switch — see look_with_l)
+            self.log("Enter didn't show the room the last few times. If Enter never shows it on this board, tick "
+                     "Settings → Moving & routes → Walking → \"Look with 'l' instead of Enter\"")
 
     def _quiet_line_tick(self):
         """pMUD's lesson: a line can die while nothing is being sent (idle at a rest spot), and a
@@ -2019,7 +1994,7 @@ class Session:
             #  away, never '@comeback', and their "come to me" read as 'already there'. A sys goto shows no room
             #  either (Stock trace 12-19), so the room from before the move is no guide: look once)
             rj["looked"] = now
-            self.send("l", from_bot=True)
+            self.send(self.look_cmd(), from_bot=True)
             return
         if now - rj["t"] > 300 and not rj.get("said"):
             # (12-14: it gave up here and sat alone 35 minutes — the leader had gone on without it. Say so once, keep
@@ -2052,7 +2027,7 @@ class Session:
                              f"asked them for a light (@dark)")
             elif now - da > 5 and not rj.get("dark_looked"):
                 rj["dark_looked"] = True
-                self.send("l", from_bot=True)
+                self.send(self.look_cmd(), from_bot=True)
         if ld.lower() not in here:
             # an invite only works in the same room (Buddy, dead in the temple, asked Revolution every 15 s from a map
             # away, 2026-10-30). Ask them to come here, once a minute — a follower never goes looking for its leader

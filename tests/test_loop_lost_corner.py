@@ -54,7 +54,14 @@ b.idx = i152 + 1
 g.view = RoomView("Orc Barracks", {"N", "W"})
 g.view_seq += 1
 stops.clear(); logs.clear()
-b._no_such_exit(bad, corner)                               # (it stops walking: the next tick is the feel-out's)
+# (the usual 3 tries and 8 s first — a late redraw isn't being lost — then it feels its way out instead of stopping)
+g.locate_until = 0
+for _ in range(6):
+    if not b.walking:
+        break
+    b._no_such_exit(bad, corner)
+    if b._wall:
+        b._wall[1] -= 3; b._wall[4] -= 7; g.view_seq += 1; g.locate_until = 0
 fo = b.feelout
 check(f"not stopped 'can't tell which room this is' ({stops})", not any("can't tell" in x for x in stops))
 check("the walk stopped for the feel-out (it walks now, not the step list)", not b.walking)

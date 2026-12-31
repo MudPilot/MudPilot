@@ -411,6 +411,7 @@ class Settings:
     reconnect_delay: int = 60              # a dropped line: try again this often, for as long as MudPilot is open
     leader_watch: bool = True              # following: notice the leader dropping / us being left behind
     leader_gone_wait_cmd: str = "/{name} @wait"   # sent once when left behind ("" = don't)
+    look_not_enter: bool = False           # look with 'l' (full description) instead of a bare Enter (Dan, 12-31)
     attack_on_entry: bool = True           # walk into hostile monsters → attack before anything else
     mana_throttle: bool = True             # near the mana rest line: cheaper spells, keep going instead of meditating
     mana_throttle_band: int = 15           # starts this many % above 'rest below' mana

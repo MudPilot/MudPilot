@@ -42,7 +42,7 @@ s, sent, closed = make()
 s.safety._hp_drop_at = time.time()
 s._line([("[HP=55/KAI=5]:", Style())]); s.safety.tick()
 i = sent.index("sys goto sil") if "sys goto sil" in sent else -1
-check(f"escape: 'sys goto sil' then a look ({sent})", i >= 0 and sent[i + 1:i + 2] == ["l"])
+check(f"escape: 'sys goto sil' then a look ({sent})", i >= 0 and sent[i + 1:i + 2] == [""])  # (12-31: Enter)
 check("no hang-up yet", not closed)
 # the look's answer: another room, which the tracker can't place (stock board, no 'pro') — still out, no hang-up
 s.state.candidates = []

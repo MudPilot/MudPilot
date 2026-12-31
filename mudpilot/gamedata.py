@@ -1499,8 +1499,8 @@ class PlayerDialog:
         d.title("Player details")
         d.transient(parent.winfo_toplevel())
         d.grab_set()
-        fr = ttk.Frame(d, padding=12)
-        fr.pack(fill="both", expand=True)
+        from .windows import fitting_dialog
+        fr, b, fit = fitting_dialog(d)          # OK/Cancel always on screen; the rest scrolls on a small screen
         left = ttk.LabelFrame(fr, text="Details", padding=8)
         left.grid(row=0, column=0, sticky="nsew")
         right = ttk.LabelFrame(fr, text="Last seen wearing", padding=8)
@@ -1593,10 +1593,11 @@ class PlayerDialog:
                     pass
             st.save()
             d.destroy()
-        b = ttk.Frame(fr)
-        b.grid(row=3, column=0, columnspan=2, sticky="e", pady=(10, 0))
-        ttk.Button(b, text="OK", style="Accent.TButton", command=ok).pack(side="left", padx=4)
-        ttk.Button(b, text="Cancel", command=d.destroy).pack(side="left")
+        ttk.Button(b, text="Cancel", command=d.destroy).pack(side="right")
+        ttk.Button(b, text="OK", style="Accent.TButton", command=ok).pack(side="right", padx=4)
+        d.bind("<Return>", lambda e: None if isinstance(e.widget, tk.Listbox) else ok())
+        d.bind("<Escape>", lambda e: d.destroy())
+        fit()
         d.wait_window()
 
 

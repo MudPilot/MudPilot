@@ -110,6 +110,64 @@ def retitle(app, w):
         pass
 
 
+def fitting_dialog(d, padding=12):
+    """A dialog that always fits the screen (Dan, 12-31: Player details on a small screen over AnyDesk hid OK/Cancel,
+    so @ permissions couldn't be saved). Returns (body, bar, fit): build the dialog in body, put OK/Cancel in bar
+    (packed at the bottom first, so it's never the part that gets cut off), then call fit() once it's built. When
+    the body is taller than the screen it scrolls (scrollbar + mouse wheel)."""
+    bar = ttk.Frame(d, padding=(padding, 6, padding, padding))
+    bar.pack(side="bottom", fill="x")
+    outer = ttk.Frame(d)
+    outer.pack(side="top", fill="both", expand=True)
+    try:
+        bg = ttk.Style().lookup("TFrame", "background") or BG
+    except tk.TclError:
+        bg = BG
+    cv = tk.Canvas(outer, highlightthickness=0, borderwidth=0, background=bg)
+    sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
+    cv.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    cv.pack(side="left", fill="both", expand=True)
+    body = ttk.Frame(cv, padding=(padding, padding, padding, 0))
+    item = cv.create_window(0, 0, window=body, anchor="nw")
+    state = {"scroll": False}
+
+    def region(_e=None):
+        cv.configure(scrollregion=(0, 0, body.winfo_reqwidth(), body.winfo_reqheight()))
+    body.bind("<Configure>", region, add="+")
+    cv.bind("<Configure>", lambda e: cv.itemconfigure(item, width=max(e.width, body.winfo_reqwidth())), add="+")
+
+    def wheel(e):
+        if not state["scroll"] or isinstance(e.widget, (tk.Listbox, tk.Text)):
+            return None
+        n = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+        cv.yview_scroll(n * (1 if sys.platform == "darwin" else 3), "units")
+        return "break"
+    for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        d.bind(ev, wheel, add="+")
+
+    def fit():
+        try:
+            d.update_idletasks()
+            bw, bh = body.winfo_reqwidth(), body.winfo_reqheight()
+            room = max(200, d.winfo_screenheight() - 90 - bar.winfo_reqheight())
+            state["scroll"] = bh > room
+            if state["scroll"]:
+                sb.pack(side="right", fill="y", before=cv)
+            else:
+                sb.pack_forget()
+            cv.configure(width=bw, height=min(bh, room))
+            region()
+            d.update_idletasks()
+            h = d.winfo_reqheight()
+            y = d.winfo_rooty() if d.winfo_ismapped() else d.winfo_y()
+            if y + h > d.winfo_screenheight() - 50:          # off the bottom: move it up
+                d.geometry(f"+{max(0, d.winfo_x())}+{max(0, d.winfo_screenheight() - 50 - h)}")
+        except tk.TclError:
+            pass
+    return body, bar, fit
+
+
 def safe_geometry(win, geom):
     """A saved 'WxH+X+Y' — only if it's still on a screen (a monitor may have been unplugged)."""
     import re as _re

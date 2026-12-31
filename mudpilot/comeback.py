@@ -634,7 +634,7 @@ class Comeback:
                 #  here and took us out of the party; @comeback asked them to come to the room they were in. A fresh
                 #  look decides: still here = dropped on purpose, gone (a portal, a run) = ask as before)
                 self._left_here = (leader, time.time())
-                self.s.send("l", from_bot=True)
+                self.s.send(self.s.look_cmd(), from_bot=True)
             elif leader and room:
                 self.s.log(f"Comeback: the party broke — asking {leader} to come back for me")
                 self.s.send(f"/{leader} @comeback {room[0]}/{room[1]}", from_bot=True)

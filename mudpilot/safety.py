@@ -648,7 +648,7 @@ class Safety:
         # (hunt 12-20 live_party: a sys goto moves you without showing the new room — Tommy's took him to the temple
         #  five times in two days, but with no room on screen 4 s later it read as 'didn't get us out' and hung up,
         #  once for 4½ hours. Look, so the room we landed in shows)
-        self.s.send("l")
+        self.s.send(self.s.look_cmd())
         return True
 
     # ------------------------------------------------------------ carry on by itself after our own escape

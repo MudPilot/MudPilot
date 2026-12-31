@@ -371,6 +371,7 @@ TOPICS = [
         sec("Walking", "moving by hand, the walker, the shared map",
             chk("stop_on_typed_move", "I move by hand: stop until I click Rego"),
             chk("pilot_goto", "New Go to walker"),
+            chk("look_not_enter", "Look with 'l' instead of Enter (shows the full room description)"),
             chk("shared_map_file", "Share the route map with my other MudPilots (less memory)")),
         sec("Auto-roam", "which exits, doors, special rooms",
             ed("roam_box", ["roam_dirs", "roam_open_dirs", "roam_rooms"],

@@ -2,6 +2,37 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.331
+**Changes**
+- Lost on a walk no longer ends in a stop for the night. When MudPilot keeps getting knocked off its path (two
+  look-alike rooms it can't tell apart, say), it now:
+  1. Pauses and looks, and asks the board's 'sys map' on boards that have one.
+  2. Then, on every board: forgets which look-alike it thought it was in, looks into every way out and walks up
+     to 40 rooms. It prefers rooms it hasn't stood in yet, so it spreads out instead of going back and forth, and
+     never steps into a boss, a monster that attacks on sight or a fight that could nearly kill you. Once the room
+     is certain it carries on to where it was going.
+  3. If that walk can't place it either: on realms with goto's the party does 'sys goto sil' and walks back from
+     there; elsewhere it carries on anyway and finds its place as it goes.
+  It only stops if it gets lost for good again within 10 minutes.
+- MudPilot looks at the room with a bare Enter again, which shows the room's name, who and what is there, and the
+  exits, without the long description every time. It used to switch to 'l' by itself after a few Enters that showed
+  no room (often just lag or a dark room) and kept that for good. If Enter never shows the room on your board,
+  tick Settings → Moving & routes → Walking → "Look with 'l' instead of Enter". MudPilot says so in the log when
+  Enter seems not to be working.
+
+**Fixes**
+- Running from the same monster twice on a loop you're running no longer marks it "too strong" when it's in one of
+  the loop's own rooms. The loop used to walk past it (and every monster of that name) for 30 minutes of empty laps.
+  Now it rests up and fights it again, like MegaMUD. Off the loop, and on a Go to, it's still left alone for 30 minutes.
+- Player details (Players tab) fits on a small screen. Its OK and Cancel buttons used to be cut off at the bottom,
+  so @ permissions couldn't be saved. The buttons now always stay on screen and the rest scrolls when it doesn't
+  fit. Enter saves and Esc cancels.
+- Healed past your max HP (resist cold over 100 turns a white dragon's frost breath into healing, "for -7 damage")
+  no longer raises what MudPilot thinks your max HP is. It used to, so a full health bar read as about 77% and the
+  character rested for hours at full HP. Once 'st' has shown your max, HP over it counts as full.
+- In a pitch-black room, an attack spell at a monster that had already left ("You do not see … here!") now takes it
+  off the room's list. The bot used to keep casting at it, along with Enter and 'par', until someone stepped in.
+
 ## 0.8.330
 **Fixes**
 - A follower whose leader logged off and back on in the same room kept asking the leader to come back for it

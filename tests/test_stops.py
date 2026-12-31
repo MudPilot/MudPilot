@@ -141,7 +141,9 @@ for _ in range(4):
 check(f"three quick redraws (well under 8 s): no stop yet ({stops})", not stops)
 b._wall[1] -= 9; b._wall[4] -= 9
 redraw(); b._no_such_exit(step, here_)
-check(f"…3 tries and 8 s: stops ({stops[:1]})", stops and "can't tell which room" in stops[0])
+# (report 12-31: a loop doesn't stop there any more — it feels its way out, then goes on with the loop)
+check(f"…3 tries and 8 s: a loop feels its way out ({stops[:1]})", stops and "lost on the loop" in stops[0]
+      and b.feelout.active)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

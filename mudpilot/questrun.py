@@ -646,7 +646,7 @@ class QuestRun:
             b.status = f"Quest run: waiting for the {name or 'monster'} ({step['how']})"
             if now - r.get("looked", 0) > LOOK_EVERY:
                 r["looked"] = now
-                s.send("l", from_bot=True)
+                s.send(s.look_cmd(), from_bot=True)
             return
 
     # ------------------------------------------------------------ brb: a step only you can get to
@@ -866,7 +866,7 @@ class QuestRun:
         b.status = f"Quest run: waiting for the {name} to be home (for the {s.world.item_name(num)}) — no time limit"
         if now - r.get("looked", 0) > LOOK_EVERY:
             r["looked"] = now
-            s.send("l", from_bot=True)
+            s.send(s.look_cmd(), from_bot=True)
 
     def _skill_check(self, step) -> bool:
         """The step's command rolls a stat (MME 'testskill' — 'peruse red book' against intellect): it fails often and

@@ -181,7 +181,7 @@ s3._connected_at = time.time() - 60
 s3._rejoin = {"leader": "Dimebag", "t": time.time() - 10, "asked": time.time() - 2, "tries": 1, "joined": False,
               "ask_first": True, "no_rego": True, "moved": time.time() - 10}
 s3._rejoin_tick()
-check(f"party move 10 s ago, room shown before it: looks again ({out3})", any(c.strip() == "l" for c in out3))
+check(f"party move 10 s ago, room shown before it: looks again ({out3})", any(c.strip() in ("l", "") for c in out3))
 out3.clear()
 s3.state.view = _RV("Silvermere Town Square", {"N", "S"}, players=["Tommy"], t=time.time())
 s3._rejoin_tick()

@@ -4829,6 +4829,11 @@ class Automation:
                 self.rego()
             else:
                 self._rego_retry = None
+        if getattr(self, "_drift_rego_at", 0) and now >= self._drift_rego_at and not st.in_combat:
+            self._drift_rego_at = 0                 # (the drift sys goto has landed: carry on from here)
+            if not self.walking and self.resume and not self.st.dead:
+                self.log("Drift: landed after the sys goto — carrying on")
+                self.rego()
         if self.feelout.active:
             try:
                 if not st.in_combat and not st.resting:
@@ -9232,6 +9237,15 @@ class Automation:
         if len(runs[key]) < 2:
             return
         runs.pop(key, None)
+        mp = getattr(self, "path", None)
+        if self.loop and mp is not None and not (mp.title or "").startswith("Go to "):
+            lrooms = {tuple(s_.room) for s_ in (mp.steps or []) if getattr(s_, "room", None)}
+            if not lrooms or tuple(room) in lrooms:
+                # 0.8.331 (player report "running past the monster I'm supposed to be scripting"): a room of the loop
+                # you picked isn't gone round and its monster isn't left alone — that turned the CaveWorm loop into
+                # 30 minutes of empty laps. Run, rest and go back in, like MegaMUD.
+                self.log(f"Ran from the {name} twice — it's on your loop, so we'll rest up and fight it again")
+                return
         ts = self.__dict__.setdefault("_too_strong", {})
         ts[tuple(room)] = (now + self.TOO_STRONG_SECS, name)
         w = self.s.world
@@ -16139,9 +16153,9 @@ class Automation:
                 self.detour = route
                 self._send_exit(route[0])
                 return True
-        if self._lost_on_loop(here):
-            return True
         if w[2] >= 3 and now - w[1] >= 8:            # (3 tries AND 8 s: three quick redraws took 0.6 s — bug hunt 11-29)
+            if self._lost_on_loop(here):             # a loop feels its way out instead of stopping (report 12-31)
+                return True
             self.stop(f"Stopped: step {self.idx + 1} goes {DIR_WORDS.get(d_, d_)} but there's no such exit here, "
                       "and I can't tell which room this is")
             self.s.on_alert("Stopped — lost (no exit that way)")
@@ -16362,7 +16376,8 @@ class Automation:
                 self.hold("drift", why)
                 self._drift_release_at = now + 10
                 self.st.pending.clear()
-                self.send("")
+                if not self._drift_sysmap():
+                    self.send("")
                 return True
             if self.st.room and now - getattr(self, "_drift_soft_at", 0) > 300:
                 # we do know where we are (the room's certain): look properly, find our place, carry on —
@@ -16373,14 +16388,119 @@ class Automation:
                 self.hold("drift", why)
                 self._drift_release_at = now + 30
                 self.st.pending.clear()
-                if not self.locate_now("drifting"):
+                if not self._drift_sysmap() and not self.locate_now("drifting"):
                     self.send("")
+                return True
+            if now - getattr(self, "_drift_map_last", 0) > 120 and self._drift_sysmap():
+                # (Dan, 12-31, Omni: "omni has sys map, i wish it would just use sys map if its confused about where
+                #  its at" — Miserable ping-ponged between two look-alike Freezing Tunnels and stopped. One more go
+                #  from where the board's map says we are, before giving up)
+                self._drift_map_last = now
+                self.log(f"Drift: {why} again — asking the board's map where we are before giving up")
+                self.hold("drift", why)
+                self._drift_release_at = now + 10
+                self.st.pending.clear()
+                return True
+            if self._drift_feel_out(why, now):
+                return True                      # Plan B on every board: walk a room or two and find out
+            if self._drift_sys_goto(why, now):
                 return True
             self.stop(f"Stopped: {why} again — Copy diagnostics shows what happened")
             self.s.on_alert(f"Stopped: {why}")
             self.s.notify.send("stop", f"Stopped: {why}")
             return True
         return False
+
+    DRIFT_GOTO_EVERY = 600     # s: the sys-goto restart at most this often (a second one this soon: stop as before)
+    DRIFT_GOTO_LAND = 12       # s after the sys goto: Rego from the landing
+
+    DRIFT_FEEL_EVERY = 600     # s: the walk-and-find-out at most this often
+
+    def _drift_where_to(self):
+        """(target, then) to carry on to once we know the room: the Go to's end, or the loop's first room + the loop."""
+        mp = self.path
+        if not mp or not mp.steps:
+            return None, None
+        if mp.title.startswith("Go to ") and getattr(self, "_goto_target", None):
+            return tuple(self._goto_target), self.after_goto
+        first = next((s_.room for s_ in mp.steps if s_.room), None)
+        return (tuple(first), mp) if first else (None, None)
+
+    def _drift_feel_out(self, why, now) -> bool:
+        """Plan B, for every board (Dan, 12-31: "a lot of boards dont have that so we need to have adequate plan B
+        decision making skills"): forget which look-alike we thought this was, peek the ways out and walk a room or
+        two till the room is certain (feelout.py — never into a room that looks deadly), then on to where we were
+        going. If that gives up too: sys goto where the realm has it, else carry on anyway (_drift_feel_failed)."""
+        if now - getattr(self, "_drift_feel_t", 0) < self.DRIFT_FEEL_EVERY or self.st.dead:
+            return False
+        if getattr(self.x, "_following", None) and not getattr(self.x, "_own_party", False):
+            return False                         # (a follower: its leader does the walking)
+        target, then = self._drift_where_to()
+        v = self.st.view
+        if not target or not v or not v.name:
+            return False
+        self._drift_feel_t = now
+        self.log(f"Drift: {why} again — not trusting where I thought I was; walking a room or two to find out")
+        self.stop(f"Lost ({why}) — finding out where we are, then carrying on")
+        same = list(self.s.world.by_name.get((v.name or "").lower(), ()))
+        if len(same) > 1:
+            self.st.candidates = same            # (every look-alike again: the walk tells them apart)
+        try:
+            if self.feelout.start(target, then, False):
+                self.feelout.job["drift"] = why
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _drift_feel_failed(self, why):
+        """The walk-and-find-out gave up: sys goto where the realm has it, else Rego anyway — the walk finds its
+        place as it goes. Never just stand there (Dan, 12-31: "Stopping all night long … is never an option")."""
+        now = time.time()
+        if self._drift_sys_goto(why, now):
+            return
+        if self.resume and not self.walking and not self.st.dead:
+            self.log("Drift: still not sure where this is — carrying on anyway; the walk finds its place as it goes")
+            self.rego()
+
+    def _drift_sys_goto(self, why, now) -> bool:
+        """Still lost after the looks and the board's map: on a realm with goto's, 'sys goto sil' (the party comes
+        too — before_send makes it '@party sys goto') and Rego from the landing, which walks back to the loop
+        (Dan, 12-31: "or even sys back to silvermere and start from there.... Stopping all night long instead of
+        scripting is never an option"). True = doing that, don't stop."""
+        cfg = self.cfg
+        if not getattr(cfg, "sys_gotos", False) or self.st.dead or now - getattr(self, "_drift_goto_t", 0) < \
+                self.DRIFT_GOTO_EVERY:
+            return False
+        if getattr(self.x, "_following", None) and not getattr(self.x, "_own_party", False):
+            return False                         # (a follower: its leader does the walking)
+        cmds = [c.strip().lower() for c in re.split(r"[,\s]+", getattr(cfg, "sys_goto_cmds", "") or "") if c.strip()]
+        if not cmds:
+            return False
+        what = f"sys goto {next((c for c in cmds if c.startswith('sil')), cmds[0])}"
+        self._drift_goto_t = now
+        self.log(f"Drift: {why} again — '{what}' with the party and starting over from there")
+        self.stop(f"Lost ({why}) — '{what}', then carrying on from there")
+        self._drift_rego_at = now + self.DRIFT_GOTO_LAND
+        self.st.pending.clear()
+        self.send(what)
+        self.send(self.s.look_cmd())
+        return True
+
+    def _drift_sysmap(self) -> bool:
+        """Confused about where we are (drift): on a board with 'sys map', ask it — its picture places us among
+        look-alike rooms (sysmap.py) — and take that room. True = asked."""
+        sm = getattr(self.s, "sysmap", None)
+        if sm is None or not sm.usable():
+            return False
+        st = self.st
+
+        def done(key):
+            if key and tuple(key) != tuple(st.room or ()):
+                self.log(f"Drift: the board's map says this is {key[0]}/{key[1]} — going on from there")
+            if key:
+                st.fix_room(key)
+        return bool(sm.ask(done))
 
     CHANCE_TRIES = 40      # a '(Chance)' exit ('dig grave'): this many tries in its room, then stop
 

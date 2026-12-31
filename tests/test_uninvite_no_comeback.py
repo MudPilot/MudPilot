@@ -72,7 +72,7 @@ check(f"told it's meant: no @comeback ({gwire})", not any("@comeback" in c for c
 g, gwire = member()
 g.comeback.feed_line("You are no longer following Mayhem.")
 g.bot.x._following = None
-check(f"leader in the room: looks first, nothing sent yet ({gwire})", "l" in gwire and
+check(f"leader in the room: looks first, nothing sent yet ({gwire})", "" in gwire and
       not any("@comeback" in c for c in gwire))
 g.comeback.tick()
 g.state.view = view(["Mayhem", "Runthing"])          # the fresh look: still here

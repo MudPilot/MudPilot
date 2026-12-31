@@ -78,7 +78,9 @@ MANA_RE = re.compile(r"(?:Mana|Kai):\s*\*?\s*(\d+)\s*/\s*(\d+)", re.I)   # ("Man
 DARK_RE = re.compile(r"too dark to see|very dark.*can'?t see|pitch black", re.I)
 # blind, the game answers a move (or Enter) with this instead of the room — the move still happened (Dan,
 # 2026-11-09: blind in the pyramid, 's s e e s s' left the map on the room 'pro' had just set)
-NOT_HERE_RE = re.compile(r"(?:^|\]:)\s*You don't see (.+?) here[.!]", re.I)
+NOT_HERE_RE = re.compile(r"(?:^|\]:)\s*You (?:don't|do not) see (.+?) here[.!]", re.I)
+# ('You do not see X here!' is what an attack spell at a missing target says — report 12-31: Dimebag cast 'fury lady
+#  of the dark' for hours in a pitch-black room she'd left; only the 'don't' wording took her off the list)
 # (Dan, 12-24, from mudengine's notes; Omni 12-23 10:01: "An unnatural darkness surrounds you!" — Miserable cast starlight
 #  three times and Dimebag asked the party '@dark' for 90 s; no light lifts it, only "The unnatural darkness lifts." /
 #  "...dissipates." does. While it's on, can't-see = blind, not a dark room (the light code only acts on '(dark)')
@@ -483,7 +485,7 @@ class GameState:
         return f"{r.name}  ({len(self.candidates)} possible)"
 
     def hp_pct(self) -> float:
-        return 100.0 * self.hp / self.max_hp if self.max_hp else 100.0
+        return min(100.0, 100.0 * self.hp / self.max_hp) if self.max_hp else 100.0
 
     def ma_pct(self) -> float:
         return 100.0 * self.ma / self.max_ma if self.max_ma else 100.0
@@ -721,7 +723,11 @@ class GameState:
             if 0 < d <= max(30, (self.max_ma or 0) // 3) and self.ma:
                 self.mana_tick = d
             self.ma = new_ma
-        self.max_hp = max(self.max_hp, self.hp)
+        if not (self.max_hp_read and self.max_hp):
+            self.max_hp = max(self.max_hp, self.hp)
+        # (report 12-31, white dragons: with resist cold over 100, frost breath 'for -7 damage' heals past the max —
+        #  the prompt read 507/457 — and that became the max, so a full 454 read as 77% and it rested for hours. Once
+        #  'st' has said the max, HP over it is a top-up, not a bigger max; the next 'st' catches a real rise)
         if m.group(3):
             kind = (m.group(2) or "MA").upper()
             if getattr(self, "_ma_kind", kind) != kind:
@@ -1468,8 +1474,11 @@ class GameState:
         self._unseen_monster(text.strip())
         mn = NOT_HERE_RE.search(text)
         if mn and self.view is not None and self.view.monsters:
-            gone = mn.group(1).strip().lower()       # (an instant-respawn monster put on a dark room's list that isn't
-            keep = [(sh, r) for sh, r in self.view.monsters if sh.lower() != gone]   # there after all: off it)
+            def _bare(x):
+                x = x.strip().lower()
+                return re.sub(r"^(?:an?|the|some)\s+", "", x)
+            gone = _bare(mn.group(1))                # (an instant-respawn monster put on a dark room's list that isn't
+            keep = [(sh, r) for sh, r in self.view.monsters if _bare(sh) != gone]   # there after all: off it)
             if len(keep) != len(self.view.monsters):
                 self.view.monsters = keep
                 self.view_seq += 1
