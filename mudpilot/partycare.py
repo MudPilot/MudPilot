@@ -24,7 +24,9 @@ CURED_BY = {"cure poison": "poison", "cure blindness": "blind", "cure disease": 
             "cure major disease": "major disease", "cure paralysis": "held", "freedom": "held"}
 LABEL = {"poison": "Poisoned", "blind": "Blind", "disease": "Diseased", "major disease": "Major disease",
          "held": "Held"}
-REPORT_OF = {"blind": "@blind", "disease": "@diseased", "held": "@held", "knocked": "@held"}
+REPORT_OF = {"blind": "@blind", "disease": "@diseased", "held": "@held", "knocked": "@held",
+             "stunned": "@held"}     # (01-01, Dan: shard creatures' stun — the leader walked off, broke the party)
+HELD_LIKE = {"held", "knocked", "stunned"}
 STALE = 120
 
 
@@ -211,7 +213,7 @@ class PartyCare:
             # up again while the party was split (Revolution 12-06: knocked down, the party broke, up 10 s later —
             # the leader held its walk the full 30 s for an @ok nobody could hear): say it now we're back in
             self._held_ok_owed = 0
-            if time.time() - ow < 60 and not (self._reported & {"held", "knocked"}):
+            if time.time() - ow < 60 and not (self._reported & HELD_LIKE):
                 self.x.send("@ok")
                 self.x.b.log("Told the party: @ok")
         if self.st.party:
@@ -258,17 +260,17 @@ class PartyCare:
         if not on:
             was = name in self._reported
             self._reported.discard(name)
-            if was and word == "@held" and self.st.party and not (self._reported & {"held", "knocked"}):
+            if was and word == "@held" and self.st.party and not (self._reported & HELD_LIKE):
                 self.x.send("@ok")                    # back on my feet / free: the party can go on
                 self.x.b.log("Told the party: @ok")
-            elif was and word == "@held" and not (self._reported & {"held", "knocked"}):
+            elif was and word == "@held" and not (self._reported & HELD_LIKE):
                 self._held_ok_owed = time.time()           # the knock-down split the party: said once we're back in
             return
         if name in self._reported or not self.st.party or not getattr(cfg, "report_conditions", True):
             return
         # (12-19, Dan: a held priest — it has freedom — never said @held, so the blind leader walked off and the game
         #  dropped it from the party. Held you can't cast anyway, and the walk must wait either way)
-        mine = self._cmd_for(name).strip() if name not in ("knocked", "held") else ""
+        mine = self._cmd_for(name).strip() if name not in HELD_LIKE else ""
         if mine:
             return                                    # I can cure it myself
         self._reported.add(name)

@@ -2,6 +2,15 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.332
+**Fixes**
+- Stunned in a party ("You are stunned by electrical shock!" from shard creatures) now tells the party @held, and
+  @ok when the shock wears off. Nobody was told before, so the leader walked on, the party broke, and after the
+  @comeback and re-invite the same stun left the stunned member behind again.
+- Following a party with Sneak and backstabs on, the backstab weapon now goes on before each sneak. A follower
+  sneaked again after every kill with the usual weapon still in hand, so every fight said "Backstabbing with what's
+  in hand" and the blade never went on.
+
 ## 0.8.331
 **Changes**
 - Lost on a walk no longer ends in a stop for the night. When MudPilot keeps getting knocked off its path (two

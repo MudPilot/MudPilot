@@ -50,7 +50,8 @@ STATUS_RES = {
     "knocked": (re.compile(r"you are knocked (?:off your feet|down|to the ground)|you are flat on your back", re.I),
                 re.compile(r"you (?:get|climb|scramble|struggle) back (?:on|onto|to) your feet|you stand (?:back )?up", re.I)),
     "stunned": (re.compile(r"^you are stunned|^you have been stunned|stuns you\b", re.I),
-                re.compile(r"no longer stunned|you (?:recover|shake off) (?:from )?(?:the |your )?stun", re.I)),
+                re.compile(r"no longer stunned|you (?:recover|shake off) (?:from )?(?:the |your )?stun|"
+                           r"^the shock wears off", re.I)),
 }
 WEAR_OFF_RE = re.compile(r"wears? off|no longer|fades?\b|dissipates?|disappears?|vanish|returns? to normal|less (?:protected|"
                          r"evasive|quick)|you feel (?:less|weaker|slower|vulnerable)", re.I)
@@ -458,6 +459,9 @@ class Extras:
             elif on.search(t):
                 if name == "stunned":
                     self.ailments[name] = now        # stunned again: the clock starts over
+                    # (01-01, Dan: 'You are stunned by electrical shock!' in the shard creatures — nobody was told, the
+                    #  leader walked off, the party broke; @comeback, re-invite, stunned again, left again)
+                    self.care.report_mine(name, True)
                 else:
                     # (once a bout: report_mine remembers. Not 'if new here' — a Messages rule on the same line runs
                     #  first and marks it, so the shipped 'blind' rule kept '@blind' from ever going out. Hunt 12-06)
@@ -895,6 +899,7 @@ class Extras:
         t = self.ailments.get("stunned")
         if t and time.time() - t > 30:
             self.ailments.pop("stunned", None)
+            self.care.report_mine("stunned", False)
             return False
         return bool(t)
 

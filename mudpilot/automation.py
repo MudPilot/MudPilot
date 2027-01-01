@@ -6220,6 +6220,17 @@ class Automation:
             return
         if getattr(self, "_follow_sneak_room", None) == (st.room, st.view_seq) or                 getattr(self, "_no_sneak_room", None) == st.room or self._sneak_hopeless():
             return
+        if cfg.auto_sneak and cfg.bs_attacks and cfg.backstab_weapon and \
+                getattr(self, "_follow_bs_room", None) != st.room:
+            # (report 12-31, a ninja following a party: "not equipping backstab weapon to bs" — the walker puts the
+            #  blade on before its 'sn' (_bs_ready), a follower never walks, and after each kill it sneaked again
+            #  before the blade went on; every fight was "backstabbing with what's in hand". Blade first, once a room)
+            from .gamestate import wielded
+            held = getattr(self, "_held", None) or wielded(st.carrying or "") or ""
+            if held.lower() != cfg.backstab_weapon.lower() and not self._bs_missing(cfg.backstab_weapon):
+                self._follow_bs_room = st.room
+                self._cool.pop("bs_ready", None)
+                self._bs_ready()
         self._follow_sneak_room = (st.room, st.view_seq)
         self.send(cfg.sneak_cmd)
 
