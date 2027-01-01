@@ -93,5 +93,34 @@ check(f"…and a break there still asks Miserable ({cwire})",
 n, _, _ = make("Buddy")
 n.comeback.feed_line("You are now following Rage.")
 check("no party before: nothing to go back to", n.comeback.home is None)
+# ---- 01-01 (Dan, the little-people party): Jetli led Miserable, then everyone followed Evolution (a MudPilot with
+#      @ commands here). A stun dropped Jetli out of Evolution's party: it must ask Evolution back, not go 'back to my
+#      own party' and invite people — nor invite Evolution, which pulled Evolution out of its own party
+j, jcfg, jwire = make("Jetli")
+jcfg.remote_players = {"Evolution": ["party"]}
+j.state.party = {"Jetli": {}, "Miserable": {}}
+j.bot.x._own_party = True
+j.comeback.tick()
+j.bot.x._own_party = False; j.bot.x._following = "Evolution"; j.bot.x._followed = "Evolution"
+j.comeback.feed_line("You are now following Evolution.")
+check("remembers its own party", (j.comeback.home or {}).get("leader") == "Jetli")
+j.state.party = {"Evolution": {}, "Jetli": {}, "Miserable": {}}
+j.comeback.tick()
+j.state.view.players = ["Miserable", "Evolution"]
+j.bot.x._following = None; j.state.party = {}
+j.comeback._self_left = 0
+jwire.clear()
+j.comeback.feed_line("You are no longer following Evolution.")
+check(f"dropped by a MudPilot leader: no invites ({jwire})", not any(w.startswith("invite") for w in jwire))
+# a later 'par' with us leading (someone joined us) doesn't count Evolution as a member who fell out
+j.comeback._par_snapshot = ["Jetli", "Evolution", "Miserable"]
+j.comeback._seen_member = {"evolution": time.time(), "miserable": time.time()}
+j.bot.x._own_party = True
+j.state.party = {"Jetli": {}, "Miserable": {}}
+j.state.party_seq = getattr(j.state, "party_seq", 0) + 1
+jwire.clear()
+j.comeback._silent_drop_check()
+check(f"…and never invites the leader it just followed ({jwire})", "invite Evolution" not in jwire)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -2,6 +2,12 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.333
+**Fixes**
+- A party member dropped out of a MudPilot leader's party (stunned, say) now asks that leader to come back for it,
+  instead of going "back to my own party" and inviting people. It also never invites the leader it was just
+  following: that pulled the leader out of its own party, and the rest of the party then broke up too.
+
 ## 0.8.332
 **Fixes**
 - Stunned in a party ("You are stunned by electrical shock!" from shard creatures) now tells the party @held, and

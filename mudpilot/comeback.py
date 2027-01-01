@@ -697,6 +697,18 @@ class Comeback:
         if time.time() - home["t"] > self.HOME_KEEP_SECS or self._training():
             self.home = None
             return False
+        try:
+            from . import remoteperms
+            trusted = bool(remoteperms.perms(self.cfg, broken))
+        except Exception:
+            trusted = False
+        if trusted:
+            # (01-01, Dan: the little-people party — Jetli, stunned, dropped out of Evolution's party and went 'back to
+            #  my own party', invited Evolution, whose MudPilot joined: Evolution's own party fell apart, then the priest
+            #  did the same. A leader with @ commands here comes back for us: ask it, as any member would)
+            self.s.log(f"Comeback: dropped from {broken}'s party — {broken} has @ commands here, asking them back "
+                       f"instead of going back to my own party")
+            return False
         me = (self.cfg.my_name or "").lower()
         room = self.s.state.room
         if home["leader"].lower() == me:
@@ -1158,6 +1170,9 @@ class Comeback:
             if k == me or k in have or any(m.lower() == k for m in self.missing) or self.is_dismissed(n) or \
                     self.stepped_away(n) or explained or now - pu.get(k, 0) < 60 or not self.was_member(n):
                 continue
+            if self._our_leader(n):
+                continue                             # the leader we just followed isn't our member to invite (01-01:
+                                                     #  the priest invited Evolution and pulled it out of its own party)
             f = self.fetch
             if f and (f.get("name") or "").lower() == k:
                 continue
