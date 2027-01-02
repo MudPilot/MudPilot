@@ -103,5 +103,28 @@ g.state.member_moves = {"mayhem": (time.time(), "out")}
 g.comeback._left_here = ("Mayhem", time.time() - 6)
 g.comeback.tick()
 check(f"no look back, they walked out: @comeback ({gwire})", "/Mayhem @comeback 1/866" in gwire)
+# ---- report 01-02 (Qzyphus): a board where Enter doesn't redraw the room — no look back, no line saying they left:
+#      a real 'l' first, and still nothing back: no @comeback to a leader who may well be standing here
+g, gwire = member()
+g.comeback.feed_line("You are no longer following Mayhem.")
+g.bot.x._following = None
+g.state.view = view(["Mayhem", "Runthing"], time.time() - 20)   # (the look from before it: nothing new came back)
+g.comeback._left_here = ("Mayhem", time.time() - 6)
+gwire.clear()
+g.comeback.tick()
+check(f"no look back: a real 'l' first, no @comeback yet ({gwire})", "l" in gwire and
+      not any("@comeback" in c for c in gwire))
+g.comeback._left_here = ("Mayhem", time.time() - 6, "l")
+g.comeback.tick()
+check(f"…still nothing, nobody left: no @comeback ({gwire})", not any("@comeback" in c for c in gwire))
+
+# ---- report 01-02: joined the leader in this room (their invite) — never 'left behind' 30 s later for want of a look
+g, gwire = member()
+g.bot.x._following = None; g.state.party = {}
+g.state.view = view(["Runthing"], time.time() - 60)          # the last look is from before they walked in
+g.bot.x.note_line("You are now following Mayhem.")
+mv = (g.state.member_moves or {}).get("mayhem")
+check(f"joining counts as the leader being here ({mv})", mv and mv[1] == "in")
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

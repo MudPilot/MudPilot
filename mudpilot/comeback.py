@@ -932,15 +932,23 @@ class Comeback:
         lh = getattr(self, "_left_here", None)
         if not lh:
             return
-        leader, t0 = lh
+        leader, t0 = lh[0], lh[1]
         v = self.s.state.view
         fresh = bool(v and (v.t or 0) > t0)
         if not fresh and time.time() - t0 < 5:
             return
+        if not fresh and len(lh) < 3 and not self._went_out(leader, t0 - 2):
+            # (report 01-02: the Enter look brought nothing back on a board that doesn't redraw the room on Enter —
+            #  a real 'l' before deciding)
+            self._left_here = (leader, time.time(), "l")
+            self.s.send("l", from_bot=True)
+            return
         self._left_here = None
         if getattr(self.s.bot.x, "_following", None) or self._uninvited_by(leader):
             return                                   # (back in a party / told it was meant)
-        if fresh and self._here(leader) and not self._went_out(leader, t0 - 2):
+        # (report 01-02: on a board where Enter doesn't redraw the room the look never came back, and 5 s later it
+        #  asked the leader standing here to @comeback. No fresh look and no line saying they left: still here)
+        if (not fresh or self._here(leader)) and not self._went_out(leader, t0 - 2):
             if time.time() - (getattr(self.s.state, "_sys_sent", 0) or 0) < 30:
                 # a sys goto always ends the follow; the leader invites everyone back once we've all landed
                 self.s.log(f"Comeback: the sys goto ended following {leader} — they'll invite me back here")

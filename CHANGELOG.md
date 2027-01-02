@@ -2,6 +2,22 @@
 
 Every release, newest first. Download the latest from [Releases](https://github.com/MudPilot/MudPilot/releases/latest).
 
+## 0.8.334
+**Fixes**
+- In a travel party that isn't a gang, running (from a monster set to Run, say) no longer sends a gangpath
+  @panic every time: after "You are not in a gang" MudPilot stops sending gangpath messages for 10 minutes.
+- An item rule with a max (e.g. "black star key: get, max 1") no longer goes over it right after logging in. With
+  no inventory read yet it counted 0 each look and picked up one more every time (a gang house with 7 on the
+  floor ended at 8). It now reads the inventory first, and each "You took …" counts straight away.
+- A follower no longer asks a leader standing in the same room to @comeback. On boards where Enter doesn't
+  redraw the room, it couldn't see the leader after being dropped, or after joining them, and asked anyway. It
+  now tries a real look first and takes joining someone as proof they're here.
+
+**Changes**
+- "Run if below" now only applies when you're leading the party or playing solo. A character following a leader
+  no longer runs at the run line: it stays and keeps healing and fighting with the party. The log says when it
+  would have run.
+
 ## 0.8.333
 **Fixes**
 - A party member dropped out of a MudPilot leader's party (stunned, say) now asks that leader to come back for it,

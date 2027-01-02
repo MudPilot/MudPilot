@@ -350,7 +350,18 @@ class Extras:
                 self.send(cfg.leader_gone_wait_cmd.replace("{name}", fl))
                 self._behind_waited = fl if "@wait" in cfg.leader_gone_wait_cmd.lower() else None
 
+    NO_GANG_SECS = 600
+
     def say_party(self, msg):
+        # (01-02 report: every run from the gigantic black ooze sent 'bg @panic' to a travel party that isn't a gang:
+        #  "You are not in a gang at the present!" each time, three wasted commands while the ooze hit. After that
+        #  answer, gangpath messages are skipped for 10 minutes, then tried again)
+        now = time.time()
+        if now < getattr(self, "_no_gang_until", 0):
+            if self.b.ready("no_gang_note", 120):
+                self.b.log(f"Not in a gang: not sending gangpath '{msg}'")
+            return
+        self._bg_sent_at = now
         self.send(f"bg {msg}")
 
     # ------------------------------------------------------------ lines
@@ -359,6 +370,8 @@ class Extras:
         low = t.lower()
         st, cfg = self.st, self.cfg
         now = time.time()
+        if low.startswith("you are not in a gang") and now - getattr(self, "_bg_sent_at", 0) < 10:
+            self._no_gang_until = now + self.NO_GANG_SECS
         if getattr(self, "_pvp_pending", None):
             self._pvp_line(low)
         # an item spell that needs the item in hand: equip it, use it, put the weapon back — and remember
@@ -424,6 +437,12 @@ class Extras:
             if mf:
                 self._followed, self._leader_gone_since, self._left_behind = self._following, 0, None
                 self._followed_t = time.time()
+                # joining means they invited us from this room: they're here, whether or not a look has shown them
+                # (report 01-02: on a board where Enter doesn't redraw the room, 30 s after joining Mayhem in the same
+                #  room it said "haven't been in this room" and sent '@comeback' to the leader standing next to it)
+                mm = dict(getattr(self.st, "member_moves", None) or {})
+                mm[self._following.lower()] = (time.time(), "in")
+                self.st.member_moves = mm
                 if self.b.walking:
                     # joined someone's party: they lead now — our own Go to / loop stops (Buddy ran off on a
                     # Go to after joining Revolution's party), and Rego has nothing of ours to pick back up

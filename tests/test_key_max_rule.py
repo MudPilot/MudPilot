@@ -31,6 +31,7 @@ s.state.set_room((1, 1))
 
 # no key yet: picks one up
 s.state.carrying = "woodland robes (Worn)"; s.state.keys = "orange key, wire key"
+s.state.inv_at = time.time()           # (an inventory read already: 01-02 waits for one before a max rule)
 feed("[HP=600/MA=300]:Town Gates", "You notice 8 black star key, 2 black diamond here.", "Obvious exits: north, south")
 look()
 check(f"none carried: picks up one black star key ({sent})", "get black star key" in sent)

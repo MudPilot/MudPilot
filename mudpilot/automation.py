@@ -5053,7 +5053,15 @@ class Automation:
                 self._cool[k] = 0               # fresh start: act on what's happening now
         self._stale_combat(now)
         # 1. run
-        if cfg.auto_combat and st.max_hp and cfg.run_pct and st.hp_pct() < cfg.run_pct and (mobs or st.in_combat):
+        # (01-01, Dan: "a mudpilot user shouldn't run if its following a leader" — Run if below only counts leading the
+        #  party or solo; a follower that runs leaves the party and the leader fighting without it)
+        follower = bool(st.party) and bool(getattr(self.x, "_following", None))
+        if cfg.auto_combat and st.max_hp and cfg.run_pct and st.hp_pct() < cfg.run_pct and (mobs or st.in_combat) \
+                and follower and self.ready("run_follower_note", 120):
+            self.log(f"HP {st.hp}/{st.max_hp} — under the run line ({cfg.run_pct}%), but following "
+                     f"{self.x._following}: not running (Run if below is for leading or solo)")
+        if cfg.auto_combat and st.max_hp and cfg.run_pct and st.hp_pct() < cfg.run_pct and (mobs or st.in_combat) \
+                and not follower:
             if self._heal_before_run(now):
                 return
             if self.ready("run", 3):
@@ -11335,6 +11343,14 @@ class Automation:
                     if n <= 0:
                         continue
                 if rule.get("max") is not None:
+                    if not st.inv_at:
+                        # (report 01-02: 'black star key: get, max 1' went to 8 straight after logging in to a gang
+                        #  house with 7 on the floor — no 'i' read yet, so it counted 0 every look. Read it first)
+                        if self.ready("max_rule_inv", 20):
+                            self.log(f"Not picking up the {name} yet — reading the inventory first (max {rule['max']})")
+                            self._inv_asked = time.time()
+                            self.send("i")
+                        continue
                     n = min(n, max(0, rule["max"] - self.carried_count(name)))
                     if n <= 0:
                         continue                    # you have as many as you want

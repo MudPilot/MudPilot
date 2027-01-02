@@ -1282,8 +1282,8 @@ class GameState:
             if got is None:
                 got = self.got_at = {}
             got[re.sub(r"^(?:an?|the|some)\s+", "", m.group(2).strip(), flags=re.I).lower()] = time.time()
-        if not self.carrying or len(t) > 120:
-            return
+        if (not self.carrying and not self.inv_at) or len(t) > 120:
+            return                               # (carrying nothing after a real 'i': a pickup still counts)
         items = [n for _q, n in [(0, p.strip()) for p in re.split(r",\s*", self.carrying) if p.strip()]]
         m = self.INV_GOT_RE.match(t)
         if m and not re.search(r"\b(?:copper farthings?|silver nobles?|gold crowns?|platinum pieces?|runic coins?)\b",
